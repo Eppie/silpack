@@ -16,6 +16,7 @@ constexpr std::size_t kTogether = 4;  // examples that are handled at once
 constexpr float kLeak = 0.05f;  // what is left of negative numbers
 constexpr float kKeepAverage = 0.9f;
 constexpr float kKeepSquare = 0.995f;
+constexpr float kKeepSteady = 0.9995f;
 constexpr float kShrink = 0.1f;  // how fast weights that are not needed go to zero, times the rate
 constexpr float kFirstOutputWeight = 0.02f;
 constexpr std::size_t kChunk = 8192;  // weights that one thread adjusts at a time
@@ -91,6 +92,8 @@ NeuralNet::NeuralNet(std::vector<std::size_t> widths, std::uint64_t seed) : widt
       const bool isAdded = w / kBlock % (layer.from + 1) == layer.from;
       layer.weights[w] = isAdded ? 0.0f : noise.next() * size;
     }
+    layer.steady = layer.weights;
+    layer.published = layer.weights;
   }
 }
 
@@ -105,9 +108,18 @@ NeuralNet::Shard NeuralNet::makeShard(std::size_t examples) const {
   return shard;
 }
 
-void NeuralNet::run(Shard& shard) const {
+void NeuralNet::run(Shard& shard) const { run(shard, &Layer::weights); }
+void NeuralNet::predict(Shard& shard) const { run(shard, &Layer::published); }
+
+void NeuralNet::publish() {
+  for (Layer& layer : layers_) layer.published = layer.steady;
+}
+
+void NeuralNet::run(Shard& shard, std::vector<float> Layer::* kind) const {
   for (std::size_t i = 0; i < layers_.size(); ++i) {
-    const auto& [from, to, weights, averages, squares] = layers_[i];
+    const std::size_t from = layers_[i].from;
+    const std::size_t to = layers_[i].to;
+    const std::vector<float>& weights = layers_[i].*kind;
     const float* const in = shard.values_[i].data();
     float* const out = shard.values_[i + 1].data();
     for (std::size_t block = 0; block < to; block += kBlock) {
@@ -128,7 +140,9 @@ void NeuralNet::run(Shard& shard) const {
 
 void NeuralNet::findGradients(Shard& shard) const {
   for (std::size_t i = layers_.size(); i-- > 0;) {
-    const auto& [from, to, weights, averages, squares] = layers_[i];
+    const std::size_t from = layers_[i].from;
+    const std::size_t to = layers_[i].to;
+    const std::vector<float>& weights = layers_[i].weights;
     const float* const in = shard.values_[i].data();
     const float* const slopes = shard.slopes_.data();
     std::vector<float>& gradient = shard.gradients_[i];
@@ -172,6 +186,9 @@ void NeuralNet::learn(std::span<const Shard> shards, float rate, WorkerPool& wor
   for (const Shard& shard : shards) examples += shard.examples_;
   fadeAverages_ *= kKeepAverage;
   fadeSquares_ *= kKeepSquare;
+  lessons_ += 1.0f;
+  // At first, only the most recent weights are any good.
+  const Float4 catchUp = Float4::all(1.0f - std::min(kKeepSteady, (1.0f + lessons_) / (10.0f + lessons_)));
   const Float4 step = Float4::all(rate / (1.0f - fadeAverages_));
   const Float4 squareScale = Float4::all(1.0f / (1.0f - fadeSquares_));
   const Float4 share = Float4::all(1.0f / static_cast<float>(examples));
@@ -201,7 +218,10 @@ void NeuralNet::learn(std::span<const Shard> shards, float rate, WorkerPool& wor
       average.store(&layer.averages[w]);
       square.store(&layer.squares[w]);
       const Float4 usual = (square * squareScale).squareRoot() + Float4::all(1e-8f);
-      (Float4::load(&layer.weights[w]) * keep - step * average / usual).store(&layer.weights[w]);
+      const Float4 weight = Float4::load(&layer.weights[w]) * keep - step * average / usual;
+      weight.store(&layer.weights[w]);
+      const Float4 steady = Float4::load(&layer.steady[w]);
+      steady.plusProduct(weight - steady, catchUp).store(&layer.steady[w]);
     }
   });
 }

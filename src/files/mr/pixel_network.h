@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <future>
 #include <span>
 #include <vector>
 
@@ -26,12 +27,14 @@ struct Forecast {
 // the neighbors say a lot about the next one, but not as a weighted sum.
 class PixelNetwork {
  public:
-  PixelNetwork(std::size_t width, std::size_t height, std::size_t forecasts);
+  /// `pixels` is how many there are in all slices.
+  PixelNetwork(std::size_t width, std::size_t height, std::size_t pixels, std::size_t forecasts);
 
   void beginSlice();
 
-  /// Practices on the pixels so far. Call it once per row.
-  void practice();
+  /// Practices on the pixels so far, in the background. What it learns from that counts from the
+  /// next row on.
+  void beginRow();
 
   /// The distribution of the pixel in column `x` of row `y`.
   LogisticMixture expect(std::size_t y, std::size_t x, std::span<const Forecast> forecasts);
@@ -61,6 +64,7 @@ class PixelNetwork {
     float unit = 1.0f;
   };
 
+  void practice(std::size_t examples);
   View describe(const Example& example, const Forecast* forecasts, float* inputs) const;
 
   std::size_t width_;
@@ -79,6 +83,7 @@ class PixelNetwork {
   float* targetError_ = nullptr;
   std::vector<NeuralNet::Shard> shards_;
   std::uint64_t random_ = 0;
+  std::future<void> practice_;  // comes last, so that it ends before anything it uses is gone
 };
 
 }  // namespace silpack::mr

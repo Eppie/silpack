@@ -19,8 +19,8 @@ namespace silpack::mr {
 // Codes the slices of a scan pixel by pixel, in either direction.
 class SliceCoder {
  public:
-  /// Pixels must be less than 2^bits.
-  SliceCoder(SymbolCoder& coder, std::size_t width, std::size_t height, int bits);
+  /// There are `pixels` of them in all slices, all less than 2^bits.
+  SliceCoder(SymbolCoder& coder, std::size_t width, std::size_t height, std::size_t pixels, int bits);
 
   /// The last slice may have fewer pixels than the others.
   void code(std::span<std::uint16_t> slice);

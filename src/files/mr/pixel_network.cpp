@@ -13,7 +13,7 @@ constexpr std::size_t kNeighbors = 60;
 constexpr std::size_t kNeighborErrors = 40;
 constexpr std::size_t kWidth = 128;
 
-constexpr std::size_t kThreads = 4;
+constexpr std::size_t kThreads = 3;
 constexpr std::size_t kBatchesPerRow = 8;
 constexpr std::size_t kShards = 8;
 constexpr std::size_t kShardSize = 64;
@@ -29,7 +29,7 @@ float squash(float x, float strength) { return x / (1.0f + std::abs(x) * strengt
 
 }  // namespace
 
-PixelNetwork::PixelNetwork(std::size_t width, std::size_t height, std::size_t forecasts)
+PixelNetwork::PixelNetwork(std::size_t width, std::size_t height, std::size_t pixels, std::size_t forecasts)
     : width_(width),
       height_(height),
       forecastCount_(forecasts),
@@ -38,7 +38,11 @@ PixelNetwork::PixelNetwork(std::size_t width, std::size_t height, std::size_t fo
            1),
       workers_(kThreads),
       next_(net_.makeShard(1)),
-      shards_(kShards, net_.makeShard(kShardSize)) {}
+      shards_(kShards, net_.makeShard(kShardSize)) {
+  // The background thread reads these while more are added, so they must not move.
+  examples_.reserve(pixels);
+  forecasts_.reserve(pixels * forecasts);
+}
 
 void PixelNetwork::beginSlice() { slices_.push_back({Slice(width_, height_), Slice(width_, height_)}); }
 
@@ -82,7 +86,7 @@ LogisticMixture PixelNetwork::expect(std::size_t y, std::size_t x, std::span<con
   examples_.push_back({target_, targetError_});
   forecasts_.insert(forecasts_.end(), forecasts.begin(), forecasts.end());
   view_ = describe(examples_.back(), forecasts.data(), next_.inputs().data());
-  net_.run(next_);
+  net_.predict(next_);
   return LogisticMixture(next_.outputs().data(), view_.center, view_.unit);
 }
 
@@ -91,9 +95,14 @@ void PixelNetwork::learn(float value) {
   *targetError_ = value - view_.center;
 }
 
-void PixelNetwork::practice() {
-  const std::size_t count = examples_.size();
-  if (count < kMinExamples) return;
+void PixelNetwork::beginRow() {
+  if (practice_.valid()) practice_.get();
+  net_.publish();
+  const std::size_t examples = examples_.size();
+  if (examples >= kMinExamples) practice_ = std::async(std::launch::async, [=, this] { practice(examples); });
+}
+
+void PixelNetwork::practice(std::size_t count) {
   const float rate = std::max(kRate / std::sqrt(1.0f + static_cast<float>(count) / kRateFade), kMinRate);
   for (std::size_t batch = 0; batch < kBatchesPerRow; ++batch) {
     workers_.run(kShards, [&](std::size_t s) {

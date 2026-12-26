@@ -93,13 +93,14 @@ float SliceCoder::Range::logit() const {
   return std::clamp(naturalLog(upper / lower), -kMaxOpinion, kMaxOpinion);
 }
 
-SliceCoder::SliceCoder(SymbolCoder& coder, std::size_t width, std::size_t height, int bits)
+SliceCoder::SliceCoder(SymbolCoder& coder, std::size_t width, std::size_t height, std::size_t pixels,
+                       int bits)
     : coder_(coder),
       width_(width),
       limit_(std::uint32_t{1} << bits),
       nearest_(nearestBefore(kBlankNeighbors, width)),
       forecasts_(kFits.size()),
-      network_(width, height, kFits.size()),
+      network_(width, height, pixels, kFits.size()),
       ranges_(kFits.size() + 1),
       split_(kFits.size() + 1) {
   for (const auto& options : kFits)
@@ -113,7 +114,7 @@ void SliceCoder::code(std::span<std::uint16_t> slice) {
     std::fill(forecaster->errors.begin(), forecaster->errors.end(), kFirstError);
   }
   for (std::size_t y = 0; y * width_ < slice.size(); ++y) {
-    network_.practice();
+    network_.beginRow();
     for (auto& forecaster : forecasters_) forecaster->fit.beginRow(y);
     for (std::size_t x = 0; x < width_ && y * width_ + x < slice.size(); ++x) {
       std::uint16_t& pixel = slice[y * width_ + x];

@@ -46,6 +46,10 @@ class NeuralNet {
 
   /// Works out the outputs.
   void run(Shard& shard) const;
+  /// The same with weights that are better at predicting: the average of what they have been of
+  /// late, as of the last publish(). Unlike everything else, this may be done while learning.
+  void predict(Shard& shard) const;
+  void publish();
   /// Works out how the error changes with each weight.
   void findGradients(Shard& shard) const;
   /// Adjusts the weights to make the errors in all these shards smaller.
@@ -60,12 +64,17 @@ class NeuralNet {
     std::vector<float> weights;
     std::vector<float> averages;  // of the gradients
     std::vector<float> squares;   // the same for their squares
+    std::vector<float> steady;    // the average of the weights
+    std::vector<float> published;
   };
+
+  void run(Shard& shard, std::vector<float> Layer::* weights) const;
 
   std::vector<std::size_t> widths_;
   std::vector<Layer> layers_;
   float fadeAverages_ = 1.0f;  // how much the averages still remember of the zeros they began as
   float fadeSquares_ = 1.0f;
+  float lessons_ = 0.0f;  // how often it has learned
 };
 
 }  // namespace silpack
