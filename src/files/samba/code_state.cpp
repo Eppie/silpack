@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <string_view>
+#include <utility>
 
 #include "core/hash.h"
 
@@ -23,6 +24,7 @@ constexpr std::size_t kMaxDepth = 64;
 
 void CodeState::next(const Bytes& bytes) {
   const char c = static_cast<char>(bytes.back());
+  position_ = bytes.size();
   followPart(c);
   follow(c);
   followLine(c);
@@ -38,6 +40,24 @@ void CodeState::next(const Bytes& bytes) {
     above_[i] = ended ? std::uint8_t{0} : bytes[place];
   }
   last_ = c;
+  likePreviousLine_ = expectedLike(tokensOfPreviousLine_, bytes);
+  likeSimilarLine_ = similarLine_ ? expectedLike(*similarLine_, bytes) : Expected{};
+}
+
+CodeState::Expected CodeState::expectedLike(const Line& line, const Bytes& bytes) const {
+  const std::size_t index = tokensOfLine_.size();
+  if (!insideToken()) {
+    if (index == 0 || index > line.size()) return {};
+    const std::size_t place = line[index - 1].end + (position_ - tokensOfLine_[index - 1].end);
+    return {bytes[place], index < line.size() && place <= line[index].start};
+  }
+  if (index >= line.size()) return {};
+  const auto [start, end] = line[index];
+  const auto begin = bytes.begin() + static_cast<std::ptrdiff_t>(start);
+  const bool isSame = tokenLength_ <= end - start &&
+                      std::equal(begin, begin + static_cast<std::ptrdiff_t>(tokenLength_),
+                                 bytes.end() - static_cast<std::ptrdiff_t>(tokenLength_));
+  return {bytes[isSame ? start + tokenLength_ : end], isSame};
 }
 
 void CodeState::followPart(char c) {
@@ -76,7 +96,12 @@ void CodeState::finishToken() {
   tokens_[0] = token_;
   shape_ = shape_ << 8 | static_cast<std::uint8_t>(tokenKind_);
   if (tokenKind_ == kName) latestName_ = token_;
-  if (firstToken_ == 0) firstToken_ = token_;
+  if (firstToken_ == 0) {
+    firstToken_ = token_;
+    const auto similar = lineByFirstToken_.find(firstToken_);
+    similarLine_ = similar == lineByFirstToken_.end() ? nullptr : &similar->second;
+  }
+  tokensOfLine_.push_back({position_ - 1 - tokenLength_, position_ - 1});
   token_ = 0;
   tokenLength_ = 0;
   space_ = 1;
@@ -117,6 +142,12 @@ void CodeState::followLine(char c) {
   if (c == '\n') {
     previousLine_ = line_;
     line_ = 0;
+    if (!tokensOfLine_.empty()) {
+      tokensOfPreviousLine_ = tokensOfLine_;
+      lineByFirstToken_[firstToken_] = std::move(tokensOfLine_);
+    }
+    tokensOfLine_.clear();
+    similarLine_ = nullptr;
     previousFirstToken_ = firstToken_;
     firstToken_ = 0;
     if (!insideIndent_) previousIndent_ = indent_;  // skip empty lines

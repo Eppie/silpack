@@ -23,8 +23,12 @@ class FileModel {
   /// Takes in the byte that the history just took in.
   virtual void next(std::uint8_t byte) { static_cast<void>(byte); }
 
-  // Asked once, before the first byte. What these return may refer to this object, and is
-  // evaluated again for every byte.
+  // Asked once, before the first byte.
+
+  /// Each context has room for the statistics of 2^tableBits() half bytes, in 64 bytes each.
+  virtual int tableBits() const { return 20; }
+
+  // What these return may refer to this object, and is evaluated again for every byte.
 
   /// These come on top of the contexts that every file gets.
   virtual std::vector<Context> contexts() const { return {}; }

@@ -1,14 +1,17 @@
 #include "files/samba/samba_format.h"
 
+#include <algorithm>
 #include <functional>
 #include <future>
 #include <memory>
 #include <utility>
 #include <vector>
 
-#include "core/input/tar.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/samba/code_page_coder.h"
+#include "files/samba/frame_coder.h"
+#include "files/samba/header_list.h"
 #include "files/samba/package.h"
 #include "files/samba/picture_coder.h"
 #include "files/samba/text_model.h"
@@ -25,6 +28,37 @@ class TextFormat final : public FileFormat {
 
  private:
   std::vector<Section> sections_;
+};
+
+// Codes symbols and text into one stream, in either direction.
+class StreamCoder {
+ public:
+  virtual ~StreamCoder() = default;
+  virtual SymbolCoder& symbols() = 0;
+  /// The text must have the right size.
+  virtual void codeText(Bytes& text, const TextFormat& format) = 0;
+};
+
+class StreamEncoder final : public StreamCoder {
+ public:
+  explicit StreamEncoder(ArithmeticEncoder& encoder) : encoder_(encoder), symbols_(encoder) {}
+  SymbolCoder& symbols() override { return symbols_; }
+  void codeText(Bytes& text, const TextFormat& format) override { format.encode(text, encoder_); }
+
+ private:
+  ArithmeticEncoder& encoder_;
+  SymbolEncoder symbols_;
+};
+
+class StreamDecoder final : public StreamCoder {
+ public:
+  explicit StreamDecoder(ArithmeticDecoder& decoder) : decoder_(decoder), symbols_(decoder) {}
+  SymbolCoder& symbols() override { return symbols_; }
+  void codeText(Bytes& text, const TextFormat& format) override { text = format.decode(decoder_, text.size()); }
+
+ private:
+  ArithmeticDecoder& decoder_;
+  SymbolDecoder symbols_;
 };
 
 class SizeCoder {
@@ -47,11 +81,22 @@ class SizeCoder {
   NumberModel model_;
 };
 
-/// Codes the sizes that planText() and others need.
-void codeSizes(SymbolCoder& coder, Package& package) {
-  SizeCoder sizes(coder);
-  sizes.codeLength(package.headers, 0);
-  sizes.codeLength(package.frames, 0);
+// The parts of the package. What is not known yet when decompressing is empty, or has the
+// right size and is filled in.
+
+/// The headers, and the sizes that planText() needs.
+void codeStart(StreamCoder& coder, Package& package) {
+  HeaderList list = splitHeaders(package.headers);
+  SizeCoder sizes(coder.symbols());
+  sizes.codeLength(list.first, 0);
+  sizes.codeLength(list.names, 0);
+  sizes.codeLength(list.numbers, 0);
+  const TextFormat format({{list.first.size() + list.names.size(), TextKind::kPlain}});
+  coder.codeText(list.first, format);
+  coder.codeText(list.names, format);
+  codeNumbers(coder.symbols(), list);
+  package.headers = joinHeaders(list);
+
   sizes.codeLength(package.pdfs, 1);
   for (Pdf& pdf : package.pdfs) {
     sizes.codeLength(pdf.frame, 2);
@@ -65,20 +110,62 @@ void codeSizes(SymbolCoder& coder, Package& package) {
   }
 }
 
-void codePictures(SymbolCoder& coder, std::vector<Gif>& gifs) {
-  PictureCoder pictures(coder);
-  for (Gif& gif : gifs) {
+void codeTables(StreamCoder& coder, Package& package) {
+  SizeCoder sizes(coder.symbols());
+  Bytes text;
+  for (CodePage& page : package.tables) {
+    sizes.codeLength(page.text, 0);
+    text.insert(text.end(), page.text.begin(), page.text.end());
+  }
+  coder.codeText(text, TextFormat({{text.size(), TextKind::kPlain}}));
+  auto next = text.begin();
+  for (CodePage& page : package.tables) {
+    const auto end = next + static_cast<std::ptrdiff_t>(page.text.size());
+    std::copy(next, end, page.text.begin());
+    next = end;
+    if (page.runs.empty()) findRuns(page);
+  }
+  CodePageCoder pages(coder.symbols(), namesFor(package));
+  for (CodePage& page : package.tables) pages.code(page);
+}
+
+void codeGifs(StreamCoder& coder, Package& package) {
+  FrameCoder frames(coder.symbols());
+  PictureCoder pictures(coder.symbols());
+  for (Gif& gif : package.gifs) {
+    frames.code(gif.frame);
+    if (gif.pictures.empty()) gif = readGifFrame(gif.frame).value();
     for (GifPicture& picture : gif.pictures) pictures.code(picture);
   }
 }
 
-// The parts that do not depend on each other are coded at the same time, each into a
-// stream of its own.
-template <typename Task>
-void runTogether(const std::vector<Task>& tasks) {
+// These do not depend on each other, so they are coded at the same time, each into a stream
+// of its own.
+using PartCoder = std::function<void(StreamCoder&, Package&)>;
+const std::vector<PartCoder>& partCoders() {
+  static const std::vector<PartCoder> kPartCoders = {
+      [](StreamCoder& coder, Package& package) { coder.codeText(package.text, TextFormat(package.sections)); },
+      codeTables,
+      codeGifs,
+  };
+  return kPartCoders;
+}
+
+template <typename CodeStream>
+void forEachPart(const CodeStream& codeStream) {
   std::vector<std::future<void>> running;
-  for (const Task& task : tasks) running.push_back(std::async(std::launch::async, task));
-  for (std::future<void>& task : running) task.get();
+  for (std::size_t i = 0; i < partCoders().size(); ++i) {
+    running.push_back(std::async(std::launch::async, [&codeStream, i] { codeStream(i); }));
+  }
+  for (std::future<void>& part : running) part.get();
+}
+
+void codeStreams(SymbolCoder& coder, std::vector<Bytes>& streams) {
+  SizeCoder sizes(coder);
+  for (Bytes& stream : streams) sizes.codeLength(stream, 0);
+  for (Bytes& stream : streams) {
+    for (std::uint8_t& byte : stream) byte = static_cast<std::uint8_t>(coder.codeEvenly(byte, 8));
+  }
 }
 
 }  // namespace
@@ -87,73 +174,33 @@ bool SambaFormat::matches(ByteView input) const { return unpack(input).has_value
 
 void SambaFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   Package package = unpack(input).value();
-  SymbolEncoder symbols(encoder);
-  codeSizes(symbols, package);
+  StreamEncoder coder(encoder);
+  codeStart(coder, package);
 
-  std::vector<Bytes> streams(4);
-  const auto encodeWith = [&](std::size_t stream, const std::function<void(ArithmeticEncoder&)>& encodePart) {
-    return [&output = streams[stream], encodePart] {
-      ArithmeticEncoder partEncoder(output);
-      encodePart(partEncoder);
-      partEncoder.finish();
-    };
-  };
-  Bytes start = package.headers;
-  start.insert(start.end(), package.frames.begin(), package.frames.end());
-  runTogether<std::function<void()>>({
-      encodeWith(0, [&](ArithmeticEncoder& e) { encodeBytes(start, e); }),
-      encodeWith(1, [&](ArithmeticEncoder& e) { TextFormat(package.sections).encode(package.text, e); }),
-      encodeWith(2, [&](ArithmeticEncoder& e) { encodeBytes(package.tables, e); }),
-      encodeWith(3,
-                 [&](ArithmeticEncoder& e) {
-                   SymbolEncoder partSymbols(e);
-                   codePictures(partSymbols, package.gifs);
-                 }),
+  std::vector<Bytes> streams(partCoders().size());
+  forEachPart([&](std::size_t i) {
+    ArithmeticEncoder partEncoder(streams[i]);
+    StreamEncoder part(partEncoder);
+    partCoders()[i](part, package);
+    partEncoder.finish();
   });
-  SizeCoder sizes(symbols);
-  for (Bytes& stream : streams) sizes.codeLength(stream, 0);
-  for (const Bytes& stream : streams) {
-    for (const std::uint8_t byte : stream) symbols.codeEvenly(byte, 8);
-  }
+  codeStreams(coder.symbols(), streams);
 }
 
 Bytes SambaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
-  SymbolDecoder symbols(decoder);
   Package package;
-  codeSizes(symbols, package);
-  std::vector<Bytes> streams(4);
-  SizeCoder sizes(symbols);
-  for (Bytes& stream : streams) sizes.codeLength(stream, 0);
-  for (Bytes& stream : streams) {
-    for (std::uint8_t& byte : stream) byte = static_cast<std::uint8_t>(symbols.codeEvenly(0, 8));
-  }
-
-  // The headers say what there is, and the frames what the pictures are like.
-  ArithmeticDecoder startDecoder(streams[0]);
-  const std::size_t headersSize = package.headers.size();
-  const Bytes start = decodeBytes(startDecoder, headersSize + package.frames.size());
-  const auto middle = start.begin() + static_cast<std::ptrdiff_t>(headersSize);
-  package.headers.assign(start.begin(), middle);
-  package.frames.assign(middle, start.end());
+  StreamDecoder coder(decoder);
+  codeStart(coder, package);
   planText(package);
-  readFrames(package);
 
-  runTogether<std::function<void()>>({
-      [&] {
-        ArithmeticDecoder partDecoder(streams[1]);
-        package.text = TextFormat(package.sections).decode(partDecoder, package.text.size());
-        readPdfs(package);
-      },
-      [&] {
-        ArithmeticDecoder partDecoder(streams[2]);
-        package.tables = decodeBytes(partDecoder, package.tables.size());
-      },
-      [&] {
-        ArithmeticDecoder partDecoder(streams[3]);
-        SymbolDecoder partSymbols(partDecoder);
-        codePictures(partSymbols, package.gifs);
-      },
+  std::vector<Bytes> streams(partCoders().size());
+  codeStreams(coder.symbols(), streams);
+  forEachPart([&](std::size_t i) {
+    ArithmeticDecoder partDecoder(streams[i]);
+    StreamDecoder part(partDecoder);
+    partCoders()[i](part, package);
   });
+  readPdfs(package);
   return packUp(package, size);
 }
 

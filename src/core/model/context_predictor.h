@@ -21,10 +21,8 @@ class ContextPredictor {
  public:
   static constexpr std::size_t kInputs = 4;
 
-  static constexpr int kDefaultTableBits = 20;
-
   /// There is room for 2^tableBits half bytes.
-  explicit ContextPredictor(bool ignoresCase = false, int tableBits = kDefaultTableBits);
+  ContextPredictor(bool ignoresCase, int tableBits);
 
   /// Sets the context of the next byte, and asks for the memory that it needs. Doing this for
   /// all predictors before beginning the byte lets the slow memory accesses overlap. No
@@ -85,7 +83,7 @@ class ContextPredictor {
   Counter* counter_ = nullptr;
 
   // What each kind of evidence turned out to be worth, and which of it is in use.
-  std::vector<LearnedChance> byBitHistory_;
+  std::vector<LearnedChance> byBitHistory_;  // one set for each combination of bits so far
   std::vector<LearnedChance> byConfidence_;
   std::vector<LearnedChance> byRepeats_;
   LearnedChance* bitHistory_ = nullptr;

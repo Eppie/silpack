@@ -3,6 +3,7 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 #include "core/bytes.h"
@@ -56,6 +57,16 @@ class CodeState {
   /// 0 beyond its end.
   std::uint8_t above(std::size_t ahead) const { return above_[ahead]; }
 
+  /// What comes next if this line goes on like an earlier one, token by token: the line
+  /// before, or the last one with the same first token. If the current token is a different
+  /// one, this is what came after it there. 0 if there is nothing to go by.
+  struct Expected {
+    std::uint8_t byte = 0;
+    bool isSameToken = false;
+  };
+  Expected likePreviousLine() const { return likePreviousLine_; }
+  Expected likeSimilarLine() const { return likeSimilarLine_; }
+
  private:
   struct Bracket {
     char kind = 0;
@@ -67,10 +78,18 @@ class CodeState {
     return brackets_.empty() ? kNone : brackets_.back();
   }
 
+  // Where the tokens of a line are.
+  struct Token {
+    std::size_t start = 0;
+    std::size_t end = 0;
+  };
+  using Line = std::vector<Token>;
+
   void finishToken();
   void follow(char c);
   void followPart(char c);
   void followLine(char c);
+  Expected expectedLike(const Line& line, const Bytes& bytes) const;
 
   Part part_ = Part::kCode;
   char quote_ = 0;            // of the string that we are in
@@ -100,6 +119,14 @@ class CodeState {
   std::size_t lineStart_ = 0;
   std::size_t previousLineStart_ = 0;
   std::array<std::uint8_t, 2> above_{};
+
+  std::size_t position_ = 0;  // of the next byte
+  Line tokensOfLine_;
+  Line tokensOfPreviousLine_;
+  std::unordered_map<std::uint64_t, Line> lineByFirstToken_;
+  const Line* similarLine_ = nullptr;
+  Expected likePreviousLine_;
+  Expected likeSimilarLine_;
 };
 
 }  // namespace silpack::samba

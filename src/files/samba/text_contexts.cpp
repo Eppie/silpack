@@ -65,6 +65,17 @@ constexpr std::array kShared = {
          }},
     Text{"above, token",
          [](const TextState& s) -> Hash { return hashOf({s.code().above(0), s.code().current(), 6}); }},
+    Text{"like the line before",
+         [](const TextState& s) -> Hash {
+           const auto like = s.code().likePreviousLine();
+           return hashOf({like.byte, like.isSameToken, s.code().likeSimilarLine().byte, lastBytes(s, 1), 9});
+         }},
+    Text{"like a similar line",
+         [](const TextState& s) -> Hash {
+           const auto like = s.code().likeSimilarLine();
+           return hashOf({like.byte, like.isSameToken, s.code().likePreviousLine().byte, s.code().previous(1),
+                          s.code().tokenLength(), 10});
+         }},
     Text{"token in this file",
          [](const TextState& s) -> Hash { return hashOf({s.code().current(), s.section(), 7}); }},
 };

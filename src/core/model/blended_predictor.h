@@ -41,6 +41,7 @@ class BlendedPredictor final : public Predictor {
   static constexpr std::size_t kRefiners = 4;
 
   std::vector<Context> allContexts() const;
+  std::vector<Context> matchContexts() const;
   std::vector<Aspect> firstLayerAspects() const;
   std::vector<Aspect> secondLayerAspects() const;
 
@@ -48,6 +49,8 @@ class BlendedPredictor final : public Predictor {
   void endByte();
   void predict();
   void gatherInputs();
+  /// The match model for the longest repeats that expects something, or null if none does.
+  const MatchModel* activeMatch() const;
   /// The value of BitPosition::matched for the next bit.
   std::size_t matchedBit() const;
   std::array<std::size_t, kRefiners> refinerSituations() const;

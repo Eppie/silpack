@@ -1,16 +1,19 @@
 #include "files/samba/package.h"
 
 #include <algorithm>
+#include <array>
 #include <string>
 #include <string_view>
 #include <tuple>
 #include <utility>
 
 #include "core/input/tar.h"
+#include "files/samba/header_list.h"
 
 namespace silpack::samba {
 namespace {
 
+std::string_view asText(ByteView bytes) { return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; }
 void append(Bytes& bytes, ByteView more) { bytes.insert(bytes.end(), more.begin(), more.end()); }
 
 struct File {
@@ -48,6 +51,18 @@ std::tuple<int, std::string> placeInText(const File& file) {
   return {4, std::move(name)};
 }
 
+/// The list with the names of all characters comes first. The large code pages come last.
+/// They can learn from each other, and this order suits them.
+std::size_t placeInTables(const File& file) {
+  constexpr std::array<std::string_view, 5> kPlaces = {"/UnicodeData-Latest.txt", "", "/CP950.TXT", "/CP936.TXT",
+                                                       "/CP932.TXT"};
+  if (file.name.ends_with("/CP949.TXT")) return kPlaces.size();
+  for (std::size_t i = 0; i < kPlaces.size(); ++i) {
+    if (!kPlaces[i].empty() && file.name.ends_with(kPlaces[i])) return i;
+  }
+  return 1;
+}
+
 struct FileLists {
   std::vector<File> text, tables, gifs;
 };
@@ -61,6 +76,7 @@ FileLists sortFiles(ByteView headers) {
     (isGif(file) ? lists.gifs : isTable(file) ? lists.tables : lists.text).push_back(file);
   }
   std::ranges::stable_sort(lists.text, {}, placeInText);
+  std::ranges::stable_sort(lists.tables, {}, placeInTables);
   return lists;
 }
 
@@ -89,16 +105,22 @@ std::optional<Package> unpack(ByteView tar) {
     append(package.text, pdf.frame);
     for (const PdfStream& stream : pdf.streams) append(package.text, stream.content);
   }
-  for (const File& file : files.tables) append(package.tables, contentOf(file));
+  if (files.tables.empty()) return std::nullopt;
+  const CharacterNames names(asText(contentOf(files.tables[0])));
+  for (const File& file : files.tables) package.tables.push_back(takeApart(contentOf(file), names));
   for (const File& file : files.gifs) {
     auto gif = unpackGif(contentOf(file));
     if (!gif) return std::nullopt;
-    append(package.frames, gif->frame);
     package.gifs.push_back(std::move(*gif));
   }
   planText(package);
+  if (joinHeaders(splitHeaders(package.headers)) != package.headers) return std::nullopt;
   if (!std::ranges::equal(packUp(package, tar.size()), tar)) return std::nullopt;
   return package;
+}
+
+CharacterNames namesFor(const Package& package) {
+  return CharacterNames(package.tables.empty() ? std::string_view{} : asText(package.tables[0].text));
 }
 
 Bytes packUp(const Package& package, std::size_t size) {
@@ -115,23 +137,22 @@ Bytes packUp(const Package& package, std::size_t size) {
     const auto start = tar.begin() + static_cast<std::ptrdiff_t>(starts[file.place]);
     std::ranges::copy(content.first(std::min(content.size(), file.size)), std::ranges::copy(file.header, start).out);
   };
-  const auto putAll = [&](const std::vector<File>& list, ByteView contents) {
-    auto pdf = package.pdfs.begin();
-    for (const File& file : list) {
-      std::size_t used = file.size;
-      if (isPdf(file)) {
-        put(file, packPdf(*pdf));
-        used = pdf->frame.size();
-        for (const PdfStream& stream : pdf->streams) used += stream.content.size();
-        ++pdf;
-      } else {
-        put(file, contents.first(used));
-      }
-      contents = contents.subspan(used);
+  auto pdf = package.pdfs.begin();
+  ByteView text = package.text;
+  for (const File& file : files.text) {
+    std::size_t used = file.size;
+    if (isPdf(file)) {
+      put(file, packPdf(*pdf));
+      used = pdf->frame.size();
+      for (const PdfStream& stream : pdf->streams) used += stream.content.size();
+      ++pdf;
+    } else {
+      put(file, text.first(used));
     }
-  };
-  putAll(files.text, package.text);
-  putAll(files.tables, package.tables);
+    text = text.subspan(used);
+  }
+  const CharacterNames names = namesFor(package);
+  for (std::size_t i = 0; i < files.tables.size(); ++i) put(files.tables[i], putTogether(package.tables[i], names));
   for (std::size_t i = 0; i < files.gifs.size(); ++i) put(files.gifs[i], packGif(package.gifs[i]));
   return tar;
 }
@@ -154,15 +175,8 @@ void planText(Package& package) {
     ++pdf;
   }
   package.text.resize(end);
-  std::size_t tables = 0;
-  for (const File& file : files.tables) tables += file.size;
-  package.tables.resize(tables);
-}
-
-void readFrames(Package& package) {
-  for (ByteView left = package.frames; !left.empty(); left = left.subspan(package.gifs.back().frame.size())) {
-    package.gifs.push_back(readGifFrame(left).value());
-  }
+  package.tables.resize(files.tables.size());
+  package.gifs.resize(files.gifs.size());
 }
 
 void readPdfs(Package& package) {

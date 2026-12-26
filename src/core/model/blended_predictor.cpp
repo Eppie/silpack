@@ -12,11 +12,11 @@ namespace silpack {
 namespace {
 
 constexpr float kFirstInitialWeight = 0.02f;
-constexpr float kFirstRate = 0.001f;
+constexpr float kFirstRate = 0.0015f;
 constexpr float kFirstRateBoost = 2.0f;     // extra rate at the start of the file, fading out
 constexpr float kFirstRateFade = 50000.0f;  // bytes
 constexpr float kFirstNewSetBoost = 1.0f;
-constexpr float kSecondRate = 0.002f;
+constexpr float kSecondRate = 0.004f;
 constexpr float kLastRate = 0.0001f;
 constexpr float kBias = 0.4f;
 constexpr float kMinProbability = 1.0f / (1 << 22);
@@ -29,9 +29,9 @@ std::size_t refinerSlot(std::uint64_t situation, std::uint32_t partialByte) {
   return hashOf({situation, partialByte}) >> (64 - kRefinerBits);
 }
 
-std::vector<ContextPredictor> makePredictors(const std::vector<Context>& contexts) {
+std::vector<ContextPredictor> makePredictors(const std::vector<Context>& contexts, int tableBits) {
   std::vector<ContextPredictor> predictors;
-  for (const Context& context : contexts) predictors.emplace_back(context.ignoresCase);
+  for (const Context& context : contexts) predictors.emplace_back(context.ignoresCase, tableBits);
   return predictors;
 }
 
@@ -51,7 +51,7 @@ std::size_t inputCount(std::size_t contexts, std::size_t matches) {
 BlendedPredictor::BlendedPredictor(const FileFormat& format)
     : model_(format.makeModel(history_)),
       contexts_(allContexts()),
-      contextPredictors_(makePredictors(contexts_)),
+      contextPredictors_(makePredictors(contexts_, model_->tableBits())),
       matches_{MatchModel(5, 2), MatchModel(12, 2), MatchModel(24, 2)},
       plainTextMatches_(makePlainTextMatches(*model_)),
       trust_(contexts_.size()),
@@ -69,8 +69,33 @@ std::vector<Context> BlendedPredictor::allContexts() const {
   std::vector<Context> contexts;
   bindContexts(lastBytesContexts(), history_, contexts);  // first: knownLengths() counts on it
   bindContexts(patternContexts(), history_, contexts);
+  std::ranges::move(matchContexts(), std::back_inserter(contexts));
   std::ranges::move(model_->contexts(), std::back_inserter(contexts));
   return contexts;
+}
+
+// The match models say themselves how far to trust them, going by how long the repeat is. In
+// these contexts, that depends on what they expect.
+std::vector<Context> BlendedPredictor::matchContexts() const {
+  const auto expected = [this]() -> std::uint64_t {
+    const MatchModel* match = activeMatch();
+    return match ? 1u + *match->expectedByte() : 0u;
+  };
+  return {
+      {"expected byte, length",
+       [this, expected] {
+         const MatchModel* match = activeMatch();
+         return hashOf({expected(), match ? match->lengthLevel() : 0});
+       }},
+      {"expected byte, last 2 bytes", [this, expected] { return hashOf({expected(), history_.lastBytes() & 0xFFFF}); }},
+      {"expected byte, unit", [this, expected] { return hashOf({expected(), model_->currentUnit()}); }},
+      {"all expected bytes",
+       [this] {
+         std::uint64_t hash = 0;
+         for (const MatchModel& match : matches_) hash = hashOf({hash, match.expectedByte() ? 1u + *match.expectedByte() : 0u});
+         return hash;
+       }},
+  };
 }
 
 std::vector<Aspect> BlendedPredictor::firstLayerAspects() const {
@@ -181,6 +206,12 @@ void BlendedPredictor::gatherInputs() {
     next += MatchModel::kInputs;
   }
   *next = kBias;
+}
+
+const MatchModel* BlendedPredictor::activeMatch() const {
+  const auto isActive = [](const MatchModel& match) { return match.expectedByte().has_value(); };
+  const auto found = std::find_if(matches_.rbegin(), matches_.rend(), isActive);
+  return found == matches_.rend() ? nullptr : &*found;
 }
 
 std::size_t BlendedPredictor::matchedBit() const {

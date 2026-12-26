@@ -53,9 +53,14 @@ add_library(silpack_files
   src/files/nci/smiles_coder.cpp
   src/files/osdb/osdb_format.cpp
   src/files/osdb/test_table.cpp
+  src/files/samba/character_names.cpp
+  src/files/samba/code_page.cpp
+  src/files/samba/code_page_coder.cpp
   src/files/samba/code_state.cpp
   src/files/samba/deflate.cpp
+  src/files/samba/frame_coder.cpp
   src/files/samba/gif.cpp
+  src/files/samba/header_list.cpp
   src/files/samba/letter_match.cpp
   src/files/samba/markup_state.cpp
   src/files/samba/package.cpp

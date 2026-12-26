@@ -1,5 +1,7 @@
 #pragma once
 
+#include <algorithm>
+#include <cstddef>
 #include <cstdint>
 #include <initializer_list>
 #include <span>
@@ -50,6 +52,21 @@ class SymbolCoder {
       result = result << 1 | static_cast<std::uint32_t>(bit);
     }
     return result - (1u << model.bits());
+  }
+
+  /// Codes one of several choices that each have a weight: the higher, the more likely.
+  /// `sums` has one more element than there are choices, and starts with 0. After it comes
+  /// the weight of the first choice, then that of the first two, and so on.
+  std::size_t codeWeighted(std::span<const double> sums, std::size_t choice) {
+    std::size_t begin = 0;
+    std::size_t end = sums.size() - 1;
+    while (end - begin > 1) {
+      const std::size_t middle = begin + (end - begin) / 2;
+      const double p1 = (sums[end] - sums[middle]) / (sums[end] - sums[begin]);
+      const int bit = codeBit(choice >= middle, static_cast<Probability>(std::clamp(p1, 1e-7, 1.0 - 1e-7) * 4294967296.0));
+      (bit ? begin : end) = middle;
+    }
+    return begin;
   }
 
   /// Codes a number below 2^bits that nothing is known about.

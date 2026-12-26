@@ -111,7 +111,7 @@ ContextPredictor::ContextPredictor(bool ignoresCase, int tableBits)
       tableBits_(tableBits),
       // All zeros means unused. The system only provides memory for the parts that get used.
       memory_(std::calloc((std::size_t{1} << tableBits) + 1, sizeof(Slot))),
-      byBitHistory_(kBitHistories.states.size()),
+      byBitHistory_(kBitHistories.states.size() * 256),
       byConfidence_(kConfidenceLevels * kLogitLevels),
       byRepeats_(kRepeatLevels * 8 * 2) {
   if (!memory_) throw std::bad_alloc();
@@ -121,7 +121,9 @@ ContextPredictor::ContextPredictor(bool ignoresCase, int tableBits)
     const auto [zeros, ones, lastTwo] = kBitHistories.states[i];
     const auto z = static_cast<float>(zeros * zeros);
     const auto o = static_cast<float>(ones * ones);
-    byBitHistory_[i] = LearnedChance((o + 0.4f) / (z + o + 0.8f));
+    for (std::size_t bits = 0; bits < 256; ++bits) {
+      byBitHistory_[bits * kBitHistories.states.size() + i] = LearnedChance((o + 0.4f) / (z + o + 0.8f));
+    }
   }
   for (std::size_t level = 0; level < kConfidenceLevels; ++level) {
     for (int i = 0; i < kLogitLevels; ++i) {
@@ -184,7 +186,7 @@ float ContextPredictor::predict(std::uint32_t partialByte, float* chances) {
   if (counter_->count == 0) return 0.0f;  // then the whole byte has not followed before
 
   chances[0] = static_cast<float>(counter_->p1) * (1.0f / 65536.0f);
-  bitHistory_ = &byBitHistory_[counter_->bitHistory];
+  bitHistory_ = &byBitHistory_[partialByte * kBitHistories.states.size() + counter_->bitHistory];
   chances[1] = bitHistory_->p1();
   confidence_ =
       &byConfidence_[confidenceLevel(counter_->count) * kLogitLevels + kLogitLevelOf[counter_->p1 >> 4]];
