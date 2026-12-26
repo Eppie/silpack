@@ -28,8 +28,11 @@ class RecordCoder {
  public:
   explicit RecordCoder(SymbolCoder& coder) : coder_(coder), molecules_(coder) {}
 
+  /// The last record of the file may lack its final newline. It is coded as if it was
+  /// there: decode() then returns one character too many.
   void encode(std::string_view record) {
     std::optional<Molecule> molecule = readRecord(record);
+    if (!molecule) molecule = readRecord(std::string(record) + '\n');
     coder_.code(isMolecule_, molecule.has_value(), {0});
     if (molecule) {
       molecules_.code(*molecule);
@@ -88,6 +91,7 @@ Bytes NciFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
     const std::string record = records.decode();
     output.insert(output.end(), record.begin(), record.end());
   }
+  output.resize(size);
   return output;
 }
 

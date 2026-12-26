@@ -12,8 +12,9 @@ struct Atom {
   int element = 0;  // see elementName()
   int x = 0;        // in units of 0.0001
   int y = 0;
-  int charge = 0;  // the file's own code: 0 for none, 3 for +1, 5 for -1, 4 for a radical...
-  int parity = 0;  // which way around the neighbors are: 0 if that does not matter
+  bool belowZero = false;  // y is 0 only after rounding, and gets written as -0.0000
+  int charge = 0;          // the file's own code: 0 for none, 3 for +1, 5 for -1, 4 for a radical...
+  int parity = 0;          // which way around the neighbors are: 0 if that does not matter
 
   bool operator==(const Atom&) const = default;
 };

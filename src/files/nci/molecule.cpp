@@ -80,10 +80,10 @@ class Reader {
   bool ok_ = true;
 };
 
-void writeCoordinate(std::string& text, int value) {
+void writeCoordinate(std::string& text, int value, bool belowZero = false) {
   const int magnitude = std::abs(value);
   std::string whole = std::to_string(magnitude / 10000);
-  if (value < 0) whole.insert(0, 1, '-');
+  if (value < 0 || belowZero) whole.insert(0, 1, '-');
   print(text, "%5s.%04d", whole.c_str(), magnitude % 10000);
 }
 
@@ -112,7 +112,7 @@ std::string writeRecord(const Molecule& molecule) {
 
   for (const Atom& atom : molecule.atoms) {
     writeCoordinate(text, atom.x);
-    writeCoordinate(text, atom.y);
+    writeCoordinate(text, atom.y, atom.belowZero);
     print(text, "    0.0000 %-3s 0%3d%3d  0  0  0  0  0  0  0  0  0\n", elementName(atom.element).data(),
           atom.charge, atom.parity);
   }
@@ -154,6 +154,7 @@ std::optional<Molecule> readRecord(std::string_view record) {
   for (int i = 0; i < atoms && reader.ok(); ++i) {
     Atom atom;
     atom.x = reader.coordinate();
+    atom.belowZero = reader.startsWith("   -0.0000");
     atom.y = reader.coordinate();
     reader.skip(11);
     const std::string_view name = reader.take(3);

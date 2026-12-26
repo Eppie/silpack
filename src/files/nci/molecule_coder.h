@@ -33,6 +33,7 @@ class MoleculeCoder {
   void codeAtoms(Molecule& molecule);
   void codeBonds(Molecule& molecule);
 
+  void codeZeroSigns(Molecule& molecule);
   void codeProperties(Molecule& molecule);
   void codeHash(Molecule& molecule);
   void codeText(std::string& text, SymbolModel& model);
@@ -74,6 +75,7 @@ class MoleculeCoder {
   NumberModel bondTo_{18};
   SymbolModel order_{{.bits = 2, .contexts = 3}};
 
+  SymbolModel belowZero_{{.bits = 1, .contexts = 3}};
   NumberModel property_;
   SymbolModel hash_{{.bits = 8, .contexts = 1}};
 };

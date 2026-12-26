@@ -24,6 +24,7 @@ void MoleculeCoder::code(Molecule& molecule) {
     codeAtoms(molecule);
     codeBonds(molecule);
   }
+  codeZeroSigns(molecule);
   codeProperties(molecule);
   codeText(molecule.smiles, smiles_);
   codeHash(molecule);
@@ -282,6 +283,19 @@ void MoleculeCoder::codeBonds(Molecule& molecule) {
     bond.order = codeSmall(order_, bond.order,
                            {kinds, hashOf({kinds, u(one.order)}), hashOf({u(one.order), u(back)})});
     one = bond;
+  }
+}
+
+void MoleculeCoder::codeZeroSigns(Molecule& molecule) {
+  int before = 0;  // 0 at the first zero of the molecule, then 1 or 2
+  int zeros = 0;
+  for (Atom& atom : molecule.atoms) {
+    if (atom.y != 0) continue;
+    atom.belowZero =
+        codeSmall(belowZero_, atom.belowZero,
+                  {u(before), hashOf({u(before), u(atom.element)}), hashOf({u(before), u(zeros)})});
+    before = atom.belowZero ? 2 : 1;
+    ++zeros;
   }
 }
 
