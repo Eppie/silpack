@@ -1,7 +1,9 @@
 #pragma once
 
+#include <bit>
 #include <cmath>
 #include <cstddef>
+#include <cstdint>
 
 #if defined(__ARM_NEON)
 #include <arm_neon.h>
@@ -25,6 +27,21 @@ struct Float4 {
   /// this + a * b, rounded once.
   Float4 plusProduct(Float4 a, Float4 b) const { return {vfmaq_f32(v, a.v, b.v)}; }
   Float4 operator+(Float4 other) const { return {vaddq_f32(v, other.v)}; }
+  Float4 operator-(Float4 other) const { return {vsubq_f32(v, other.v)}; }
+  Float4 operator*(Float4 other) const { return {vmulq_f32(v, other.v)}; }
+  Float4 operator/(Float4 other) const { return {vdivq_f32(v, other.v)}; }
+  Float4 squareRoot() const { return {vsqrtq_f32(v)}; }
+  Float4 atLeast(Float4 other) const { return {vmaxq_f32(v, other.v)}; }
+  Float4 atMost(Float4 other) const { return {vminq_f32(v, other.v)}; }
+  /// 2 to the power of each number, which must be whole and from -126 to 127.
+  Float4 twoToThe() const {
+    return {vreinterpretq_f32_s32(vshlq_n_s32(vaddq_s32(vcvtq_s32_f32(v), vdupq_n_s32(127)), 23))};
+  }
+  /// The nearest whole numbers. The numbers must be less than 2^31 from zero.
+  Float4 rounded() const {
+    const float32x4_t half = vbslq_f32(vdupq_n_u32(0x80000000), v, vdupq_n_f32(0.5f));
+    return {vcvtq_f32_s32(vcvtq_s32_f32(vaddq_f32(v, half)))};
+  }
 };
 
 #elif defined(__SSE2__) && defined(__FMA__)
@@ -38,6 +55,19 @@ struct Float4 {
   void store(float* to) const { _mm_storeu_ps(to, v); }
   Float4 plusProduct(Float4 a, Float4 b) const { return {_mm_fmadd_ps(a.v, b.v, v)}; }
   Float4 operator+(Float4 other) const { return {_mm_add_ps(v, other.v)}; }
+  Float4 operator-(Float4 other) const { return {_mm_sub_ps(v, other.v)}; }
+  Float4 operator*(Float4 other) const { return {_mm_mul_ps(v, other.v)}; }
+  Float4 operator/(Float4 other) const { return {_mm_div_ps(v, other.v)}; }
+  Float4 squareRoot() const { return {_mm_sqrt_ps(v)}; }
+  Float4 atLeast(Float4 other) const { return {_mm_max_ps(v, other.v)}; }
+  Float4 atMost(Float4 other) const { return {_mm_min_ps(v, other.v)}; }
+  Float4 twoToThe() const {
+    return {_mm_castsi128_ps(_mm_slli_epi32(_mm_add_epi32(_mm_cvttps_epi32(v), _mm_set1_epi32(127)), 23))};
+  }
+  Float4 rounded() const {
+    const __m128 half = _mm_or_ps(_mm_and_ps(v, _mm_set1_ps(-0.0f)), _mm_set1_ps(0.5f));
+    return {_mm_cvtepi32_ps(_mm_cvttps_epi32(_mm_add_ps(v, half)))};
+  }
 };
 
 #else
@@ -57,12 +87,71 @@ struct Float4 {
     return result;
   }
   Float4 operator+(Float4 other) const {
-    Float4 result;
-    for (std::size_t i = 0; i < 4; ++i) result.v[i] = v[i] + other.v[i];
-    return result;
+    return combine(other, [](float a, float b) { return a + b; });
+  }
+  Float4 operator-(Float4 other) const {
+    return combine(other, [](float a, float b) { return a - b; });
+  }
+  Float4 operator*(Float4 other) const {
+    return combine(other, [](float a, float b) { return a * b; });
+  }
+  Float4 operator/(Float4 other) const {
+    return combine(other, [](float a, float b) { return a / b; });
+  }
+  Float4 squareRoot() const {
+    return change([](float x) { return std::sqrt(x); });
+  }
+  Float4 atLeast(Float4 other) const {
+    return combine(other, [](float a, float b) { return a > b ? a : b; });
+  }
+  Float4 atMost(Float4 other) const {
+    return combine(other, [](float a, float b) { return a < b ? a : b; });
+  }
+  Float4 twoToThe() const {
+    return change([](float x) { return std::bit_cast<float>((static_cast<std::int32_t>(x) + 127) << 23); });
+  }
+  Float4 rounded() const {
+    return change([](float x) {
+      return static_cast<float>(static_cast<std::int32_t>(x + (std::signbit(x) ? -0.5f : 0.5f)));
+    });
+  }
+
+ private:
+  template <typename Function>
+  Float4 change(Function f) const {
+    return {{f(v[0]), f(v[1]), f(v[2]), f(v[3])}};
+  }
+  template <typename Function>
+  Float4 combine(Float4 other, Function f) const {
+    return {{f(v[0], other.v[0]), f(v[1], other.v[1]), f(v[2], other.v[2]), f(v[3], other.v[3])}};
   }
 };
 
 #endif
+
+/// The sum of the four numbers.
+inline float sum(Float4 x) {
+  float values[4];
+  x.store(values);
+  return (values[0] + values[1]) + (values[2] + values[3]);
+}
+
+/// e to the power of each number. Beyond -80 and 80, the result is that for -80 and 80.
+inline Float4 exponential(Float4 x) {
+  x = x.atLeast(Float4::all(-80.0f)).atMost(Float4::all(80.0f));
+  const Float4 n = (x * Float4::all(1.44269504f)).rounded();
+  const Float4 r = x.plusProduct(n, Float4::all(-0.693359375f)).plusProduct(n, Float4::all(2.12194440e-4f));
+  Float4 total = Float4::all(1.9875691500e-4f);
+  for (const float next : {1.3981999507e-3f, 8.3334519073e-3f, 4.1665795894e-2f, 1.6666665459e-1f,
+                           5.0000001201e-1f, 1.0f, 1.0f}) {
+    total = Float4::all(next).plusProduct(total, r);
+  }
+  return total * n.twoToThe();
+}
+
+inline Float4 logistic(Float4 x) {
+  const Float4 one = Float4::all(1.0f);
+  return one / (one + exponential(Float4::zero() - x));
+}
 
 }  // namespace silpack
