@@ -1,8 +1,10 @@
 #pragma once
 
+#include <cstddef>
 #include <memory>
 
 #include "core/bytes.h"
+#include "core/coding/arithmetic_coder.h"
 #include "core/file_model.h"
 
 namespace silpack {
@@ -18,6 +20,12 @@ class FileFormat {
     static_cast<void>(input);
     return true;
   }
+
+  /// Codes the whole input. By default, prepares it and predicts it byte by byte. Override
+  /// both to code something other than bytes.
+  virtual void encode(ByteView input, ArithmeticEncoder& encoder) const;
+  /// Inverse of encode(). `size` is the size of the input.
+  virtual Bytes decode(ArithmeticDecoder& decoder, std::size_t size) const;
 
   /// Rearranges the input to make it easier to predict. restore() must undo it exactly,
   /// and the size must stay the same.

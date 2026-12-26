@@ -17,6 +17,7 @@ add_library(silpack_core
   src/core/contexts/shared_contexts.cpp
   src/core/contexts/tar_contexts.cpp
   src/core/contexts/text_contexts.cpp
+  src/core/file_format.cpp
   src/core/input/history.cpp
   src/core/input/tar.cpp
   src/core/input/tar_state.cpp
@@ -26,6 +27,8 @@ add_library(silpack_core
   src/core/model/match_model.cpp
   src/core/model/mixer.cpp
   src/core/model/mixer_layer.cpp
+  src/core/symbols/number_model.cpp
+  src/core/symbols/symbol_model.cpp
 )
 target_include_directories(silpack_core PUBLIC src)
 # -ffp-contract=off: floating point must round the same way in every build, or one
@@ -36,6 +39,9 @@ target_compile_options(silpack_core PUBLIC
 # What is specific to particular files. The core must not depend on this.
 add_library(silpack_files
   src/files/all_formats.cpp
+  src/files/nci/molecule.cpp
+  src/files/nci/molecule_coder.cpp
+  src/files/nci/nci_format.cpp
   src/files/xml/data_contexts.cpp
   src/files/xml/member_order.cpp
   src/files/xml/player_record.cpp
@@ -59,3 +65,4 @@ add_executable(silpack_tests tests/tests.cpp)
 target_link_libraries(silpack_tests PRIVATE silpack_files)
 add_test(NAME edge_cases COMMAND silpack_tests)
 add_test(NAME xml COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../xml")
+add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")

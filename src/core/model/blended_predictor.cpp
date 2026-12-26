@@ -31,7 +31,7 @@ std::size_t refinerSlot(std::uint64_t situation, std::uint32_t partialByte) {
 
 std::vector<ContextPredictor> makePredictors(const std::vector<Context>& contexts) {
   std::vector<ContextPredictor> predictors;
-  for (const Context& context : contexts) predictors.emplace_back(context);
+  for (const Context& context : contexts) predictors.emplace_back(context.ignoresCase);
   return predictors;
 }
 

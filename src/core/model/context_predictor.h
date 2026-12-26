@@ -7,7 +7,6 @@
 #include <memory>
 #include <optional>
 
-#include "core/contexts/context.h"
 #include "core/model/adaptive_map.h"
 
 namespace silpack {
@@ -21,7 +20,10 @@ class ContextPredictor {
  public:
   static constexpr std::size_t kInputs = 4;
 
-  explicit ContextPredictor(const Context& context);
+  static constexpr int kDefaultTableBits = 20;
+
+  /// There is room for 2^tableBits half bytes.
+  explicit ContextPredictor(bool ignoresCase = false, int tableBits = kDefaultTableBits);
 
   /// Starts a new byte. No context means no opinion.
   void beginByte(std::optional<std::uint64_t> context);
@@ -56,6 +58,7 @@ class ContextPredictor {
   Slot& findSlot(std::uint64_t key);
 
   bool ignoresCase_;
+  int tableBits_;
   struct Free {
     void operator()(Slot* slots) const { std::free(slots); }
   };

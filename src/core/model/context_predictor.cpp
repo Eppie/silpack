@@ -9,8 +9,6 @@
 namespace silpack {
 namespace {
 
-constexpr int kTableBits = 20;
-
 // The nth update moves the probability by 1 / (n + offset).
 constexpr float kRateOffset = 3.5f;
 constexpr std::uint8_t kCountLimit = 255;
@@ -52,10 +50,11 @@ std::size_t counterIndex(std::uint32_t partialByte) {
 
 }  // namespace
 
-ContextPredictor::ContextPredictor(const Context& context)
-    : ignoresCase_(context.ignoresCase),
+ContextPredictor::ContextPredictor(bool ignoresCase, int tableBits)
+    : ignoresCase_(ignoresCase),
+      tableBits_(tableBits),
       // All zeros means unused. The system only provides memory for the parts that get used.
-      table_(static_cast<Slot*>(std::calloc(std::size_t{1} << kTableBits, sizeof(Slot)))),
+      table_(static_cast<Slot*>(std::calloc(std::size_t{1} << tableBits, sizeof(Slot)))),
       byBitHistory_(kFadedCounts * kFadedCounts * 4),
       byConfidence_(kConfidenceLevels * kLogitLevels),
       byRepeats_(kRepeatLevels * 8 * 2) {
@@ -86,7 +85,7 @@ ContextPredictor::Slot& ContextPredictor::findSlot(std::uint64_t key) {
   key *= 0x9E3779B97F4A7C15;
   key ^= key >> 31;
   key *= 0xD6E8FEB86659FD93;
-  const std::uint64_t index = (key >> 40) & ((std::uint64_t{1} << kTableBits) - 1);
+  const std::uint64_t index = (key >> 40) & ((std::uint64_t{1} << tableBits_) - 1);
   const std::uint32_t owner = static_cast<std::uint32_t>(key) | 1;
 
   Slot& first = table_[index];
