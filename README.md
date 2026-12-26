@@ -1,0 +1,58 @@
+# xmlpack
+
+A lossless compressor for the `xml` file of the Silesia corpus, written from scratch in
+C++20 with no dependencies. It round-trips any input, but only `xml` matters for design
+decisions.
+
+## Build and run
+
+```
+cmake -S . -B build && cmake --build build
+ctest --test-dir build --output-on-failure
+
+build/xmlpack c ../xml xml.xpk      # compress
+build/xmlpack d xml.xpk xml.out     # decompress
+```
+
+## How it works
+
+Every bit of the input is predicted from the bits before it, and the prediction drives a
+binary arithmetic coder. The decompressor makes the same predictions, so it can undo the
+coding. The compressed file is the original size (4 bytes) followed by the coded bits.
+
+| File | Role |
+|---|---|
+| `main.cpp` | Command line and file I/O |
+| `codec` | `compress()` and `decompress()` |
+| `arithmetic_coder` | Turns bits and probabilities into bytes, and back |
+| `predictor` | `Predictor` interface, and `makePredictor()`, which picks the one in use |
+| `context_predictor` | Predicts from what followed the same context before, using a hashed table |
+| `context.h`, `contexts/` | `Context` interface, and the contexts: what counts as "the same situation" |
+| `adaptive_bit` | The learned probability stored in each table slot |
+| `mixing_predictor` | Context mixing: blends several predictors with trained weights |
+| `tar.h`, `transforms.h` | Declarations for the planned stages below |
+
+`makePredictor()` mixes eight contexts: the last 1, 2, 3, ... 8 bytes. Short contexts have
+seen a lot but are vague; long ones are precise but often have little to go on.
+
+The mixer converts each prediction to a logit, adds them up using one weight each, and
+converts back. After every bit it nudges the weights toward the inputs that were right.
+
+To add a context, implement `Context` and add it to the list in `makePredictor()`. Each
+context uses a 128 MB table.
+
+`docs/contexts.html` shows all eight contexts and the mix at real positions in `xml`.
+
+## Planned stages
+
+`xml` is a tar of 21 XML files. The functions in `tar.h` and `transforms.h` are declared
+but have no implementation, and `codec.cpp` does not call them. The intended pipeline is:
+
+```
+compress:    parseTar -> preprocessMember (each) -> reorderMembers -> entropy coding
+decompress:  entropy decoding -> restoreMemberOrder -> undoPreprocessMember (each) -> buildTar
+```
+
+Implementing it also needs a way to write the members into the coded stream, because
+preprocessing makes their sizes differ from those in the tar headers. The member order
+can be a constant in the code, since there is only one target file.
