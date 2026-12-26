@@ -22,6 +22,13 @@
 namespace silpack::mozilla {
 namespace {
 
+// Adds nothing to the shared model, but takes a lot less memory. That is enough for a few megabytes.
+class SmallModel final : public FileModel {
+ public:
+  using FileModel::FileModel;
+  int tableBits() const override { return 18; }
+};
+
 // Things of one kind, one after the other.
 template <typename Model>
 class Stream final : public FileFormat {
@@ -51,13 +58,13 @@ enum Part : std::size_t {
 };
 
 const FileFormat& formatOf(Part part) {
-  static const FileFormat kPlain;
   static const Stream<TextModel> kText;
   static const Stream<NameModel> kNames;
+  static const Stream<SmallModel> kOthers;
   switch (part) {
     case kTextPart: return kText;
     case kNamePart: return kNames;
-    default: return kPlain;
+    default: return kOthers;
   }
 }
 
