@@ -1,6 +1,7 @@
 #include "files/samba/picture_coder.h"
 
 #include <algorithm>
+#include <bit>
 
 #include "core/hash.h"
 
@@ -78,6 +79,38 @@ struct Neighbors {
   uint64_t n = at(0, 1), nw = at(-1, 1), ne = at(1, 1), nww = at(-2, 1), nee = at(2, 1);
   uint64_t nn = at(0, 2), nnw = at(-1, 2), nne = at(1, 2), nnww = at(-2, 2), nnee = at(2, 2);
 };
+
+SimilarPixels::Surroundings surroundingsOf(const Neighbors& p) {
+  const std::array<uint64_t, 32> shades = {
+      p.w,  p.w,   p.w,   p.n,   p.n,         p.n,         p.nw,        p.nw,       p.ne,        p.ne,       p.ne,
+      p.ww, p.ww,  p.nn,  p.nn,  p.nww,       p.nee,       p.nee,       p.nnw,      p.nne,       p.www,      p.nnww,
+      p.nnee, p.at(3, 1), p.at(0, 3), p.at(-3, 1), p.at(-1, 3), p.at(1, 3), p.wwww, p.at(4, 1), p.at(3, 2), p.at(-3, 2)};
+  SimilarPixels::Surroundings surroundings{};
+  std::ranges::transform(shades, surroundings.begin(), [](uint64_t shade) { return static_cast<std::uint8_t>(shade); });
+  return surroundings;
+}
+
+/// The distance of a match on a scale from 0 to 31.
+uint64_t levelOf(std::uint32_t distance) {
+  if (distance == SimilarPixels::Match::kNone) return 31;
+  if (distance < 8) return distance / 2;
+  if (distance < 16) return 4 + (distance - 8) / 4;
+  const int length = std::bit_width(distance);
+  return std::min(static_cast<uint64_t>(length) * 2 + (distance >> (length - 2) & 1), uint64_t{30});
+}
+
+/// The average shade of the matches. The smaller the distance, the more a match counts.
+uint64_t averageOf(const SimilarPixels::Matches& matches, uint64_t ifNone) {
+  std::uint32_t sum = 0;
+  std::uint32_t weights = 0;
+  for (const auto& [shade, distance] : matches) {
+    if (distance == SimilarPixels::Match::kNone) continue;
+    const std::uint32_t weight = 65536 / (distance + 16);
+    sum += weight * shade;
+    weights += weight;
+  }
+  return weights == 0 ? ifNone : sum / weights;
+}
 
 }  // namespace
 
@@ -171,7 +204,19 @@ void PictureCoder::codeShades(Bytes& shades, std::size_t width) {
       const auto sum = [](uint64_t a, uint64_t b, uint64_t minus) {
         return static_cast<uint64_t>(std::clamp(static_cast<int>(a + b) - static_cast<int>(minus), 0, 255));
       };
+      const SimilarPixels::Surroundings surroundings = surroundingsOf(p);
+      const std::array<uint64_t, SimilarPixels::kKeys> keys = {
+          rough, veryRough, hashOf({veryRoughly(p.w), veryRoughly(p.n), veryRoughly(p.ne), veryRoughly(p.nw), 11})};
+      const SimilarPixels::Matches matches = similarPixels_.find(surroundings, keys);
+      const uint64_t best = matches[0].shade;
+      const uint64_t second = matches[1].shade;
+      const uint64_t distance = levelOf(matches[0].distance);
+      const uint64_t average = averageOf(matches, p.w);
+
       const std::array<uint64_t, kShadeContexts> contexts = {
+          distance,
+          // Which of the shades nearby are the same.
+          hashOf({p.w == p.n, p.w == p.nw, p.n == p.ne, p.w == p.ww, p.n == p.nn, best == p.w, best == p.n, best == second}),
           p.w,
           near,
           middle,
@@ -206,9 +251,16 @@ void PictureCoder::codeShades(Bytes& shades, std::size_t width) {
           veryRough,
           hashOf({seenRough, seenVeryRough}),
           hashOf({seenRough, p.w}),
+          hashOf({best, distance}),
+          hashOf({best, second, distance / 4}),
+          hashOf({best, p.w, distance / 4}),
+          hashOf({best, second, matches[2].shade}),
+          hashOf({average, distance / 2}),
+          hashOf({average / 4, p.w / 4, p.n / 4}),
       };
       shade_.begin(contexts);
       shades[i] = static_cast<std::uint8_t>(coder_.codePossible(shade_, shades[i], possible_));
+      similarPixels_.add(surroundings, keys, shades[i]);
     }
     const auto shade = static_cast<std::uint16_t>(shades[i] + 1);
     for (std::uint16_t* memory : seen) *memory = shade;

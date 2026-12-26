@@ -6,10 +6,11 @@ matters for design decisions.
 
 | File | Original | Compressed | Core alone |
 |---|---|---|---|
-| `xml` | 5,345,280 | 214,199 | 280,901 |
-| `nci` | 33,553,445 | 269,989 | 942,544 |
+| `xml` | 5,345,280 | 214,146 | 280,901 |
+| `nci` | 33,553,445 | 270,016 | 942,544 |
 | `osdb` | 10,085,684 | 76 | 2,139,972 |
-| `sao` | 7,251,944 | 1,817,665 | 4,326,252 |
+| `samba` | 21,606,400 | 1,543,533 | 2,825,991 |
+| `sao` | 7,251,944 | 1,817,625 | 4,326,252 |
 
 These have code of their own. Every other file goes through the shared core alone.
 
@@ -24,7 +25,7 @@ build/silpack d xml.xpk xml.out     # decompress
 ```
 
 `xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds,
-`sao` takes 6, and `osdb` less than one.
+`sao` takes 6, and `osdb` less than one. `samba` takes about 10 minutes and 26 GB.
 
 ## How it works
 
@@ -74,7 +75,7 @@ number share statistics. Every file gets the contexts in `shared_contexts`. Thos
 
 A file that is better described by facts than by bytes can override `encode()` and
 `decode()` of `FileFormat` instead of steps 2 and 3, and code the facts with a
-`SymbolCoder`. All but `xml` do this.
+`SymbolCoder`. All but `xml` do this. `samba` does both.
 
 ### `xml`
 
@@ -119,6 +120,25 @@ So the compressed file holds only where the generator was when it shuffled each 
 numbers of 31 bits, and how long the 100 different addresses are. The compressor finds the nine
 numbers by undoing the shuffles: the value in the last row leaves few candidates, and the rows
 before it decide. A table that this does not reproduce exactly goes through the core instead.
+
+### `samba`
+
+`samba` is a tar with the source code and manuals of Samba. `unpack()` sorts it into parts that
+do not depend on each other, and they are coded at the same time:
+
+- **Text** is most of it. The two PDF files are in there as well, with their pages unpacked.
+  Versions of the same manual are next to each other. `TextModel` knows what kind of text each
+  file is: `CodeState` follows the tokens, brackets and lines of source code, `MarkupState`
+  the tags, and `LetterMatch` finds the same words again in a manual with different markup.
+  `PdfPage` predicts how far apart the words on a page are, from the widths of their letters.
+- **Code pages** are lists of characters with their names. The names are looked up in the list
+  of all characters that comes with Samba. `CodePageCoder` picks each character from those not
+  used yet, by where it is relative to the last one, in Unicode and in other code pages.
+- **Pictures** are GIF files, mostly gray screenshots. `PictureCoder` predicts each pixel from the
+  ones around it, and from the most similar places in all pictures so far.
+
+The files that were compressed in the first place, GIF and PDF, are compressed again in exactly
+the same way when unpacking. The few places where the original program did something else are noted.
 
 ### `sao`
 

@@ -16,7 +16,6 @@ enum class TextKind {
   kPdfFrame,  // see Pdf
   kPdfPage,
 };
-inline constexpr std::size_t kTextKinds = 8;
 
 TextKind textKindOf(std::string_view fileName);
 

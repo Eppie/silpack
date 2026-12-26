@@ -16,7 +16,7 @@ class TextModel final : public FileModel {
 
   void next(std::uint8_t byte) override { state_.next(byte); }
 
-  int tableBits() const override { return 22; }
+  int tableBits() const override;
   std::vector<Context> contexts() const override;
   std::vector<Aspect> aspects() const override;
   std::vector<Aspect> mainAspects() const override;

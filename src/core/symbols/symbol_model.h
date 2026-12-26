@@ -21,6 +21,8 @@ class SymbolModel {
     int bits = 8;              // at most 8
     std::size_t contexts = 1;  // how many contexts come with every symbol
     int tableBits = 16;        // room for the statistics of each context
+    std::size_t guides = 1;    // how many of the contexts help to decide which others to trust: 1 or 2
+    float learningRate = 0.002f;
   };
 
   explicit SymbolModel(const Options& options);
@@ -28,8 +30,8 @@ class SymbolModel {
   int bits() const { return bits_; }
   std::size_t contexts() const { return contexts_.size(); }
 
-  /// Starts the next symbol. The first context should be the most telling simple one: it
-  /// also helps to decide which of the others to trust.
+  /// Starts the next symbol. The first context should be the most telling simple one, since
+  /// it is a guide.
   void begin(std::span<const std::uint64_t> contexts);
   /// For each bit of the symbol, highest first.
   Probability p1() const;
@@ -50,7 +52,8 @@ class SymbolModel {
   float blend_ = 0.0f;
   float p_ = 0.5f;
 
-  std::size_t firstContext_ = 0;  // reduced to a small number
+  float learningRate_;
+  std::vector<std::size_t> guides_;  // reduced to small numbers
   std::size_t known_ = 0;         // how many contexts have occurred before
   std::uint32_t partial_ = 1;     // the bits of the symbol so far, after a leading 1
   int bitsSeen_ = 0;

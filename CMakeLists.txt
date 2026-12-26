@@ -69,6 +69,7 @@ add_library(silpack_files
   src/files/samba/picture_coder.cpp
   src/files/samba/samba_format.cpp
   src/files/samba/section.cpp
+  src/files/samba/similar_pixels.cpp
   src/files/samba/text_contexts.cpp
   src/files/samba/text_model.cpp
   src/files/samba/text_state.cpp

@@ -30,10 +30,14 @@ class TextState {
   const LetterMatch& letters() const { return letters_; }
   const PdfPage& page() const { return page_; }
 
+  /// Of the whole text, including what is still to come.
+  std::size_t size() const { return sections_.empty() ? 0 : sections_.back().end; }
   /// The kind of text that the next byte belongs to.
   TextKind kind() const { return kind_; }
   /// Which section that is.
   std::size_t section() const { return section_; }
+  /// How many lines of it came before.
+  std::size_t linesBefore() const { return linesBefore_; }
 
  private:
   void enterSection();
@@ -45,6 +49,7 @@ class TextState {
   std::vector<Section> sections_;
   std::size_t section_ = 0;
   std::size_t sectionStart_ = 0;
+  std::size_t linesBefore_ = 0;
   TextKind kind_ = TextKind::kPlain;
 
   CodeState code_;

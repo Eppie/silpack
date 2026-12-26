@@ -8,6 +8,7 @@
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/samba/gif.h"
+#include "files/samba/similar_pixels.h"
 
 namespace silpack::samba {
 
@@ -40,13 +41,15 @@ class PictureCoder {
   void codeShades(Bytes& shades, std::size_t width);
 
   static constexpr std::size_t kFlatContexts = 8;
-  static constexpr std::size_t kShadeContexts = 33;
+  static constexpr std::size_t kShadeContexts = 41;
 
   SymbolCoder& coder_;
   NumberModel numbers_;
   SymbolModel flat_{{.bits = 1, .contexts = kFlatContexts, .tableBits = 18}};
-  SymbolModel shade_{{.bits = 8, .contexts = kShadeContexts, .tableBits = 20}};
+  SymbolModel shade_{
+      {.bits = 8, .contexts = kShadeContexts, .tableBits = 20, .guides = 2, .learningRate = 0.001f}};
   std::array<Memory, 5> memories_;
+  SimilarPixels similarPixels_;
 
   std::array<bool, 512> possible_{};  // by the bits of a shade so far, after a leading 1
   std::uint64_t pictures_ = 0;        // how many came before

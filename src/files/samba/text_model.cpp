@@ -26,6 +26,11 @@ std::size_t TextModel::setting() const {
   return 15;
 }
 
+int TextModel::tableBits() const {
+  constexpr std::size_t kLongText = 4'000'000;
+  return state_.size() < kLongText ? 20 : 22;
+}
+
 std::vector<Context> TextModel::contexts() const { return textContexts(state_); }
 
 std::vector<Aspect> TextModel::aspects() const {

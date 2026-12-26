@@ -22,6 +22,7 @@ void TextState::next(std::uint8_t byte) {
   if (kind_ == TextKind::kPdfPage) page_.next(byte);
   words_.next(isText(), byte);
   feedLetters(byte, wasText);
+  linesBefore_ += byte == '\n';
   while (section_ + 1 < sections_.size() && history_.bytes().size() >= sections_[section_].end) enterSection();
 }
 
@@ -30,6 +31,7 @@ void TextState::enterSection() {
   const std::size_t start = std::exchange(sectionStart_, sections_[section_].end);
   kind_ = sections_[++section_].kind;
   markup_.reset();
+  linesBefore_ = 0;
   insideCommand_ = false;
   if (last == TextKind::kPdfFrame) {
     const Bytes& bytes = history_.bytes();

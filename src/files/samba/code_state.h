@@ -29,6 +29,9 @@ class CodeState {
   /// Hash of a finished token: 1 is the latest. At most kMaxAge.
   std::uint64_t previous(std::size_t age) const { return tokens_[age - 1]; }
   static constexpr std::size_t kMaxAge = 8;
+  /// The two tokens that followed the last `count` tokens when those occurred before, as one
+  /// number. `count` is 1 or 2.
+  std::uint64_t followers(std::size_t count) const { return followers_[count - 1][followerSlots_[count - 1]]; }
   /// The latest tokens reduced to one byte each: the operator itself, or whether it was a
   /// name or a number. The latest is lowest.
   std::uint64_t shape() const { return shape_; }
@@ -102,6 +105,10 @@ class CodeState {
   char tokenKind_ = 0;  // as in shape()
   std::uint64_t space_ = 1;
   std::array<std::uint64_t, kMaxAge> tokens_{};
+  static constexpr int kFollowerBits = 20;
+  std::array<std::vector<std::uint64_t>, 2> followers_ = {std::vector<std::uint64_t>(std::size_t{1} << kFollowerBits),
+                                                          std::vector<std::uint64_t>(std::size_t{1} << kFollowerBits)};
+  std::array<std::size_t, 2> followerSlots_{};
   std::uint64_t shape_ = 0;
   std::uint64_t latestName_ = 0;
 

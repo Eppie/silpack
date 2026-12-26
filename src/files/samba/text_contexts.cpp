@@ -76,6 +76,17 @@ constexpr std::array kShared = {
            return hashOf({like.byte, like.isSameToken, s.code().likePreviousLine().byte, s.code().previous(1),
                           s.code().tokenLength(), 10});
          }},
+    Text{"followers of 1 token",
+         [](const TextState& s) -> Hash { return hashOf({s.code().current(), s.code().followers(1), 11}); }},
+    Text{"followers of 2 tokens",
+         [](const TextState& s) -> Hash {
+           return hashOf({s.code().current(), s.code().followers(2), s.code().previous(1), 12});
+         }},
+    Text{"start of file",
+         [](const TextState& s) -> Hash {
+           if (s.linesBefore() >= 40) return std::nullopt;
+           return hashOf({s.linesBefore(), static_cast<uint64_t>(s.kind()), s.code().line(), 13});
+         }},
     Text{"token in this file",
          [](const TextState& s) -> Hash { return hashOf({s.code().current(), s.section(), 7}); }},
 };

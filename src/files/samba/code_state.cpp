@@ -94,6 +94,11 @@ void CodeState::finishToken() {
   if (token_ == 0) return;
   std::shift_right(tokens_.begin(), tokens_.end(), 1);
   tokens_[0] = token_;
+  for (std::size_t i = 0; i < followers_.size(); ++i) {
+    std::uint64_t& followers = followers_[i][followerSlots_[i]];
+    followers = followers << 32 | (token_ & 0xFFFFFFFF);
+    followerSlots_[i] = (i == 0 ? token_ : hashOf({token_, tokens_[1]})) >> (64 - kFollowerBits);
+  }
   shape_ = shape_ << 8 | static_cast<std::uint8_t>(tokenKind_);
   if (tokenKind_ == kName) latestName_ = token_;
   if (firstToken_ == 0) {
