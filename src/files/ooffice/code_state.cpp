@@ -23,8 +23,10 @@ bool isFiller(const Instruction& x) {
 }  // namespace
 
 void CodeState::enterFunction(std::uint32_t start) {
+  if (function != kNoFunction) functions[function].usesObject = machine.usesObject();
   functionStart = start;
   machine.enterFunction();
+  startedAt = history.size();
   labels.clear();
   variables.clear();
   casePlaces.clear();
@@ -64,6 +66,8 @@ void CodeState::endInstruction(int popped) {
   CodeInstruction& x = current;
   x.form = hashOf({x.opcode, static_cast<std::uint64_t>(x.modRm), x.has16BitOperands, x.hasOtherPrefix});
   x.canonical = canonicalForm();
+  x.registerRank = machine.rank(x.modRm >= 0 ? x.reg() : x.opcode & 7);
+  if (x.modRm >= 0) x.operandRank = machine.rank(x.rm());
   const bool jumpsWithin = isRelative(x.opcode) && !isCall(x.opcode) && !x.isTailCall;
   std::uint64_t immediate = static_cast<std::uint64_t>(x.immediate);
   if (isRelative(x.opcode) || x.holdsFunction) immediate = x.destination - (jumpsWithin ? x.position : 0);
@@ -72,8 +76,10 @@ void CodeState::endInstruction(int popped) {
 
   const Machine::Identity object = machine.identity(kEcx);
   const bool passesObject = machine.isLive(kEcx);
-  if (isInMemory(x.modRm) && !x.isInFrame)
+  if (isInMemory(x.modRm) && !x.isInFrame) {
     lastDisplacements_[base()] = static_cast<std::uint64_t>(x.displacement);
+    fields_[base()].access(x.displacement, x.form, static_cast<std::uint32_t>(history.size()));
+  }
   machine.execute(x, popped);
 
   ++sinceCall;
@@ -113,9 +119,26 @@ bool CodeState::isFunctionComplete(std::uint32_t position) const {
          (position % kAlignment == 0 || (hasLeftFunction_ && !isInSwitch_));
 }
 
+std::size_t CodeState::knownFromCallers() const {
+  if (function == kNoFunction) return 0;
+  const FunctionTable::Function& f = functions[function];
+  if (f.references == 0) return 0;
+  return 1 +
+         (f.popped == FunctionTable::kUnknown ? 0u
+          : f.popped == 0                     ? 1u
+                                              : 2u) +
+         (f.isGivenObject ? 2u : 0u);
+}
+
 std::uint32_t CodeState::lastMethod(Machine::Identity object) const {
   const auto found = lastMethods_.find(object);
   return found == lastMethods_.end() ? kNoFunction : found->second;
+}
+
+const AccessedPlaces& CodeState::fields(Machine::Identity pointer) const {
+  static const AccessedPlaces kNone;
+  const auto found = fields_.find(pointer);
+  return found == fields_.end() ? kNone : found->second;
 }
 
 std::uint64_t CodeState::lastDisplacement(Machine::Identity base) const {

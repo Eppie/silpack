@@ -36,11 +36,13 @@ class OperandCoder {
 
   static constexpr std::size_t kVariableFeatures = 16;
 
-  static constexpr std::size_t kAddressFeatures = 9;
+  static constexpr std::size_t kNumberFeatures = 14;
 
   void describeVariables(int size);
-  void describeAddresses(std::uint64_t kind);
-  void describeVariable(std::int32_t offset, const FrameVariables::Variable* variable, std::uint64_t origin,
+  /// Describes what a number may be: a new address, or else the place of a field.
+  void describeNumbers(Kind kind, std::uint64_t mentionKind);
+  void describeFields();
+  void describeVariable(std::int32_t offset, const AccessedPlaces::Place* variable, std::uint64_t origin,
                         std::uint32_t rank);
 
   template <typename Value>
@@ -53,6 +55,7 @@ class OperandCoder {
   AddressBook addressBook_;
   CandidateScorer variables_;
   CandidateScorer addresses_;
+  CandidateScorer fields_;
   FieldModel frameOffset_;
   FieldModel smallDisplacement_;
   FieldModel smallImmediate_;

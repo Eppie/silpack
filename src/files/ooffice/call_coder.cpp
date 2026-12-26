@@ -1,7 +1,6 @@
 #include "files/ooffice/call_coder.h"
 
 #include <algorithm>
-#include <iterator>
 
 #include "core/hash.h"
 
@@ -14,9 +13,20 @@ using std::uint64_t;
 constexpr std::uint32_t kPoppedUnknown = 63;
 constexpr std::uint32_t kPoppedAllocates = 62;
 
-/// Where an element is, counted from the end.
-std::uint32_t rankFromEnd(const std::vector<FunctionTable::Id>& ids, FunctionTable::Id id) {
-  return static_cast<std::uint32_t>(std::distance(ids.rbegin(), std::find(ids.rbegin(), ids.rend(), id)));
+constexpr std::size_t kStartFeatures = 11;
+constexpr std::size_t kUnreferencedFeatures = 12;
+
+/// A number on a scale that gets coarser for large ones.
+uint64_t coarse(std::size_t number) {
+  uint64_t level = 0;
+  for (; number > 1; number >>= 1) ++level;
+  return level * 2 + number;
+}
+uint64_t limited(std::int64_t number, std::int64_t limit) {
+  return static_cast<uint64_t>(std::clamp(number, -limit, limit));
+}
+std::int64_t difference(std::uint32_t a, std::uint32_t b) {
+  return static_cast<std::int64_t>(a) - static_cast<std::int64_t>(b);
 }
 
 }  // namespace
@@ -27,14 +37,21 @@ CallCoder::CallCoder(FieldCoder& coder, CodeState& state)
       memory_(state),
       candidates_(
           {.features = CallMemory::kFeatures, .situations = 64, .firstChance = 1.0f / 64, .tableBits = 20}),
+      unreferencedCandidates_(
+          {.features = kUnreferencedFeatures, .situations = 4, .firstChance = 1.0f / 64, .tableBits = 16}),
+      startCandidates_(
+          {.features = kStartFeatures, .situations = 4, .firstChance = 1.0f / 64, .tableBits = 16}),
       reference_({.name = "function",
                   .sets = {6, 256, CodeHistory::kLengthLevels},
                   .tableBits = 19,
                   .scorer = &candidates_}),
-      unreferenced_({.name = "unreferenced function", .sets = {2}, .tableBits = 14}),
+      unreferenced_({.name = "unreferenced function",
+                     .sets = {2},
+                     .tableBits = 14,
+                     .scorer = &unreferencedCandidates_}),
       address_({.name = "function address", .sets = {4}, .tableBits = 14}),
       start_({.name = "function start", .bits = 2, .sets = {64}, .tableBits = 16}),
-      startRank_({.name = "function start rank", .sets = {4}, .tableBits = 14}),
+      startRank_({.name = "function start rank", .sets = {2}, .tableBits = 14, .scorer = &startCandidates_}),
       popped_({.name = "popped", .sets = {64, 32}, .tableBits = 16}) {}
 
 std::uint32_t CallCoder::chooseReference(const Target& target) const {
@@ -50,6 +67,13 @@ CallCoder::Id CallCoder::codeFunction(const Target& target, Manner manner) {
   if (coder_.isDryRun()) return CodeState::kNoFunction;
   const Id id = findFunction(target, manner);
   memory_.note(id);
+  if (id != CodeState::kNoFunction) {
+    FunctionTable::Function& function = state_.functions[id];
+    if (function.references++ == 0) {
+      function.firstCaller = state_.functionStart;
+      function.isGivenObject = state_.machine.isLive(kEcx);
+    }
+  }
   return id;
 }
 
@@ -62,10 +86,10 @@ CallCoder::Id CallCoder::findFunction(const Target& target, Manner manner) {
     return functions.addAhead(target.address, static_cast<FunctionTable::Use>(reference));
   if (reference == kUnreferenced) {
     const auto& candidates = functions.unreferenced();
-    const std::uint32_t old = rankFromEnd(candidates, functions.find(target.address).value_or(0));
-    const std::uint32_t rank = codeRank(unreferenced_, old, lastUnreferenced_, static_cast<uint64_t>(manner));
-    lastUnreferenced_ = rank;
-    const Id id = candidates[candidates.size() - 1 - std::min<std::size_t>(rank, candidates.size() - 1)];
+    describeUnreferenced(candidates, manner);
+    const Id id = codeChoice(unreferenced_, unreferencedCandidates_, candidates,
+                             functions.find(target.address).value_or(0), static_cast<uint64_t>(manner),
+                             lastUnreferenced_);
     functions.reference(id);
     return id;
   }
@@ -145,21 +169,110 @@ std::uint32_t CallCoder::codeReference(std::uint32_t reference, Manner manner) {
   return result;
 }
 
-std::uint32_t CallCoder::codeRank(FieldModel& model, std::uint32_t rank, std::uint32_t last, uint64_t kind) {
+CallCoder::Id CallCoder::codeChoice(FieldModel& model, CandidateScorer& scorer, const std::vector<Id>& ids,
+                                    Id id, uint64_t kind, std::uint32_t& last) {
+  // Count from the end, where most are.
+  const auto size = static_cast<std::uint32_t>(ids.size());
+  const auto place = static_cast<std::uint32_t>(std::find(ids.begin(), ids.end(), id) - ids.begin());
+  const std::uint32_t rank = size - 1 - std::min(place, size - 1), lastRank = size - std::min(last, size);
+  scorer.begin();
   std::uint32_t result = 0;
   for (int i = 1; i >= 0; --i) {
     const uint64_t s = hashOf({result, static_cast<uint64_t>(i), kind});
-    const auto guess = [&](std::uint32_t value) -> Guess {
-      if (i == 0 && value >> 8 != result) return {};
-      return {static_cast<int>(value >> (8 * i) & 0xFF), static_cast<std::uint32_t>(kind)};
-    };
-    result =
-        result << 8 | coder_.code(model, rank >> (8 * i) & 0xFF,
-                                  {.contexts = {s, hashOf({s, last}), hashOf({s, last / 4})},
-                                   .guesses = {guess(last), guess(last + 1), guess(last > 0 ? last - 1 : 0)},
-                                   .sets = {static_cast<std::size_t>(i)}});
+    result = result << 8 | coder_.code(model, rank >> (8 * i) & 0xFF,
+                                       {.contexts = {s, hashOf({s, lastRank}), hashOf({s, lastRank / 4})},
+                                        .guesses = {},
+                                        .sets = {static_cast<std::size_t>(i)}});
   }
-  return result;
+  last = size - 1 - std::min(result, size - 1);
+  return ids[last];
+}
+
+template <typename Describe>
+void CallCoder::forLikelyPlaces(std::size_t size, std::uint32_t last, Describe describe) const {
+  constexpr std::int64_t kLatest = 48, kNear = 12;
+  const auto count = static_cast<std::int64_t>(size), center = std::int64_t{last};
+  const std::int64_t latest = std::max<std::int64_t>(count - kLatest, 0);
+  for (std::int64_t i = std::max<std::int64_t>(center - kNear, 0); i < std::min(center + kNear, latest);
+       ++i) {
+    describe(static_cast<std::size_t>(i), i - center);
+  }
+  for (std::int64_t i = latest; i < count; ++i) describe(static_cast<std::size_t>(i), i - center);
+}
+
+void CallCoder::describeStarts(const std::vector<Id>& ids, FunctionTable::Use use, std::uint32_t position) {
+  numbers_.clear();
+  features_.clear();
+  const auto k = static_cast<std::size_t>(use);
+  forLikelyPlaces(ids.size(), lastStarts_[k], [&](std::size_t place, std::int64_t steps) {
+    const FunctionTable::Function& function = state_.functions[ids[place]];
+    const std::size_t rank = ids.size() - 1 - place;
+    const uint64_t step = limited(steps, 6), recency = coarse(rank),
+                   references = atMost(function.references, 4);
+    const uint64_t isSameCaller = function.firstCaller == lastCallers_[k],
+                   isCalledByLast = function.firstCaller == state_.functionStart;
+    const uint64_t distance = coarse(position - function.firstCaller),
+                   popped = static_cast<uint64_t>(function.popped);
+    const uint64_t caller = hashOf({isSameCaller, isCalledByLast});
+    const uint64_t isCloser =
+        place + 1 < ids.size() && state_.functions[ids[place + 1]].firstCaller == function.firstCaller;
+    const uint64_t isFarther =
+        place > 0 && state_.functions[ids[place - 1]].firstCaller == function.firstCaller;
+    numbers_.push_back(static_cast<std::uint32_t>(rank));
+    features_.insert(features_.end(), {
+                                          hashOf({k, step}),
+                                          hashOf({k, recency, caller}),
+                                          hashOf({k, step, recency}),
+                                          hashOf({k, step, caller}),
+                                          hashOf({k, distance, caller}),
+                                          hashOf({k, references, step, caller}),
+                                          hashOf({k, popped, recency}),
+                                          hashOf({k, atMost(rank, 60)}),
+                                          hashOf({k, step, caller, isCloser, isFarther}),
+                                          hashOf({k, atMost(rank, 3), distance, references}),
+                                          hashOf({k, distance, step, isCloser}),
+                                      });
+  });
+  startCandidates_.describe(numbers_, features_, 16, k);
+}
+
+void CallCoder::describeUnreferenced(const std::vector<Id>& ids, Manner manner) {
+  numbers_.clear();
+  features_.clear();
+  const Machine& m = state_.machine;
+  const auto k = static_cast<uint64_t>(manner);
+  const uint64_t hasObject = m.isLive(kEcx);
+  const std::uint32_t method = state_.lastMethod(m.identity(kEcx)), lastCall = state_.lastCalls[0];
+  forLikelyPlaces(ids.size(), lastUnreferenced_, [&](std::size_t place, std::int64_t steps) {
+    const Id id = ids[place];
+    const FunctionTable::Function& function = state_.functions[id];
+    const std::size_t rank = ids.size() - 1 - place;
+    const uint64_t step = limited(steps, 6), recency = coarse(rank);
+    const uint64_t popped =
+        function.popped == FunctionTable::kUnknown ? 9 : limited(m.pushes() - function.popped / 4, 3);
+    const uint64_t fit = hashOf({popped, hasObject, function.usesObject});
+    const uint64_t toMethod = method == CodeState::kNoFunction ? 99 : limited(difference(id, method), 12);
+    const uint64_t toCall = limited(difference(id, lastCall), 12),
+                   distance = coarse(state_.current.position - function.address);
+    numbers_.push_back(static_cast<std::uint32_t>(rank));
+    features_.insert(features_.end(),
+                     {
+                         hashOf({k, step, fit}),
+                         hashOf({k, recency, fit}),
+                         hashOf({k, step, recency}),
+                         hashOf({k, fit, distance}),
+                         hashOf({k, fit, toMethod}),
+                         hashOf({k, fit, toCall}),
+                         hashOf({k, atMost(rank, 60)}),
+                         hashOf({k, fit, state_.last(1).form}),
+                         hashOf({k, atMost(rank, 5), fit, step}),
+                         hashOf({k, toMethod, toCall, fit}),
+                         hashOf({k, fit, function.address % 16 == 0, distance / 4}),
+                         hashOf({k, static_cast<uint64_t>(function.popped), static_cast<uint64_t>(m.pushes()),
+                                 hasObject, function.usesObject}),
+                     });
+  });
+  unreferencedCandidates_.describe(numbers_, features_, 16, k);
 }
 
 CallCoder::Id CallCoder::codeStart(std::uint32_t position) {
@@ -183,10 +296,10 @@ CallCoder::Id CallCoder::codeStart(std::uint32_t position) {
                : functions.add(position, position % 16 == 0 || state_.last(1).isIndirectJump());
 
   const auto& candidates = functions.ahead(static_cast<FunctionTable::Use>(kind - 1));
-  std::uint32_t& last = lastStarts_[kind - 1];
-  const std::uint32_t rank = codeRank(startRank_, rankFromEnd(candidates, known.value_or(0)), last, kind);
-  last = rank;
-  const Id id = candidates[candidates.size() - 1 - std::min<std::size_t>(rank, candidates.size() - 1)];
+  describeStarts(candidates, static_cast<FunctionTable::Use>(kind - 1), position);
+  const Id id =
+      codeChoice(startRank_, startCandidates_, candidates, known.value_or(0), kind, lastStarts_[kind - 1]);
+  lastCallers_[kind - 1] = functions[id].firstCaller;
   functions.place(id, position);
   return id;
 }

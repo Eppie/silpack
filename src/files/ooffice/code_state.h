@@ -6,8 +6,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "files/ooffice/accessed_places.h"
 #include "files/ooffice/code_history.h"
-#include "files/ooffice/frame_variables.h"
 #include "files/ooffice/function_table.h"
 #include "files/ooffice/jump_labels.h"
 #include "files/ooffice/machine.h"
@@ -34,7 +34,11 @@ class CodeState {
   CodeHistory history;
   JumpLabels labels;
   FunctionTable functions;
-  FrameVariables variables;
+  AccessedPlaces variables;
+  /// The places accessed by way of a pointer with this identity.
+  const AccessedPlaces& fields(Machine::Identity pointer) const;
+  /// When the current function started, in instructions.
+  std::size_t startedAt = 0;
 
   /// A finished instruction: 1 is the latest.
   const CodeInstruction& last(std::size_t age) const { return history.last(age); }
@@ -66,6 +70,11 @@ class CodeState {
   };
   std::vector<CasePlace> casePlaces;
 
+  /// What the callers of this function tell about it: whether it removes arguments from the stack,
+  /// and whether it gets an object. 0 if there were none.
+  std::size_t knownFromCallers() const;
+  static constexpr std::size_t kKnownFromCallers = 6;
+
   /// The function last called with this in ecx, which is where methods expect their object.
   std::uint32_t lastMethod(Machine::Identity object) const;
   /// The displacement last used with this base.
@@ -82,6 +91,7 @@ class CodeState {
 
   std::unordered_map<Machine::Identity, std::uint32_t> lastMethods_;
   std::unordered_map<Machine::Identity, std::uint64_t> lastDisplacements_;
+  std::unordered_map<Machine::Identity, AccessedPlaces> fields_;
   Machine::Snapshot beforeSwitch_;
   bool isInSwitch_ = false;
   bool hasLeftFunction_ = false;  // by the last instruction

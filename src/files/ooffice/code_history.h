@@ -14,7 +14,10 @@ namespace silpack::ooffice {
 // followed there is a good guess for what comes next.
 class CodeHistory {
  public:
-  static constexpr std::size_t kMatches = 3;  // from short to long
+  /// Three from short to long that are exact, and three where the instructions may use other
+  /// registers and numbers, as long as the registers have the same roles.
+  static constexpr std::size_t kMatches = 6;
+  static constexpr std::size_t kExactMatches = 3;
 
   CodeHistory();
 
@@ -31,7 +34,9 @@ class CodeHistory {
   /// How far to trust the match, for a FieldModel::Guess.
   std::uint32_t situation(std::size_t match) const;
   /// The longest match there is, as a number below kLengthLevels.
-  std::size_t lengthLevel() const;
+  std::size_t lengthLevel() const { return lengthLevel(0); }
+  /// The same for the matches that are not exact.
+  std::size_t looseLengthLevel() const { return lengthLevel(kExactMatches); }
   static constexpr std::size_t kLengthLevels = 97;
 
  private:
@@ -39,12 +44,14 @@ class CodeHistory {
 
   struct Match {
     std::size_t minLength = 0;
+    std::uint64_t CodeInstruction::* key = nullptr;  // what has to be the same
     std::vector<std::uint32_t> lastSeen;  // by hash of minLength instructions: the position after them
     std::size_t position = 0;             // of the expected instruction; 0 means no match
     int length = 0;
     int misses = 0;
   };
   void update(Match& match);
+  std::size_t lengthLevel(std::size_t firstMatch) const;
 
   std::vector<CodeInstruction> instructions_;
   std::array<Match, kMatches> matches_;

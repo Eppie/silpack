@@ -40,6 +40,10 @@ class FunctionTable {
     Use use = Use::kCall;
     std::uint32_t number = 0;        // to name it by; below 2^16
     int popped = kUnknown;           // see Machine::execute()
+    bool usesObject = false;         // whether it seems to expect an object in ecx
+    std::uint32_t references = 0;    // how many calls there were
+    std::uint32_t firstCaller = 0;   // where the function starts that called it first
+    bool isGivenObject = false;      // whether that call had something in ecx
     std::vector<Reference> waiting;  // to be filled in once the address is known
   };
 

@@ -50,6 +50,7 @@ void Machine::enterFunction() {
   saved_.clear();
   pushes_ = 0;
   isInProlog_ = true;
+  usesObject_ = false;
   instructions_ = 0;
   ++function_;
 }
@@ -112,6 +113,8 @@ void Machine::touch(Register r) {
 }
 
 void Machine::use(Register r) {
+  constexpr std::uint16_t kPushEcx = 0x51;  // often just makes room for a variable
+  if (r == kEcx && identity(r) == kThis && current_->opcode != kPushEcx) usesObject_ = true;
   touch(r);
   live_ &= ~(1u << r);
   uses_[index(r)] = std::min(uses_[index(r)] + 1, kMaxUses);

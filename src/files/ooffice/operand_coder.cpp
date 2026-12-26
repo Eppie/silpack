@@ -23,9 +23,10 @@ OperandCoder::OperandCoder(FieldCoder& coder, const CodeState& state, const PeIm
       state_(state),
       addressBook_(layout, outline),
       variables_({.features = kVariableFeatures, .situations = 1024}),
-      addresses_({.features = kAddressFeatures, .situations = 512}),
+      addresses_({.features = kNumberFeatures, .situations = 1024}),
+      fields_({.features = kNumberFeatures, .situations = 1024}),
       frameOffset_({.name = "frame offset", .sets = {256, 64, 64}, .scorer = &variables_}),
-      smallDisplacement_({.name = "small displacement", .sets = {256, 8}}),
+      smallDisplacement_({.name = "small displacement", .sets = {256, 8}, .scorer = &fields_}),
       smallImmediate_({.name = "small immediate", .sets = {512, 64}}),
       word_({.name = "word", .sets = {4}, .tableBits = 16}),
       displacement_({.name = "displacement", .sets = {1024, 8}, .scorer = &addresses_}),
@@ -51,7 +52,7 @@ FieldModel::Guess OperandCoder::guessByte(std::size_t match, std::uint32_t soFar
   return {static_cast<int>(byteOf(number, byte)), state_.history.situation(match)};
 }
 
-void OperandCoder::describeVariable(std::int32_t offset, const FrameVariables::Variable* variable,
+void OperandCoder::describeVariable(std::int32_t offset, const AccessedPlaces::Place* variable,
                                     uint64_t origin, std::uint32_t rank) {
   const Machine& m = state_.machine;
   const CodeInstruction &x = state_.current, &a = state_.last(1);
@@ -94,10 +95,10 @@ void OperandCoder::describeVariables(int size) {
   if (coder_.isDryRun()) return;
   candidates_.clear();
   features_.clear();
-  const FrameVariables& variables = state_.variables;
+  const AccessedPlaces& variables = state_.variables;
   const auto& all = variables.all();
   for (std::size_t age = 1; age <= all.size(); ++age) {
-    const FrameVariables::Variable& variable = all[all.size() - age];
+    const AccessedPlaces::Place& variable = all[all.size() - age];
     describeVariable(variable.offset, &variable, 0, static_cast<std::uint32_t>(atMost(age - 1, 12)));
   }
 
@@ -147,7 +148,7 @@ std::int32_t OperandCoder::codeFrameOffset(std::int32_t offset, int size) {
     const uint64_t form = hashOf({s, static_cast<uint64_t>(x.modRm), x.has16BitOperands});
     const auto recent = [&](std::size_t age) -> Guess {
       const auto candidate = static_cast<std::uint32_t>(state_.variables.last(age));
-      if (candidate == static_cast<std::uint32_t>(FrameVariables::kNone)) return {};
+      if (candidate == static_cast<std::uint32_t>(AccessedPlaces::kNone)) return {};
       if (size == 4 && above(candidate, i) != result) return {};
       return {static_cast<int>(byteOf(candidate, i)), x.opcode & 0xFFu};
     };
@@ -196,6 +197,12 @@ std::int32_t OperandCoder::codeSmallDisplacement(std::int32_t displacement) {
   const uint64_t displacement1 = static_cast<uint64_t>(a.displacement),
                  displacement2 = static_cast<uint64_t>(b.displacement);
   const auto value = [](const CodeInstruction& i) { return i.displacement; };
+  if (!coder_.isDryRun()) {
+    describeFields();
+    for (std::uint32_t& candidate : candidates_) candidate &= 0xFF;
+    fields_.describe(candidates_, features_, 8, (opcode & 511) * 2 + state_.fields(base).all().empty());
+    fields_.begin();
+  }
   const std::uint32_t byte = coder_.code(smallDisplacement_, static_cast<std::uint32_t>(displacement) & 0xFF,
                                          {.contexts = {hashOf({base, opcode}),
                                                        hashOf({base, s, last}),
@@ -299,30 +306,88 @@ std::int32_t OperandCoder::codeWord(std::int32_t immediate, int expected) {
   return static_cast<std::int16_t>(result);
 }
 
-void OperandCoder::describeAddresses(uint64_t kind) {
-  if (coder_.isDryRun()) return;
-  const CodeInstruction &x = state_.current, &a = state_.last(1), &b = state_.last(2);
-  addressBook_.findNext(kind);
+void OperandCoder::describeFields() {
   candidates_.clear();
   features_.clear();
-  const uint64_t form = hashOf({x.opcode, static_cast<uint64_t>(x.modRm)});
+  const CodeInstruction &x = state_.current, &a = state_.last(1);
+  const uint64_t base = state_.base();
+  const AccessedPlaces& fields = state_.fields(base);
+  const auto& all = fields.all();
+  const std::int32_t last = all.empty() ? 0 : fields.last(1);
+  const uint64_t s =
+      hashOf({x.opcode, extendsOpcode(x.opcode) ? static_cast<uint64_t>(x.reg()) : 0, x.has16BitOperands});
+  const uint64_t value = extendsOpcode(x.opcode) ? 0 : state_.machine.identity(x.reg());
+
+  const auto describe = [&](std::int32_t displacement, const AccessedPlaces::Place* field,
+                            std::uint32_t rank) {
+    const uint64_t place = static_cast<uint64_t>(displacement), access = field ? field->lastAccess : 0;
+    const uint64_t before = field ? field->accessBefore : 0, count = field ? atMost(field->accesses, 5) : 0;
+    const uint64_t isHere = field && field->accessedAt >= state_.startedAt;
+    const uint64_t age = !field ? 99 : isHere ? atMost(state_.history.size() - field->accessedAt, 12) : 50;
+    const uint64_t followsLast = field ? (field->cameAfter == last) + 1u : 0;
+    const uint64_t step = static_cast<uint64_t>(std::clamp(displacement - last, -40, 40));
+    candidates_.push_back(static_cast<std::uint32_t>(displacement));
+    features_.insert(features_.end(), {
+                                          hashOf({s, rank, isHere}),
+                                          hashOf({s, access, rank}),
+                                          hashOf({s, access, before, isHere}),
+                                          hashOf({s, step, isHere}),
+                                          hashOf({s, count, isHere, rank}),
+                                          hashOf({s, followsLast, rank, isHere}),
+                                          hashOf({s, place}),
+                                          hashOf({s, place, base}),
+                                          hashOf({s, a.form, access, isHere}),
+                                          hashOf({s, age, access}),
+                                          hashOf({s, a.canonical, step, isHere}),
+                                          hashOf({s, step, followsLast, a.opcode}),
+                                          hashOf({s, base, rank, isHere}),
+                                          hashOf({s, value, place}),
+                                      });
+  };
+  for (std::size_t age = 1; age <= all.size(); ++age) {
+    const AccessedPlaces::Place& field = all[all.size() - age];
+    describe(field.offset, &field, static_cast<std::uint32_t>(atMost(age - 1, 16)));
+  }
+  constexpr std::uint32_t kNoRank = 20;
+  for (const std::int32_t step : {4, -4, 8, -8, 2, 1, 12}) {
+    if (!fields.contains(last + step)) describe(last + step, nullptr, kNoRank);
+  }
+}
+
+void OperandCoder::describeNumbers(Kind kind, uint64_t mentionKind) {
+  if (coder_.isDryRun()) return;
+  const CodeInstruction &x = state_.current, &a = state_.last(1), &b = state_.last(2);
+  addressBook_.findNext(mentionKind);
+  if (kind == Kind::kDisplacement && isInMemory(x.modRm)) {
+    describeFields();
+  } else {
+    candidates_.clear();
+    features_.clear();
+  }
+  const uint64_t form = hashOf({x.opcode, static_cast<uint64_t>(x.modRm)}), k = mentionKind;
   for (const AddressBook::Entry& entry : addressBook_.next()) {
     const uint64_t place = hashOf({entry.region, static_cast<uint64_t>(entry.step)});
     const uint64_t content = entry.content, first = content & 0xFF, distance = atMost(entry.distance / 4, 64);
     candidates_.push_back(entry.address);
-    features_.insert(features_.end(), {
-                                          hashOf({kind, place}),
-                                          hashOf({form, place}),
-                                          hashOf({form, place, a.form}),
-                                          hashOf({form, place, a.form, b.form}),
-                                          hashOf({kind, place, entry.lastStep}),
-                                          hashOf({kind, entry.region, distance}),
-                                          hashOf({kind, place, first}),
-                                          hashOf({kind, place, content}),
-                                          hashOf({kind, place, a.opcode, b.opcode, distance == 1}),
-                                      });
+    features_.insert(features_.end(),
+                     {
+                         hashOf({k, place}),
+                         hashOf({form, place}),
+                         hashOf({form, place, a.form}),
+                         hashOf({form, place, a.form, b.form}),
+                         hashOf({k, place, entry.lastStep}),
+                         hashOf({k, entry.region, distance}),
+                         hashOf({k, place, first}),
+                         hashOf({k, place, content}),
+                         hashOf({k, place, a.opcode, b.opcode, distance == 1}),
+                         hashOf({form, place, a.full}),
+                         hashOf({k, place, state_.lastCalls[0], atMost(state_.sinceCall, 6)}),
+                         hashOf({k, distance, a.form}),
+                         hashOf({form, place, a.canonical, b.canonical}),
+                         hashOf({k, place, state_.functionStart}),
+                     });
   }
-  addresses_.describe(candidates_, features_, 32, x.opcode);
+  addresses_.describe(candidates_, features_, 32, (x.opcode & 511u) * 2 + (kind == Kind::kImmediate));
   addresses_.begin();
 }
 
@@ -339,7 +404,7 @@ std::int32_t OperandCoder::codeNumber(std::int32_t immediate, Kind kind) {
   const auto value = [&](const CodeInstruction& i) { return isImmediate ? i.immediate : i.displacement; };
 
   const uint64_t mentionKind = hashOf({opcode, isImmediate});
-  describeAddresses(mentionKind);
+  describeNumbers(kind, mentionKind);
 
   const auto number = static_cast<std::uint32_t>(immediate);
   std::uint32_t result = 0;

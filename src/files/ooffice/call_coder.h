@@ -45,23 +45,35 @@ class CallCoder {
   Id findFunction(const Target& target, Manner manner);
   std::uint32_t chooseReference(const Target& target) const;
   std::uint32_t codeReference(std::uint32_t reference, Manner manner);
-  /// A number below 2^16 that is most likely small or near `last`.
-  std::uint32_t codeRank(FieldModel& model, std::uint32_t rank, std::uint32_t last, std::uint64_t kind);
+  /// One of several functions, by its place in a list. The candidates must have been described.
+  Id codeChoice(FieldModel& model, CandidateScorer& scorer, const std::vector<Id>& ids, Id id,
+                std::uint64_t kind, std::uint32_t& last);
+  void describeStarts(const std::vector<Id>& ids, FunctionTable::Use use, std::uint32_t position);
+  void describeUnreferenced(const std::vector<Id>& ids, Manner manner);
+  /// Calls `describe` with the places of the latest functions in a list and those around the last
+  /// choice, and how many steps they are from that.
+  template <typename Describe>
+  void forLikelyPlaces(std::size_t size, std::uint32_t last, Describe describe) const;
 
   FieldCoder& coder_;
   CodeState& state_;
   CallMemory memory_;
   CandidateScorer candidates_;
   std::vector<std::uint32_t> numbers_;
+  CandidateScorer unreferencedCandidates_;
+  CandidateScorer startCandidates_;
+  std::vector<std::uint64_t> features_;
   FieldModel reference_;
   FieldModel unreferenced_;
   FieldModel address_;
   FieldModel start_;
   FieldModel startRank_;
   FieldModel popped_;
+  // Where the last choices were in their lists.
   std::uint32_t lastUnreferenced_ = 0;
   std::array<std::uint32_t, FunctionTable::kUses> lastStarts_{};
-  std::uint64_t lastKinds_ = 0;  // of starts
+  std::array<std::uint32_t, FunctionTable::kUses> lastCallers_{};  // of the functions that started
+  std::uint64_t lastKinds_ = 0;                                    // of starts
 };
 
 }  // namespace silpack::ooffice

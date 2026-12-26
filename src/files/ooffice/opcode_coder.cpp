@@ -41,18 +41,21 @@ OpcodeCoder::OpcodeCoder(FieldCoder& coder, const CodeState& state)
       registers_(registerOptions(kRegisterFeatures)),
       bases_(registerOptions(kRegisterFeatures)),
       opcode_({.name = "opcode",
-               .sets = {256, 64, kLiveSets, CodeHistory::kLengthLevels, 1024, 128, 64, 45, 256},
+               .sets = {256, 64, kLiveSets, CodeHistory::kLengthLevels, CodeHistory::kLengthLevels, 1024, 128,
+                        64, 45, 256},
                .tableBits = 20,
                .scorer = &opcodeRegisters_,
                .usesCandidates = endsInRegister}),
       register_({.name = "register",
                  .bits = 3,
-                 .sets = {kOpcodes, kLiveSets, 256, CodeHistory::kLengthLevels, 33, 72, 64},
+                 .sets = {kOpcodes, kLiveSets, 256, CodeHistory::kLengthLevels, CodeHistory::kLengthLevels,
+                          33, 72, 64},
                  .tableBits = 20,
                  .scorer = &registers_}),
       operand_({.name = "operand",
                 .bits = 5,
-                .sets = {kOpcodes, kLiveSets, 256, CodeHistory::kLengthLevels, 9, 72, 64},
+                .sets = {kOpcodes, kLiveSets, 256, CodeHistory::kLengthLevels, CodeHistory::kLengthLevels, 9,
+                         72, 64},
                 .tableBits = 20,
                 .scorer = &bases_}),
       sib_({.name = "sib", .sets = {256}, .tableBits = 16}) {}
@@ -61,7 +64,7 @@ template <typename Value>
 FieldModel::Guess OpcodeCoder::guess(std::size_t match, Value value) const {
   const CodeInstruction* const expected = state_.history.expected(match);
   if (!expected) return {};
-  return {value(*expected), state_.history.situation(match)};
+  return {value(*expected, match >= CodeHistory::kExactMatches), state_.history.situation(match)};
 }
 
 void OpcodeCoder::describeRegisters(CandidateScorer& scorer, uint64_t kind, uint64_t rankedKind,
@@ -134,14 +137,18 @@ std::uint8_t OpcodeCoder::codeOpcodeByte(std::uint8_t byte, std::uint32_t soFar)
   const uint64_t pushes = static_cast<uint64_t>(m.pushes());
   const uint64_t instructions = static_cast<uint64_t>(m.instructions());
   const uint64_t written = static_cast<uint64_t>(m.lastWritten());
+  const uint64_t callers = state_.knownFromCallers();
   const uint64_t liveWriters = m.liveWriters();
 
   describeRegisters(opcodeRegisters_, s, s, false);
-  const auto expected = [&](const CodeInstruction& x) -> int {
+  const auto expected = [&](const CodeInstruction& x, bool isLoose) -> int {
     if (x.hasOtherPrefix) return -1;
     if (x.has16BitOperands && soFar == 0) return kOperandSizePrefix;
     if (isSecondByte) return x.opcode >= kTwoByte ? x.opcode - kTwoByte : -1;
-    return x.opcode >= kTwoByte ? kTwoByteEscape : x.opcode;
+    if (x.opcode >= kTwoByte) return kTwoByteEscape;
+    // A loose match tells the role of the register, not which one it is.
+    if (isLoose && endsInRegister(x.opcode >> 3)) return (x.opcode & ~7) | m.registerAt(x.registerRank);
+    return x.opcode;
   };
   return static_cast<std::uint8_t>(coder_.code(
       opcode_, byte,
@@ -158,8 +165,9 @@ std::uint8_t OpcodeCoder::codeOpcodeByte(std::uint8_t byte, std::uint32_t soFar)
             hashOf({s, m.flags(), a.form}), hashOf({s, labelAhead, a.opcode, label}),
             hashOf({s, label, state_.isAfterFlowEnd, a.form}), hashOf({s, m.identity(kEax), a.form}),
             hashOf({s, m.live(), a.opcode}), hashOf({s, m.live(), a.opcode, b.opcode, label}),
-            hashOf({s, restore, level, a.opcode}), hashOf({s, atMost(instructions, 30), a.opcode, b.opcode}),
-            hashOf({s, level, m.live(), restore, a.opcode}),
+            hashOf({s, restore, level, a.opcode, callers}),
+            hashOf({s, atMost(instructions, 30), a.opcode, b.opcode}),
+            hashOf({s, level, m.live(), restore, a.opcode, callers}),
             hashOf({s, state_.isAfterFlowEnd && label == 0, 16 - position % 16}),
             hashOf({s, m.identity(kEcx), a.form}), hashOf({s, a.form, b.opcode, m.live(), labelAhead}),
             hashOf({s, a.full, call, sinceCall}),
@@ -179,11 +187,12 @@ std::uint8_t OpcodeCoder::codeOpcodeByte(std::uint8_t byte, std::uint32_t soFar)
             hashOf({s, a.canonical, b.canonical, 5}), hashOf({s, a.canonical, b.canonical, c.canonical, 5}),
             hashOf({s, a.canonical, b.canonical, c.canonical, d.canonical}),
             hashOf({s, m.liveByRank(), a.canonical, 6})},
-       .guesses = {guess(0, expected), guess(1, expected), guess(2, expected)},
+       .guesses = {guess(0, expected), guess(1, expected), guess(2, expected), guess(3, expected),
+                   guess(4, expected), guess(5, expected)},
        .sets = {a.opcode & 0xFFu,
                 atMost(state_.labels.distance(position), 15) + (state_.isAfterFlowEnd ? 16 : 0) +
                     (label > 0 ? 32 : 0),
-                m.live(), state_.history.lengthLevel(),
+                m.live(), state_.history.lengthLevel(), state_.history.looseLengthLevel(),
                 (b.opcode & 0xFFu) + 256 * (soFar == 0     ? 0
                                             : isSecondByte ? 2
                                                            : 1),
@@ -228,8 +237,10 @@ std::uint32_t OpcodeCoder::codeRegister(std::uint32_t reg, int operand) {
     registers_.skip();
   }
 
-  const auto expected = [&](const CodeInstruction& i) {
-    return i.opcode == x.opcode && i.modRm >= 0 ? i.reg() : -1;
+  const bool isExtension = extendsOpcode(x.opcode);
+  const auto expected = [&](const CodeInstruction& i, bool isLoose) {
+    if (i.opcode != x.opcode || i.modRm < 0) return -1;
+    return isLoose && !isExtension ? m.registerAt(i.registerRank) : i.reg();
   };
   return coder_.code(register_, reg,
                      {.contexts = {hashOf({s, a.form}),
@@ -266,9 +277,11 @@ std::uint32_t OpcodeCoder::codeRegister(std::uint32_t reg, int operand) {
                                    hashOf({s, state_.formsSinceBreak}),
                                    hashOf({s, b.form, c.form}),
                                    hashOf({s, a.form, c.form})},
-                      .guesses = {guess(0, expected), guess(1, expected), guess(2, expected)},
-                      .sets = {x.opcode, m.live(), a.opcode & 0xFFu, state_.history.lengthLevel(), rest,
-                               written * 8 + atMost(pushes, 7), atMost(m.instructions(), 63)}});
+                      .guesses = {guess(0, expected), guess(1, expected), guess(2, expected),
+                                  guess(3, expected), guess(4, expected), guess(5, expected)},
+                      .sets = {x.opcode, m.live(), a.opcode & 0xFFu, state_.history.lengthLevel(),
+                               state_.history.looseLengthLevel(), rest, written * 8 + atMost(pushes, 7),
+                               atMost(m.instructions(), 63)}});
 }
 
 std::uint32_t OpcodeCoder::codeOperand(std::uint32_t operand, int reg) {
@@ -285,8 +298,10 @@ std::uint32_t OpcodeCoder::codeOperand(std::uint32_t operand, int reg) {
                  edi = m.identity(kEdi);
   describeRegisters(bases_, s, s, true);
 
-  const auto expected = [&](const CodeInstruction& i) {
-    return i.opcode == x.opcode && i.modRm >= 0 ? i.mod() << 3 | i.rm() : -1;
+  const auto expected = [&](const CodeInstruction& i, bool isLoose) {
+    if (i.opcode != x.opcode || i.modRm < 0) return -1;
+    const bool hasRole = isLoose && !hasSib(i.modRm) && !(i.mod() == 0 && i.rm() == kEbp);
+    return i.mod() << 3 | (hasRole ? m.registerAt(i.operandRank) : i.rm());
   };
   return coder_.code(operand_, operand,
                      {.contexts = {hashOf({s, a.form}),
@@ -323,16 +338,18 @@ std::uint32_t OpcodeCoder::codeOperand(std::uint32_t operand, int reg) {
                                    hashOf({s, b.form, c.form}),
                                    hashOf({s, a.form, c.form}),
                                    hashOf({s, a.form, m.live(), ecx})},
-                      .guesses = {guess(0, expected), guess(1, expected), guess(2, expected)},
-                      .sets = {x.opcode, m.live(), a.opcode & 0xFFu, state_.history.lengthLevel(), extension,
-                               written * 8 + atMost(pushes, 7), atMost(m.instructions(), 63)}});
+                      .guesses = {guess(0, expected), guess(1, expected), guess(2, expected),
+                                  guess(3, expected), guess(4, expected), guess(5, expected)},
+                      .sets = {x.opcode, m.live(), a.opcode & 0xFFu, state_.history.lengthLevel(),
+                               state_.history.looseLengthLevel(), extension, written * 8 + atMost(pushes, 7),
+                               atMost(m.instructions(), 63)}});
 }
 
 std::uint8_t OpcodeCoder::codeSib(std::uint8_t sib) {
   const Machine& m = state_.machine;
   const CodeInstruction &x = state_.current, &a = state_.last(1), &b = state_.last(2);
   const uint64_t s = hashOf({x.opcode, static_cast<uint64_t>(x.modRm)});
-  const auto expected = [&](const CodeInstruction& i) {
+  const auto expected = [&](const CodeInstruction& i, bool /*isLoose*/) {
     return i.opcode == x.opcode && i.modRm == x.modRm ? i.sib : -1;
   };
   return static_cast<std::uint8_t>(

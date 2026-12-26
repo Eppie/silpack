@@ -30,6 +30,10 @@ struct CodeInstruction : x86::Instruction {
   std::uint64_t form = 0;       // the opcode and the registers, but no numbers
   std::uint64_t canonical = 0;  // the same, with registers named by how recently they were used
   std::uint64_t full = 0;       // everything
+
+  // The ranks of its registers before it: the one it names on its own, and the one of the operand.
+  std::uint32_t registerRank = 0;
+  std::uint32_t operandRank = 0;
 };
 
 // Follows what the code does to the registers and the stack, as far as that can be told
@@ -75,6 +79,11 @@ class Machine {
   std::uint32_t liveByRank() const;
   /// How many other registers have been used more recently.
   std::uint32_t rank(Register r) const { return ranks_[index(r)]; }
+  Register registerAt(std::uint32_t rank) const {
+    Register r = 0;
+    while (this->rank(r) != rank) ++r;
+    return r;
+  }
   /// The form of the instruction that wrote to it, and how many instructions ago that was.
   std::uint64_t writer(Register r) const { return writers_[index(r)]; }
   std::uint32_t age(Register r) const { return clock_ - writtenAt_[index(r)]; }
@@ -85,6 +94,8 @@ class Machine {
   std::uint64_t liveWriters() const;
   /// The register that the last instruction wrote to, or kRegisters.
   Register lastWritten() const { return lastWritten_; }
+  /// Whether the function has used what its caller left in ecx.
+  bool usesObject() const { return usesObject_; }
   /// The registers with a known identity, as bits.
   std::uint32_t known() const;
 
@@ -149,6 +160,7 @@ class Machine {
   std::vector<Register> saved_;
   int pushes_ = 0;
   bool isInProlog_ = true;
+  bool usesObject_ = false;
 
   std::uint32_t clock_ = 0;
   int instructions_ = 0;
