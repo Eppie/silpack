@@ -1,6 +1,7 @@
 #pragma once
 
 #include <cstdint>
+#include <optional>
 
 #include "context.h"
 
@@ -11,7 +12,7 @@ class LastBytes final : public Context {
  public:
   explicit LastBytes(int count) : mask_(~std::uint64_t{0} >> (64 - 8 * count)) {}
 
-  std::uint64_t next(std::uint8_t byte) override {
+  std::optional<std::uint64_t> next(std::uint8_t byte) override {
     recent_ = (recent_ << 8) | byte;
     return recent_ & mask_;
   }

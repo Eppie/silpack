@@ -1,0 +1,88 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <deque>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "context.h"
+
+namespace xmlpack {
+
+// Follows the XML byte by byte and keeps what the XML contexts need to know. It is a
+// loose parser: odd input makes for worse predictions, never for errors.
+//
+// A "value" is the text between two tags or a quoted attribute value. A "field" is the
+// place a value appears in, such as "text of <HITS>" or "id attribute of <var>". Names
+// are kept as hashes.
+class XmlState {
+ public:
+  XmlState();
+
+  void next(std::uint8_t byte);
+
+  // Structure.
+
+  /// An open element: 0 is the innermost, 1 its parent, and so on.
+  std::uint64_t openElement(std::size_t level) const {
+    return level < openElements_.size() ? openElements_[openElements_.size() - 1 - level] : 0;
+  }
+  /// A finished tag: 0 is the latest. Opening and closing tags differ.
+  std::uint64_t recentTag(std::size_t age) const { return recentTags_[age]; }
+  /// Hash of everything since the last '<' or '>'.
+  std::uint64_t sinceBracket() const { return sinceBracket_; }
+
+  // The current value. The rest is only meaningful when insideValue() is true.
+
+  bool insideValue() const { return mode_ != Mode::kTag; }
+  bool insideAttribute() const { return mode_ == Mode::kAttribute; }
+  std::uint64_t field() const { return field_; }
+  /// The part of the value seen so far.
+  const std::string& value() const { return value_; }
+  std::uint64_t valueHash() const { return valueHash_; }
+  /// The byte that ends the value.
+  char terminator() const { return insideAttribute() ? quote_ : '<'; }
+
+  // Earlier values.
+
+  /// Distinct earlier values of this field, latest first.
+  const std::deque<std::string>& earlierValues() const { return *earlierValues_; }
+  /// The last non-blank value before this one, in any field.
+  const std::string& precedingValue() const { return precedingValue_; }
+  /// What this element held the last time the same baseball player came up, or null.
+  /// stats1.xml and stats2.xml list the same players with mostly the same statistics.
+  const std::string* samePlayerValue() const;
+
+  static constexpr std::size_t kRecentTags = 4;
+
+ private:
+  enum class Mode { kText, kTag, kAttribute };
+
+  void finishTag();
+  void beginValue(Mode mode, std::uint64_t field);
+  void finishValue();
+
+  Mode mode_ = Mode::kText;
+  std::vector<std::uint64_t> openElements_;
+  std::uint64_t recentTags_[kRecentTags] = {};
+  std::uint64_t sinceBracket_ = 0;
+  std::string tag_;  // the tag being read, without brackets or attribute values
+  char quote_ = 0;
+
+  std::uint64_t field_ = 0;
+  std::string value_;
+  std::uint64_t valueHash_ = 0;
+  std::string precedingValue_;
+  std::unordered_map<std::uint64_t, std::deque<std::string>> valuesByField_;
+  std::deque<std::string>* earlierValues_ = nullptr;  // the entry for field_
+
+  std::uint64_t player_ = 0;
+  std::unordered_map<std::uint64_t, std::string> valuesByPlayer_;
+};
+
+/// `text` without surrounding whitespace.
+std::string_view trimmed(std::string_view text);
+
+}  // namespace xmlpack

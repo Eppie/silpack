@@ -1,17 +1,26 @@
 #include "predictor.h"
 
+#include <utility>
 #include <vector>
 
 #include "context_predictor.h"
 #include "contexts/last_bytes.h"
+#include "contexts/xml_context.h"
 #include "mixing_predictor.h"
 
 namespace xmlpack {
 
 std::unique_ptr<Predictor> makePredictor() {
+  std::vector<std::unique_ptr<Context>> contexts;
+  for (int count = 1; count <= 8; ++count) contexts.push_back(std::make_unique<LastBytes>(count));
+  for (const auto function : {xml::tagPosition, xml::tagHistory, xml::valueInField, xml::repeatField,
+                              xml::repeatPreceding, xml::repeatRecent, xml::repeatPlayer}) {
+    contexts.push_back(std::make_unique<XmlContext>(function));
+  }
+
   std::vector<std::unique_ptr<Predictor>> predictors;
-  for (int count = 1; count <= 8; ++count) {
-    predictors.push_back(std::make_unique<ContextPredictor>(std::make_unique<LastBytes>(count)));
+  for (auto& context : contexts) {
+    predictors.push_back(std::make_unique<ContextPredictor>(std::move(context)));
   }
   return std::make_unique<MixingPredictor>(std::move(predictors));
 }

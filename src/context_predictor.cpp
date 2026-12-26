@@ -16,7 +16,7 @@ ContextPredictor::ContextPredictor(std::unique_ptr<Context> context)
 }
 
 void ContextPredictor::update(int bit) {
-  table_[slot_].bit.update(bit);
+  if (contextValue_) table_[slot_].bit.update(bit);
 
   partialByte_ = (partialByte_ << 1) | static_cast<std::uint32_t>(bit);
   if (partialByte_ >= 0x100) {
@@ -27,7 +27,9 @@ void ContextPredictor::update(int bit) {
 }
 
 void ContextPredictor::selectSlot() {
-  std::uint64_t hash = contextValue_ * kHashMultiplier;
+  if (!contextValue_) return;
+
+  std::uint64_t hash = *contextValue_ * kHashMultiplier;
   hash = ((hash ^ (hash >> 32)) + partialByte_) * kHashMultiplier;
   slot_ = static_cast<std::size_t>(hash >> (64 - kTableBits));
 
