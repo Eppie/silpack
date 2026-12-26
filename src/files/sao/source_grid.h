@@ -5,11 +5,10 @@
 #include <vector>
 
 #include "core/symbols/guided_model.h"
+#include "files/sao/coordinate.h"
 #include "files/sao/star.h"
 
 namespace silpack::sao {
-
-enum class Coordinate { kRightAscension, kDeclination };
 
 // Predicts the last digit of a star's position from its motion.
 //

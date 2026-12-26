@@ -7,6 +7,7 @@
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
+#include "files/sao/motion_model.h"
 #include "files/sao/source_grid.h"
 #include "files/sao/star.h"
 
@@ -40,9 +41,9 @@ class StarCoder {
   SymbolModel digit_{{.bits = 8, .contexts = 3}};
   SymbolModel magnitude_{{.bits = 8, .contexts = 4}};
   NumberModel otherMagnitude_;
-  NumberModel motionRa_;
-  NumberModel motionDec_;
-  SymbolModel zeroSign_{{.bits = 1, .contexts = 1}};
+  MotionModel motions_;
+  GuidedModel motionRa_;
+  GuidedModel motionDec_;
   SourceGrid grid_;
   GuidedModel lastDigit_;
 };

@@ -51,6 +51,7 @@ add_library(silpack_files
   src/files/nci/nci_format.cpp
   src/files/nci/skeleton.cpp
   src/files/nci/smiles_coder.cpp
+  src/files/sao/motion_model.cpp
   src/files/sao/sao_format.cpp
   src/files/sao/source_grid.cpp
   src/files/sao/star.cpp

@@ -9,13 +9,18 @@ constexpr std::int64_t kUnitsPerDegree = 360000;
 constexpr std::size_t kDegrees = 181;
 constexpr std::uint32_t kOtherMagnitude = 255;
 
-/// Contexts of different kinds must not be mixed up when they share a model.
-enum Kind : std::uint64_t { kRa, kDec };
+constexpr GuidedModel::Options kMotionOptions = {.bits = MotionModel::kBits,
+                                                 .expectations = MotionModel::kExpectations,
+                                                 .contexts = 2,
+                                                 .sets1 = MotionModel::kKinds,
+                                                 .sets2 = MotionModel::kSurprises};
 
 }  // namespace
 
 StarCoder::StarCoder(SymbolCoder& coder)
     : coder_(coder),
+      motionRa_(kMotionOptions),
+      motionDec_(kMotionOptions),
       lastDigit_({.bits = 4, .sets1 = 2 * SourceGrid::kKinds, .sets2 = 2 * kDegrees}) {}
 
 void StarCoder::code(Star& star) {
@@ -68,15 +73,15 @@ void StarCoder::codeMagnitude(Star& star) {
 }
 
 void StarCoder::codeMotion(Star& star) {
-  const std::uint64_t letter = star.spectrum[0];
-  const auto brightness = static_cast<std::uint64_t>(star.magnitude / 50);
-  const auto code = [&](NumberModel& model, SignedNumber& motion, std::uint64_t kind) {
-    motion.value = static_cast<std::int32_t>(
-        model.code(coder_, motion.value, zone_, hashOf({letter, brightness})));
-    motion.isMinusZero = motion.value == 0 && coder_.code(zeroSign_, motion.isMinusZero, {kind});
+  motions_.begin(star);
+  const auto code = [&](Coordinate coordinate, GuidedModel& model, SignedNumber& motion) {
+    const auto expect = [&](std::size_t which) { return motions_.expect(coordinate, which); };
+    model.begin({expect(0), expect(1), expect(2)}, {0, degree_}, motions_.kind(), motions_.surprise());
+    motion = MotionModel::fromCode(coder_.codeWith(model, MotionModel::toCode(motion)));
+    motions_.learn(coordinate, motion);
   };
-  code(motionRa_, star.motionRa, kRa);
-  code(motionDec_, star.motionDec, kDec);
+  code(Coordinate::kRightAscension, motionRa_, star.motionRa);
+  code(Coordinate::kDeclination, motionDec_, star.motionDec);
 }
 
 void StarCoder::codeLastDigits(Star& star, std::array<int, 2> digits) {
