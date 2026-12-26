@@ -8,6 +8,7 @@ matters for design decisions.
 |---|---|---|---|
 | `xml` | 5,345,280 | 214,146 | 280,901 |
 | `nci` | 33,553,445 | 270,016 | 942,544 |
+| `mr` | 9,970,564 | 1,271,475 | 2,087,333 |
 | `osdb` | 10,085,684 | 76 | 2,139,972 |
 | `samba` | 21,606,400 | 1,543,533 | 2,825,991 |
 | `sao` | 7,251,944 | 1,817,625 | 4,326,252 |
@@ -26,8 +27,8 @@ build/silpack d xml.xpk xml.out     # decompress
 ```
 
 `xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds,
-`sao` takes 6, and `osdb` less than one. `samba` takes about 10 minutes and 26 GB,
-and `x-ray` 2 to 3 minutes and 0.5 GB.
+`sao` takes 6, and `osdb` less than one. `mr` takes about two minutes and 2 GB, `x-ray` 2 to 3
+minutes and 0.5 GB, and `samba` 10 minutes and 26 GB.
 
 ## How it works
 
@@ -91,6 +92,20 @@ and words, and knows some particular files:
 - **`stats1.xml` and `stats2.xml`** are baseball statistics. `PlayerRecord` works out earned
   runs from the ERA and innings, and relates the other numbers to each other. The second
   file repeats most of the first.
+
+### `mr`
+
+`mr` is a scan of a head: a DICOM header, then 19 slices of 512 x 512 pixels. The core codes
+the header. `SliceCoder` codes the pixels one by one:
+
+- **`LocalLeastSquares`** forecasts a pixel as a weighted sum of its neighbors. The weights are
+  those that would have worked best nearby, and at the same place in earlier slices. Five of
+  these run side by side, with 12 to 80 neighbors.
+- **`PixelNetwork`** is a small neural network that sees the neighbors, the forecasts, and how
+  wrong forecasts were nearby. It keeps learning from the pixels so far, in the background.
+  Almost half of the scan is noise, where weighted sums are not enough.
+- **`SplitModel`** blends all of these. A pixel is coded by splitting the range of possible
+  values in two, again and again, where the network finds both sides about equally likely.
 
 ### `nci`
 

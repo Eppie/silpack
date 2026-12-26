@@ -1,0 +1,44 @@
+#pragma once
+
+#include <algorithm>
+#include <cstddef>
+#include <vector>
+
+namespace silpack::mr {
+
+// One number per pixel of an image, with a border of zeros so that every pixel has neighbors.
+class Slice {
+ public:
+  static constexpr std::size_t kBorder = 16;
+
+  Slice(std::size_t width, std::size_t height)
+      : stride_(width + 2 * kBorder), values_(stride_ * (height + kBorder)) {}
+
+  float* row(std::size_t y) { return &values_[(y + kBorder) * stride_ + kBorder]; }
+  const float* row(std::size_t y) const { return &values_[(y + kBorder) * stride_ + kBorder]; }
+
+ private:
+  std::size_t stride_;
+  std::vector<float> values_;
+};
+
+/// The offsets of the nearest `count` pixels that come before a pixel, nearest first.
+inline std::vector<std::ptrdiff_t> nearestBefore(std::size_t count, std::size_t width) {
+  constexpr int kReach = static_cast<int>(Slice::kBorder);
+  struct Place {
+    int up, right;
+    int distance() const { return up * up + right * right; }
+  };
+  std::vector<Place> places;
+  for (int up = 0; up <= kReach; ++up) {
+    for (int right = -kReach; right <= (up == 0 ? -1 : kReach); ++right) places.push_back({up, right});
+  }
+  std::stable_sort(places.begin(), places.end(),
+                   [](const Place& a, const Place& b) { return a.distance() < b.distance(); });
+  const auto stride = static_cast<std::ptrdiff_t>(width + 2 * Slice::kBorder);
+  std::vector<std::ptrdiff_t> offsets;
+  for (std::size_t i = 0; i < count; ++i) offsets.push_back(places[i].right - places[i].up * stride);
+  return offsets;
+}
+
+}  // namespace silpack::mr

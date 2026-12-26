@@ -1,0 +1,133 @@
+#include "files/mr/pixel_network.h"
+
+#include <algorithm>
+#include <cmath>
+
+#include "core/hash.h"
+#include "core/model/logistic.h"
+
+namespace silpack::mr {
+namespace {
+
+constexpr std::size_t kNeighbors = 60;
+constexpr std::size_t kNeighborErrors = 40;
+constexpr std::size_t kWidth = 128;
+
+constexpr std::size_t kThreads = 2;  // besides the one that codes. Any number gives the same result
+constexpr std::size_t kBatchesPerRow = 8;
+constexpr std::size_t kShards = 8;
+constexpr std::size_t kShardSize = 64;
+constexpr std::size_t kMinExamples = 200;
+constexpr std::size_t kRecent = 20000;  // half the examples are picked from this many recent ones
+
+constexpr float kRate = 0.002f;
+constexpr float kMinRate = 0.0002f;
+constexpr float kRateFade = 300000.0f;  // examples
+
+/// Close to x near 0, but grows more slowly far from it.
+float squash(float x, float strength) { return x / (1.0f + std::abs(x) * strength); }
+
+}  // namespace
+
+PixelNetwork::PixelNetwork(std::size_t width, std::size_t height, std::size_t pixels, std::size_t forecasts)
+    : width_(width),
+      height_(height),
+      forecastCount_(forecasts),
+      offsets_(nearestBefore(kNeighbors, width)),
+      net_({kNeighbors + kNeighborErrors + 3 + 2 * forecasts, kWidth, kWidth, LogisticMixture::kParameters},
+           1),
+      workers_(kThreads),
+      next_(net_.makeShard(1)),
+      shards_(kShards, net_.makeShard(kShardSize)) {
+  // The background thread reads these while more are added, so they must not move.
+  examples_.reserve(pixels);
+  forecasts_.reserve(pixels * forecasts);
+}
+
+void PixelNetwork::beginSlice() { slices_.push_back({Slice(width_, height_), Slice(width_, height_)}); }
+
+PixelNetwork::View PixelNetwork::describe(const Example& example, const Forecast* forecasts,
+                                          float* inputs) const {
+  // Forecasts that have been much better than others nearby count much more.
+  View view{};
+  float total = 0.0f;
+  float logError = 0.0f;
+  for (std::size_t i = 0; i < forecastCount_; ++i) {
+    const float precision = 1.0f / (forecasts[i].error * forecasts[i].error);
+    total += precision * precision;
+    view.center += precision * precision * forecasts[i].value;
+    logError += naturalLog(forecasts[i].error);
+  }
+  view.center /= total;
+  logError /= static_cast<float>(forecastCount_);
+  view.unit = exponential(logError);
+
+  const float pixelScale = 1.0f / (3.0f * view.unit + 3.0f);
+  for (std::size_t i = 0; i < kNeighbors; ++i) {
+    *inputs++ = squash((example.pixel[offsets_[i]] - view.center) * pixelScale, 0.2f);
+  }
+  const float errorScale = 1.0f / (view.unit + 0.3f);
+  for (std::size_t i = 0; i < kNeighborErrors; ++i) {
+    *inputs++ = squash(example.error[offsets_[i]] * errorScale, 0.25f);
+  }
+  *inputs++ = logError;
+  *inputs++ = (naturalLog(std::max(view.center + 6.0f, 1.0f)) - 3.0f) * 0.7f;
+  *inputs++ = 1.0f / (1.0f + std::max(view.center / 8.0f, 0.0f));
+  for (std::size_t i = 0; i < forecastCount_; ++i) {
+    *inputs++ = std::clamp((forecasts[i].value - view.center) / view.unit * 2.0f, -5.0f, 5.0f);
+    *inputs++ = (naturalLog(forecasts[i].error) - logError) * 2.0f;
+  }
+  return view;
+}
+
+LogisticMixture PixelNetwork::expect(std::size_t y, std::size_t x, std::span<const Forecast> forecasts) {
+  target_ = slices_.back().pixels.row(y) + x;
+  targetError_ = slices_.back().errors.row(y) + x;
+  examples_.push_back({target_, targetError_});
+  forecasts_.insert(forecasts_.end(), forecasts.begin(), forecasts.end());
+  view_ = describe(examples_.back(), forecasts.data(), next_.inputs().data());
+  net_.predict(next_);
+  return LogisticMixture(next_.outputs().data(), view_.center, view_.unit);
+}
+
+void PixelNetwork::learn(float value) {
+  *target_ = value;
+  *targetError_ = value - view_.center;
+}
+
+void PixelNetwork::beginRow() {
+  if (practice_.valid()) practice_.get();
+  net_.publish();
+  const std::size_t examples = examples_.size();
+  if (examples >= kMinExamples) practice_ = std::async(std::launch::async, [=, this] { practice(examples); });
+}
+
+void PixelNetwork::practice(std::size_t count) {
+  const float rate = std::max(kRate / std::sqrt(1.0f + static_cast<float>(count) / kRateFade), kMinRate);
+  for (std::size_t batch = 0; batch < kBatchesPerRow; ++batch) {
+    workers_.run(kShards, [&](std::size_t s) {
+      NeuralNet::Shard& shard = shards_[s];
+      std::array<View, kShardSize> views;
+      std::array<float, kShardSize> values;
+      for (std::size_t i = 0; i < kShardSize; ++i) {
+        const std::uint64_t pick = hashOf({random_ + batch, s, i});
+        const std::size_t range = i % 2 == 0 ? count : std::min(count, kRecent);
+        const std::size_t e = count - 1 - (pick >> 32) * range / (std::uint64_t{1} << 32);
+        views[i] =
+            describe(examples_[e], &forecasts_[e * forecastCount_], &shard.inputs()[i * net_.inputs()]);
+        values[i] = *examples_[e].pixel;
+      }
+      net_.run(shard);
+      for (std::size_t i = 0; i < kShardSize; ++i) {
+        const std::size_t at = i * net_.outputs();
+        LogisticMixture::findSlopes(&shard.outputs()[at], views[i].center, views[i].unit, values[i],
+                                    &shard.slopes()[at]);
+      }
+      net_.findGradients(shard);
+    });
+    net_.learn(shards_, rate, workers_);
+  }
+  random_ += kBatchesPerRow;
+}
+
+}  // namespace silpack::mr
