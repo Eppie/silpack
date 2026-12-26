@@ -6,16 +6,17 @@
 #include <random>
 #include <string>
 
-#include "bytes.h"
-#include "codec.h"
+#include "core/bytes.h"
+#include "core/codec.h"
+#include "files/all_formats.h"
 
 namespace {
 
-using xmlpack::Bytes;
+using silpack::Bytes;
 
 bool roundTrips(const std::string& name, const Bytes& data) {
-  const Bytes packed = xmlpack::compress(data);
-  const bool ok = xmlpack::decompress(packed) == data;
+  const Bytes packed = silpack::compress(data, silpack::allFormats());
+  const bool ok = silpack::decompress(packed, silpack::allFormats()) == data;
   std::printf("%s  %s: %zu -> %zu\n", ok ? "ok  " : "FAIL", name.c_str(), data.size(), packed.size());
   return ok;
 }

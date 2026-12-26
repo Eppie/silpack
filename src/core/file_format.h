@@ -1,0 +1,33 @@
+#pragma once
+
+#include <memory>
+
+#include "core/bytes.h"
+#include "core/file_model.h"
+
+namespace silpack {
+
+// Everything specific to one kind of file: how to recognize it, how to rearrange it before
+// it is coded, and how to model it. This base class stands for a file that nothing is
+// known about; override whatever can be improved on.
+class FileFormat {
+ public:
+  virtual ~FileFormat() = default;
+
+  virtual bool matches(ByteView input) const {
+    static_cast<void>(input);
+    return true;
+  }
+
+  /// Rearranges the input to make it easier to predict. restore() must undo it exactly,
+  /// and the size must stay the same.
+  virtual Bytes prepare(ByteView input) const { return {input.begin(), input.end()}; }
+  virtual Bytes restore(Bytes prepared) const { return prepared; }
+
+  /// `history` outlives the model.
+  virtual std::unique_ptr<FileModel> makeModel(const History& history) const {
+    return std::make_unique<FileModel>(history);
+  }
+};
+
+}  // namespace silpack

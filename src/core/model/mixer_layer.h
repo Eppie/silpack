@@ -1,0 +1,48 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "core/model/aspect.h"
+#include "core/model/mixer.h"
+
+namespace silpack {
+
+// Where we are within the current byte.
+struct BitPosition {
+  std::uint32_t partialByte = 1;  // the bits of the byte so far, after a leading 1
+  std::size_t bitsSeen = 0;       // how many bits that is
+  std::size_t matched = 0;        // 0 if no match model expects anything, else 1 + the expected bit
+};
+
+// Mixers that all see the same inputs, but each pick their weights by a different aspect
+// of the situation.
+class MixerLayer {
+ public:
+  MixerLayer(std::vector<Aspect> aspects, std::size_t inputs, float initialWeight);
+
+  std::size_t size() const { return mixers_.size(); }
+
+  /// Call at the start of each byte, once everything that the aspects look at is current.
+  void beginByte();
+
+  /// Returns one blend per mixer, as logits, padded with zeros to a multiple of
+  /// Mixer::kLanes.
+  std::span<const float> mix(std::span<const float> inputs, const BitPosition& at);
+
+  /// Trains the weights that the last mix() used. Weights that have had little training
+  /// learn faster, by up to a factor of 1 + `newSetBoost`.
+  void update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost = 0.0f);
+
+  std::span<const float> results() const { return results_; }
+
+ private:
+  std::vector<Aspect> aspects_;
+  std::vector<std::size_t> values_;
+  std::vector<Mixer> mixers_;
+  std::vector<float> results_;
+};
+
+}  // namespace silpack

@@ -7,12 +7,13 @@
 #include <string>
 #include <string_view>
 
-#include "bytes.h"
-#include "codec.h"
+#include "core/bytes.h"
+#include "core/codec.h"
+#include "files/all_formats.h"
 
 namespace {
 
-using xmlpack::Bytes;
+using silpack::Bytes;
 
 Bytes readFile(const std::string& path) {
   std::ifstream file(path, std::ios::binary);
@@ -29,8 +30,8 @@ void writeFile(const std::string& path, const Bytes& data) {
 
 void printUsage() {
   std::fputs(
-      "usage: xmlpack c <input> <output>   compress\n"
-      "       xmlpack d <input> <output>   decompress\n",
+      "usage: silpack c <input> <output>   compress\n"
+      "       silpack d <input> <output>   decompress\n",
       stderr);
 }
 
@@ -45,15 +46,17 @@ int main(int argc, char** argv) {
 
   try {
     const Bytes input = readFile(argv[2]);
+    const silpack::FormatList formats = silpack::allFormats();
     const auto start = std::chrono::steady_clock::now();
-    const Bytes output = mode == "c" ? xmlpack::compress(input) : xmlpack::decompress(input);
+    const Bytes output =
+        mode == "c" ? silpack::compress(input, formats) : silpack::decompress(input, formats);
     const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
     writeFile(argv[3], output);
 
     std::printf("%zu -> %zu bytes in %.2f s\n", input.size(), output.size(), elapsed.count());
     return 0;
   } catch (const std::exception& error) {
-    std::fprintf(stderr, "xmlpack: %s\n", error.what());
+    std::fprintf(stderr, "silpack: %s\n", error.what());
     return 1;
   }
 }

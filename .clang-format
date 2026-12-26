@@ -1,0 +1,6 @@
+BasedOnStyle: Google
+ColumnLimit: 110
+DerivePointerAlignment: false
+PointerAlignment: Left
+IncludeBlocks: Preserve
+AllowShortCaseLabelsOnASingleLine: true

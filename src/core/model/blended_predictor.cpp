@@ -1,0 +1,217 @@
+#include "core/model/blended_predictor.h"
+
+#include <algorithm>
+#include <cmath>
+#include <iterator>
+
+#include "core/contexts/shared_contexts.h"
+#include "core/hash.h"
+#include "core/model/logistic.h"
+
+namespace silpack {
+namespace {
+
+constexpr float kFirstInitialWeight = 0.02f;
+constexpr float kFirstRate = 0.001f;
+constexpr float kFirstRateBoost = 2.0f;     // extra rate at the start of the file, fading out
+constexpr float kFirstRateFade = 50000.0f;  // bytes
+constexpr float kFirstNewSetBoost = 1.0f;
+constexpr float kSecondRate = 0.002f;
+constexpr float kLastRate = 0.0001f;
+constexpr float kBias = 0.4f;
+constexpr float kMinProbability = 1.0f / (1 << 22);
+
+constexpr int kRefinerBits = 18;
+
+std::size_t roundUp(std::size_t n, std::size_t multiple) { return (n + multiple - 1) / multiple * multiple; }
+
+std::size_t refinerSlot(std::uint64_t situation, std::uint32_t partialByte) {
+  return hashOf({situation, partialByte}) >> (64 - kRefinerBits);
+}
+
+std::vector<ContextPredictor> makePredictors(const std::vector<Context>& contexts) {
+  std::vector<ContextPredictor> predictors;
+  for (const Context& context : contexts) predictors.emplace_back(context);
+  return predictors;
+}
+
+std::vector<MatchModel> makePlainTextMatches(const FileModel& model) {
+  if (!model.plainText()) return {};
+  return {MatchModel(12, 2), MatchModel(6, 1)};
+}
+
+std::size_t inputCount(std::size_t contexts, std::size_t matches) {
+  constexpr std::size_t kBiasInputs = 1;
+  return roundUp(contexts * ContextPredictor::kInputs + matches * MatchModel::kInputs + kBiasInputs,
+                 Mixer::kLanes);
+}
+
+}  // namespace
+
+BlendedPredictor::BlendedPredictor(const FileFormat& format)
+    : model_(format.makeModel(history_)),
+      contexts_(allContexts()),
+      contextPredictors_(makePredictors(contexts_)),
+      matches_{MatchModel(5, 2), MatchModel(12, 2), MatchModel(24, 2)},
+      plainTextMatches_(makePlainTextMatches(*model_)),
+      inputs_(inputCount(contexts_.size(), matches_.size() + plainTextMatches_.size())),
+      firstLayer_(firstLayerAspects(), inputs_.size(), kFirstInitialWeight),
+      secondLayer_(secondLayerAspects(), firstLayer_.results().size(),
+                   1.0f / static_cast<float>(firstLayer_.size())),
+      refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
+      lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)) {
+  beginByte();
+  predict();
+}
+
+std::vector<Context> BlendedPredictor::allContexts() const {
+  std::vector<Context> contexts;
+  bindContexts(lastBytesContexts(), history_, contexts);  // first: knownLengths() counts on it
+  bindContexts(patternContexts(), history_, contexts);
+  std::ranges::move(model_->contexts(), std::back_inserter(contexts));
+  return contexts;
+}
+
+std::vector<Aspect> BlendedPredictor::firstLayerAspects() const {
+  using Detail = Aspect::Detail;
+  std::vector<Aspect> aspects = {
+      {"always the same", 1, [] { return std::size_t{0}; }, Detail::kNone},
+      {"last byte", 256, [this] { return history_.lastBytes() & 0xFF; }, Detail::kMatch},
+      {"byte before that", 256, [this] { return history_.lastBytes() >> 8 & 0xFF; }},
+      {"longest context seen before", lastBytesContexts().size() + 1, [this] { return knownLengths(); },
+       Detail::kMatchAndPosition},
+      {"column", 64, [this] { return std::min<std::size_t>(history_.column() / 2, 63); }},
+      {"length of the plain-text match", 5, [this] { return plainTextMatch(); }, Detail::kMatchAndBitsSoFar},
+  };
+  std::ranges::move(model_->aspects(), std::back_inserter(aspects));
+  return aspects;
+}
+
+std::vector<Aspect> BlendedPredictor::secondLayerAspects() const {
+  std::vector<Aspect> aspects = {
+      {"length of the match", MatchModel::kLengthLevels, [this] { return longestMatch(); },
+       Aspect::Detail::kMatchAndPosition},
+      {"last byte", 256, [this] { return history_.lastBytes() & 0xFF; }},
+  };
+  std::ranges::move(model_->mainAspects(), std::back_inserter(aspects));
+  return aspects;
+}
+
+Probability BlendedPredictor::p1() const {
+  return static_cast<Probability>(static_cast<double>(p_) * 4294967296.0);
+}
+
+void BlendedPredictor::update(int bit) {
+  const auto bytes = static_cast<float>(history_.bytes().size());
+  const float firstRate = kFirstRate * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
+  firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost);
+  secondLayer_.update(firstLayer_.results(), bit, kSecondRate);
+  for (Refiner& refiner : refiners_) refiner.update(bit);
+  lastMixer_.update(opinions_, bit, kLastRate);
+
+  for (ContextPredictor& context : contextPredictors_) context.update(bit);
+  for (MatchModel& match : matches_) match.update(bit);
+  for (MatchModel& match : plainTextMatches_) match.update(bit);
+
+  at_.partialByte = at_.partialByte << 1 | static_cast<std::uint32_t>(bit);
+  if (++at_.bitsSeen == 8) {
+    endByte();
+    beginByte();
+  }
+  predict();
+}
+
+void BlendedPredictor::endByte() {
+  const auto byte = static_cast<std::uint8_t>(at_.partialByte);
+  for (ContextPredictor& context : contextPredictors_) context.endByte(byte);
+
+  const Bytes* plainText = model_->plainText();
+  const std::size_t plainTextSize = plainText ? plainText->size() : 0;
+  history_.next(byte);
+  model_->next(byte);
+  for (MatchModel& match : matches_) match.next(history_.bytes());
+  if (plainText && plainText->size() != plainTextSize) {
+    for (MatchModel& match : plainTextMatches_) match.next(*plainText);
+  }
+  at_ = {};
+}
+
+void BlendedPredictor::beginByte() {
+  for (std::size_t i = 0; i < contexts_.size(); ++i) contextPredictors_[i].beginByte(contexts_[i].value());
+  firstLayer_.beginByte();
+  secondLayer_.beginByte();
+}
+
+void BlendedPredictor::predict() {
+  gatherInputs();
+  at_.matched = matchedBit();
+  const auto firstResults = firstLayer_.mix(inputs_, at_);
+  const auto secondResults = secondLayer_.mix(firstResults, at_);
+
+  float blend = 0.0f;
+  for (const float result : secondResults) blend += result;
+  blend /= static_cast<float>(secondLayer_.size());
+
+  const auto situations = refinerSituations();
+  opinions_[0] = blend;
+  for (std::size_t i = 0; i < kRefiners; ++i) {
+    const float refined = refiners_[i].refine(blend, situations[i]);
+    opinions_[i + 1] = logit(std::clamp(refined, kMinProbability, 1.0f - kMinProbability));
+  }
+  p_ = std::clamp(logistic(lastMixer_.mix(opinions_, at_.partialByte)), kMinProbability,
+                  1.0f - kMinProbability);
+}
+
+void BlendedPredictor::gatherInputs() {
+  float* next = inputs_.data();
+  for (ContextPredictor& context : contextPredictors_) {
+    context.predict(at_.partialByte, next);
+    next += ContextPredictor::kInputs;
+  }
+  for (MatchModel& match : matches_) {
+    match.predict(at_.partialByte, true, next);
+    next += MatchModel::kInputs;
+  }
+  for (MatchModel& match : plainTextMatches_) {
+    match.predict(at_.partialByte, model_->insidePlainText(), next);
+    next += MatchModel::kInputs;
+  }
+  *next = kBias;
+}
+
+std::size_t BlendedPredictor::matchedBit() const {
+  const MatchModel& match = matches_[1].expectedByte() ? matches_[1] : matches_[0];
+  const auto bit = match.expectedBit(at_.partialByte);
+  return bit ? 1 + static_cast<std::size_t>(*bit) : 0;
+}
+
+std::array<std::size_t, BlendedPredictor::kRefiners> BlendedPredictor::refinerSituations() const {
+  const std::uint64_t bytes = history_.lastBytes();
+  return {
+      (bytes & 0xFF) << 8 | at_.partialByte,
+      refinerSlot(bytes & 0xFFFF, at_.partialByte),
+      refinerSlot(bytes & 0xFFFFFF, at_.partialByte),
+      refinerSlot(model_->currentUnit(), at_.partialByte),
+  };
+}
+
+std::size_t BlendedPredictor::knownLengths() const {
+  const std::size_t lengths = lastBytesContexts().size();
+  std::size_t known = 0;
+  while (known < lengths && contextPredictors_[known].seenBefore()) ++known;
+  return known;
+}
+
+std::size_t BlendedPredictor::longestMatch() const {
+  std::size_t longest = 0;
+  for (const MatchModel& match : matches_) longest = std::max(longest, match.lengthLevel());
+  return longest;
+}
+
+std::size_t BlendedPredictor::plainTextMatch() const {
+  if (!model_->insidePlainText() || plainTextMatches_.empty() || !plainTextMatches_[0].expectedByte())
+    return 0;
+  return 1 + std::min<std::size_t>(plainTextMatches_[0].lengthLevel() / 8, 3);
+}
+
+}  // namespace silpack
