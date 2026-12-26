@@ -59,13 +59,15 @@ void XmlState::finishTag() {
 
   std::string_view name = tag_;
   if (closing) name.remove_prefix(1);
-  const std::uint64_t element = hashText(name.substr(0, name.find_first_of(" \t\r\n/")));
+  name = name.substr(0, name.find_first_of(" \t\r\n/"));
+  const std::uint64_t element = hashText(name);
 
   if (closing) {
-    const auto open = std::find(openElements_.rbegin(), openElements_.rend(), element);
+    const auto open = std::find_if(openElements_.rbegin(), openElements_.rend(),
+                                   [&](const Element& e) { return e.hash == element; });
     if (open != openElements_.rend()) openElements_.erase(open.base() - 1, openElements_.end());
   } else if (!selfClosing && !declaration) {
-    openElements_.push_back(element);
+    openElements_.push_back({std::string(name), element});
   }
 
   std::copy_backward(recentTags_, recentTags_ + kRecentTags - 1, recentTags_ + kRecentTags);
@@ -100,6 +102,11 @@ void XmlState::finishValue() {
     if (element == kSurname) player_ = hashText(text);
     if (element == kGivenName) player_ = hashOf({player_, hashText(text)});
   }
+}
+
+std::optional<std::string_view> XmlState::closingName() const {
+  if (mode_ != Mode::kTag || !tag_.starts_with('/')) return std::nullopt;
+  return std::string_view(tag_).substr(1);
 }
 
 const std::string* XmlState::samePlayerValue() const {

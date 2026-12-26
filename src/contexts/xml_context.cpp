@@ -7,7 +7,8 @@ namespace xmlpack::xml {
 namespace {
 
 // The context for "we have written `value` and expect it to become `whole`": the next
-// byte that would take, and how much already agrees, which says how far to trust it.
+// byte that would take, and how much already agrees, which says how far to trust it. No
+// opinion if `value` has already strayed.
 std::optional<std::uint64_t> expect(std::string_view whole, std::string_view value,
                                     char terminator, std::uint64_t field) {
   if (!whole.starts_with(value)) return std::nullopt;
@@ -28,6 +29,12 @@ std::optional<std::uint64_t> tagHistory(const XmlState& state) {
     hash = hashOf({hash, state.recentTag(age)});
   }
   return hash;
+}
+
+std::optional<std::uint64_t> closingTag(const XmlState& state) {
+  const auto name = state.closingName();
+  if (!name) return std::nullopt;
+  return expect(state.openElementName(), *name, '>', 0);
 }
 
 std::optional<std::uint64_t> valueInField(const XmlState& state) {

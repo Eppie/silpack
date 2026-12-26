@@ -3,7 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <deque>
+#include <optional>
 #include <string>
+#include <string_view>
 #include <unordered_map>
 #include <vector>
 
@@ -27,12 +29,20 @@ class XmlState {
 
   /// An open element: 0 is the innermost, 1 its parent, and so on.
   std::uint64_t openElement(std::size_t level) const {
-    return level < openElements_.size() ? openElements_[openElements_.size() - 1 - level] : 0;
+    return level < openElements_.size() ? openElements_[openElements_.size() - 1 - level].hash : 0;
   }
   /// A finished tag: 0 is the latest. Opening and closing tags differ.
   std::uint64_t recentTag(std::size_t age) const { return recentTags_[age]; }
   /// Hash of everything since the last '<' or '>'.
   std::uint64_t sinceBracket() const { return sinceBracket_; }
+
+  /// The name in the closing tag being read, as far as it goes, or nothing if the current
+  /// position is not inside a closing tag.
+  std::optional<std::string_view> closingName() const;
+  /// The name of the innermost open element, which is what a closing tag should say.
+  std::string_view openElementName() const {
+    return openElements_.empty() ? std::string_view{} : openElements_.back().name;
+  }
 
   // The current value. The rest is only meaningful when insideValue() is true.
 
@@ -60,12 +70,17 @@ class XmlState {
  private:
   enum class Mode { kText, kTag, kAttribute };
 
+  struct Element {
+    std::string name;
+    std::uint64_t hash;
+  };
+
   void finishTag();
   void beginValue(Mode mode, std::uint64_t field);
   void finishValue();
 
   Mode mode_ = Mode::kText;
-  std::vector<std::uint64_t> openElements_;
+  std::vector<Element> openElements_;
   std::uint64_t recentTags_[kRecentTags] = {};
   std::uint64_t sinceBracket_ = 0;
   std::string tag_;  // the tag being read, without brackets or attribute values

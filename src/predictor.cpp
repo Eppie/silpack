@@ -13,8 +13,9 @@ namespace xmlpack {
 std::unique_ptr<Predictor> makePredictor() {
   std::vector<std::unique_ptr<Context>> contexts;
   for (int count = 1; count <= 8; ++count) contexts.push_back(std::make_unique<LastBytes>(count));
-  for (const auto function : {xml::tagPosition, xml::tagHistory, xml::valueInField, xml::repeatField,
-                              xml::repeatPreceding, xml::repeatRecent, xml::repeatPlayer}) {
+  for (const auto function :
+       {xml::tagPosition, xml::tagHistory, xml::closingTag, xml::valueInField, xml::repeatField,
+        xml::repeatPreceding, xml::repeatRecent, xml::repeatPlayer}) {
     contexts.push_back(std::make_unique<XmlContext>(function));
   }
 

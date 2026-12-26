@@ -35,6 +35,9 @@ std::optional<std::uint64_t> tagPosition(const XmlState& state);
 /// The last few tags, ignoring the values between them.
 std::optional<std::uint64_t> tagHistory(const XmlState& state);
 
+/// The next letter of the open element's name. Only has an opinion inside closing tags.
+std::optional<std::uint64_t> closingTag(const XmlState& state);
+
 // Values: what goes in this field? No opinion inside tags.
 
 /// The field, the element around it, and the value so far.
