@@ -29,9 +29,9 @@ std::size_t refinerSlot(std::uint64_t situation, std::uint32_t partialByte) {
   return hashOf({situation, partialByte}) >> (64 - kRefinerBits);
 }
 
-std::vector<ContextPredictor> makePredictors(const std::vector<Context>& contexts) {
+std::vector<ContextPredictor> makePredictors(const std::vector<Context>& contexts, int tableBits) {
   std::vector<ContextPredictor> predictors;
-  for (const Context& context : contexts) predictors.emplace_back(context.ignoresCase);
+  for (const Context& context : contexts) predictors.emplace_back(context.ignoresCase, tableBits);
   return predictors;
 }
 
@@ -51,7 +51,7 @@ std::size_t inputCount(std::size_t contexts, std::size_t matches) {
 BlendedPredictor::BlendedPredictor(const FileFormat& format)
     : model_(format.makeModel(history_)),
       contexts_(allContexts()),
-      contextPredictors_(makePredictors(contexts_)),
+      contextPredictors_(makePredictors(contexts_, model_->tableBits())),
       matches_{MatchModel(5, 2), MatchModel(12, 2), MatchModel(24, 2)},
       plainTextMatches_(makePlainTextMatches(*model_)),
       trust_(contexts_.size()),

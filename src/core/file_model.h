@@ -7,6 +7,7 @@
 #include "core/contexts/context.h"
 #include "core/input/history.h"
 #include "core/model/aspect.h"
+#include "core/model/context_predictor.h"
 
 namespace silpack {
 
@@ -32,6 +33,8 @@ class FileModel {
   virtual std::vector<Aspect> aspects() const { return {}; }
   /// The same for the second layer, which blends the results of the first.
   virtual std::vector<Aspect> mainAspects() const { return {}; }
+  /// Each context has room for the statistics of 2^tableBits half bytes. Long files need more.
+  virtual int tableBits() const { return ContextPredictor::kDefaultTableBits; }
 
   // Asked for every byte.
 
