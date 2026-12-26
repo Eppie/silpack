@@ -6,6 +6,7 @@
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
+#include "files/nci/layout_coder.h"
 #include "files/nci/molecule.h"
 #include "files/nci/skeleton.h"
 
@@ -14,7 +15,7 @@ namespace silpack::nci {
 // Codes molecules one after another, in either direction.
 class MoleculeCoder {
  public:
-  explicit MoleculeCoder(SymbolCoder& coder) : coder_(coder) {}
+  explicit MoleculeCoder(SymbolCoder& coder) : coder_(coder), layout_(coder) {}
 
   /// Compressing: codes `molecule`. Decompressing: fills it in.
   void code(Molecule& molecule);
@@ -27,7 +28,6 @@ class MoleculeCoder {
   void codeAtom(Skeleton& skeleton, const Skeleton& whole, int i);
   void codeBondList(const Skeleton& skeleton, std::vector<Bond>& bonds);
   void codeHydrogens(const Skeleton& skeleton, const std::vector<int>& parents, Molecule& molecule);
-  void codePositions(const Skeleton& skeleton, Molecule& molecule);
 
   // All other molecules.
   void codeAtoms(Molecule& molecule);
@@ -61,10 +61,7 @@ class MoleculeCoder {
   SymbolModel bondRank_{{.bits = 8, .contexts = 3}};
   SymbolModel bondFlipped_{{.bits = 1, .contexts = 3}};
   SymbolModel hydrogens_{{.bits = 3, .contexts = 3}};
-  NumberModel heavyX_{18};
-  NumberModel heavyY_{18};
-  NumberModel hydrogenX_{18};
-  NumberModel hydrogenY_{18};
+  LayoutCoder layout_;
 
   SymbolModel element_{{.bits = 7, .contexts = 4}};
   SymbolModel charge_{{.bits = 3, .contexts = 2}};

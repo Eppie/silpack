@@ -39,6 +39,7 @@ target_compile_options(silpack_core PUBLIC
 # What is specific to particular files. The core must not depend on this.
 add_library(silpack_files
   src/files/all_formats.cpp
+  src/files/nci/layout_coder.cpp
   src/files/nci/molecule.cpp
   src/files/nci/molecule_coder.cpp
   src/files/nci/nci_format.cpp

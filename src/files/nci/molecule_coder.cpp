@@ -73,7 +73,7 @@ void MoleculeCoder::codeSkeleton(Molecule& molecule) {
     atom.parity = skeleton.atom(i).parity;
   }
   codeHydrogens(skeleton, hydrogenParents, molecule);
-  codePositions(skeleton, molecule);
+  layout_.code(skeleton, molecule);
 }
 
 /// Adds atom `i` to `skeleton`, with its bonds to earlier atoms.
@@ -187,56 +187,6 @@ void MoleculeCoder::codeHydrogens(const Skeleton& skeleton, const std::vector<in
   molecule.atoms.resize(static_cast<std::size_t>(skeleton.size() + total));
   for (int i = skeleton.size(); i < skeleton.size() + total; ++i) {
     molecule.atoms[static_cast<std::size_t>(i)].element = kHydrogen;
-  }
-}
-
-/// Codes every position relative to an atom that is already in place.
-void MoleculeCoder::codePositions(const Skeleton& skeleton, Molecule& molecule) {
-  const auto at = [&](int i) -> Atom& { return molecule.atoms[static_cast<std::size_t>(i)]; };
-  const auto offset = [&](int from, int to) {
-    return from < 0 || to < 0 ? 0 : hashOf({u(at(to).x - at(from).x), u(at(to).y - at(from).y)});
-  };
-  const auto earlierNeighbor = [&](int i) {
-    int result = -1;
-    for (const auto& neighbor : skeleton.neighbors(i)) {
-      if (neighbor.atom < i) result = std::max(result, neighbor.atom);
-    }
-    return result;
-  };
-
-  for (int i = 0; i < skeleton.size(); ++i) {
-    const int parent = earlierNeighbor(i);
-    const int origin = parent >= 0 ? parent : i - 1;
-    const int grandparent = parent >= 0 ? earlierNeighbor(parent) : -1;
-    const std::uint64_t last = hashOf({offset(grandparent, parent), parent >= 0});
-    const std::uint64_t lastTwo =
-        hashOf({last, grandparent >= 0 ? offset(earlierNeighbor(grandparent), grandparent) : 0});
-    const int x0 = origin >= 0 ? at(origin).x : 0;
-    const int y0 = origin >= 0 ? at(origin).y : 0;
-    const int dx = static_cast<int>(heavyX_.code(coder_, at(i).x - x0, last, lastTwo));
-    const int dy =
-        static_cast<int>(heavyY_.code(coder_, at(i).y - y0, hashOf({last, u(dx)}), hashOf({lastTwo, u(dx)})));
-    at(i).x = x0 + dx;
-    at(i).y = y0 + dy;
-  }
-
-  int lastParent = -1;
-  int rank = 0;  // among the hydrogens of the same atom
-  for (std::size_t b =
-           molecule.bonds.size() - (molecule.atoms.size() - static_cast<std::size_t>(skeleton.size()));
-       b < molecule.bonds.size(); ++b) {
-    const Bond& bond = molecule.bonds[b];
-    rank = bond.from == lastParent ? rank + 1 : 0;
-    lastParent = bond.from;
-    std::uint64_t around = hashOf({u(rank), u(skeleton.atom(bond.from).element)});
-    for (const auto& neighbor : skeleton.neighbors(bond.from))
-      around = hashOf({around, offset(bond.from, neighbor.atom)});
-    const std::uint64_t last = hashOf({u(rank), rank > 0 ? offset(bond.from, bond.to - 1) : 0});
-    const int dx = static_cast<int>(hydrogenX_.code(coder_, at(bond.to).x - at(bond.from).x, around, last));
-    const int dy = static_cast<int>(hydrogenY_.code(coder_, at(bond.to).y - at(bond.from).y,
-                                                    hashOf({around, u(dx)}), hashOf({last, u(dx)})));
-    at(bond.to).x = at(bond.from).x + dx;
-    at(bond.to).y = at(bond.from).y + dy;
   }
 }
 
