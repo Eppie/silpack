@@ -19,8 +19,13 @@ struct CodeListing {
   };
 
   std::vector<Item> items;
-  std::unordered_set<std::uint32_t> functions;              // where they start
-  std::unordered_map<std::uint32_t, std::uint32_t> tables;  // of jumps: position and number of entries
+  std::unordered_set<std::uint32_t> functions;  // where they start
+
+  struct Table {
+    std::uint32_t size = 0;
+    bool isAtEnd = false;  // whether the function seemed to be complete before it
+  };
+  std::unordered_map<std::uint32_t, Table> tables;  // by position
 };
 
 }  // namespace silpack::ooffice

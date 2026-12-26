@@ -6,6 +6,7 @@
 #include "core/symbols/candidate_scorer.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/field_model.h"
+#include "files/ooffice/address_book.h"
 #include "files/ooffice/code_state.h"
 
 namespace silpack::ooffice {
@@ -13,7 +14,7 @@ namespace silpack::ooffice {
 // Codes the numbers in an instruction, other than addresses: displacements and immediates.
 class OperandCoder {
  public:
-  OperandCoder(FieldCoder& coder, const CodeState& state);
+  OperandCoder(FieldCoder& coder, const CodeState& state, const PeImage& layout, ByteView image);
 
   /// The displacement of an operand in the stack frame, of 1 or 4 bytes. It is coded as an offset
   /// from the return address, which stays the same for a variable while the stack pointer moves.
@@ -25,7 +26,7 @@ class OperandCoder {
   std::int32_t codeWord(std::int32_t immediate, int expected);
 
   enum class Kind { kDisplacement, kImmediate };
-  /// A displacement or immediate of 4 bytes that is not an address.
+  /// A displacement or immediate of 4 bytes, which may be an address.
   std::int32_t codeNumber(std::int32_t number, Kind kind);
 
  private:
@@ -33,7 +34,10 @@ class OperandCoder {
 
   static constexpr std::size_t kVariableFeatures = 16;
 
+  static constexpr std::size_t kAddressFeatures = 9;
+
   void describeVariables(int size);
+  void describeAddresses(std::uint64_t kind);
   void describeVariable(std::int32_t offset, const FrameVariables::Variable* variable, std::uint64_t origin,
                         std::uint32_t rank);
 
@@ -44,7 +48,9 @@ class OperandCoder {
 
   FieldCoder& coder_;
   const CodeState& state_;
+  AddressBook addressBook_;
   CandidateScorer variables_;
+  CandidateScorer addresses_;
   FieldModel frameOffset_;
   FieldModel smallDisplacement_;
   FieldModel smallImmediate_;

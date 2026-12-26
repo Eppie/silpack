@@ -3,8 +3,10 @@
 #include <cstdint>
 #include <optional>
 
+#include "core/symbols/candidate_scorer.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/field_model.h"
+#include "files/ooffice/call_memory.h"
 #include "files/ooffice/code_state.h"
 
 namespace silpack::ooffice {
@@ -21,11 +23,13 @@ class CallCoder {
   struct Target {
     std::uint32_t address = 0;
     bool startsLater = false;  // it is ahead, and codeStart() will be called for it
-    bool isImport = false;
+    FunctionTable::Use use = FunctionTable::Use::kCall;
   };
 
-  /// A function that gets called, or jumped to with `isTailCall`.
-  Id codeFunction(const Target& target, bool isTailCall);
+  // How an instruction refers to a function.
+  enum class Manner : std::uint8_t { kCall, kTailCall, kAddress };
+
+  Id codeFunction(const Target& target, Manner manner);
   /// A function starts at `position`. Returns its number.
   Id codeStart(std::uint32_t position);
   /// How many bytes of arguments the call removes. `what` tells apart what is called: 0 for a
@@ -36,16 +40,19 @@ class CallCoder {
   using Guess = FieldModel::Guess;
 
   // How a function is referred to, or else its number.
-  enum Reference : std::uint32_t { kAhead, kImportAhead, kUnreferenced, kAddress, kFirstNumber = 8 };
-  static constexpr std::uint32_t kReferences = 1 << 16;
+  enum Reference : std::uint32_t { kAhead, kUnreferenced = kAhead + FunctionTable::kUses, kAddress };
 
+  Id findFunction(const Target& target, Manner manner);
   std::uint32_t chooseReference(const Target& target) const;
-  std::uint32_t codeReference(std::uint32_t reference, bool isTailCall);
+  std::uint32_t codeReference(std::uint32_t reference, Manner manner);
   /// A number below 2^16 that is most likely small or near `last`.
   std::uint32_t codeRank(FieldModel& model, std::uint32_t rank, std::uint32_t last, std::uint64_t kind);
 
   FieldCoder& coder_;
   CodeState& state_;
+  CallMemory memory_;
+  CandidateScorer candidates_;
+  std::vector<std::uint32_t> numbers_;
   FieldModel reference_;
   FieldModel unreferenced_;
   FieldModel address_;
@@ -53,7 +60,7 @@ class CallCoder {
   FieldModel startRank_;
   FieldModel popped_;
   std::uint32_t lastUnreferenced_ = 0;
-  std::array<std::uint32_t, 2> lastStarts_{};
+  std::array<std::uint32_t, FunctionTable::kUses> lastStarts_{};
   std::uint64_t lastKinds_ = 0;  // of starts
 };
 

@@ -193,7 +193,7 @@ void StackAnalysis::walk(ByteView image, std::uint32_t base, const CodeListing& 
     } else if (x.isIndirectJump()) {
       const std::uint32_t table = static_cast<std::uint32_t>(x.displacement) - base;
       const auto found = listing.tables.find(table);
-      const std::uint32_t entries = found == listing.tables.end() ? 0 : found->second;
+      const std::uint32_t entries = found == listing.tables.end() ? 0 : found->second.size;
       for (std::uint32_t i = 0; i < entries; ++i) jumpTo(readWord(image, table + 4 * i) - base, x.position);
     } else if (isReturn(x.opcode)) {
       equate(depth, Depth{});

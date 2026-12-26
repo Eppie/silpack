@@ -1,6 +1,7 @@
 #include "files/ooffice/code_coder.h"
 
 #include <algorithm>
+#include <array>
 
 #include "core/hash.h"
 
@@ -21,6 +22,7 @@ constexpr std::uint32_t kLargestTable = 0xFFFF;
 constexpr std::uint32_t kLargestCase = 0xFFFFFF;
 
 bool isImportJump(const Instruction& x) { return x.opcode == 0xFF && x.modRm == kAbsolute; }
+bool loadsByte(const Instruction& x) { return x.opcode == 0x8A || x.opcode == 0x1B6; }
 
 std::int32_t add(std::int32_t a, std::int32_t b) {
   return static_cast<std::int32_t>(static_cast<std::uint32_t>(a) + static_cast<std::uint32_t>(b));
@@ -37,8 +39,12 @@ CodeCoder::CodeCoder(SymbolCoder* symbols, const PeImage& layout, std::span<std:
       image_(image),
       facts_(facts),
       coder_(symbols),
+      gap_({.name = "gap", .bits = 2, .sets = {64}, .tableBits = 14}),
       isPadding_({.name = "padding", .bits = 1, .sets = {16}, .tableBits = 12}),
       isTailCall_({.name = "tail call", .bits = 1, .sets = {16}, .tableBits = 12}),
+      isTable_({.name = "is table", .bits = 1, .sets = {2}, .tableBits = 12}),
+      isFunction_({.name = "is function", .bits = 1, .sets = {256}, .tableBits = 16}),
+      whichTable_({.name = "which table", .bits = 3, .sets = {8}, .tableBits = 12}),
       byte_({.name = "other bytes", .sets = {1}, .tableBits = 14}) {}
 
 void CodeCoder::write(int offset, int size, std::int32_t value) {
@@ -52,9 +58,12 @@ void CodeCoder::write(int offset, int size, std::int32_t value) {
 void CodeCoder::codeSection(const PeImage::Section& section) {
   section_ = section;
   position_ = section.start;
+  tables_.clear();
+  tablesSomewhere_.clear();
   startsFunction_ = true;
   while (position_ < section.end) {
     tables_.erase(tables_.begin(), tables_.lower_bound(position_));
+    if (!tablesSomewhere_.empty() && state_.isAfterFlowEnd && state_.labels.empty()) findTable();
     if (!tables_.empty() && tables_.begin()->first == position_) {
       const Table table = tables_.begin()->second;
       tables_.erase(tables_.begin());
@@ -62,8 +71,11 @@ void CodeCoder::codeSection(const PeImage::Section& section) {
     } else if (section.end - position_ < kMaxLength) {
       codeByte();
     } else {
-      if (startsFunction_ || (state_.isAfterFlowEnd && position_ % kAlignment == 0 && state_.labels.empty()))
+      const bool expectsTable = !tables_.empty() || !tablesSomewhere_.empty();
+      if (startsFunction_ || (!expectsTable && state_.isFunctionComplete(position_))) {
+        if (!startsFunction_ && position_ % kAlignment != 0 && codeGap()) continue;
         startFunction();
+      }
       codeInstruction();
     }
   }
@@ -160,22 +172,53 @@ void CodeCoder::codeOpcode() {
   if (byte == kTwoByteEscape) x.opcode = static_cast<std::uint16_t>(kTwoByte + next(x.prefixes + 1));
 }
 
-bool CodeCoder::codePadding(std::uint8_t byte) {
-  const std::uint32_t length = kAlignment - position_ % kAlignment;
-  const auto bytes = image_.subspan(position_, std::min(length, section_.end - position_));
-  const bool isPadding = std::all_of(bytes.begin(), bytes.end(), [&](std::uint8_t b) { return b == byte; });
-  if (!coder_.code(isPadding_, isPadding,
-                   {.contexts = {state_.isAfterFlowEnd, hashOf({length, state_.last(1).opcode})},
-                    .guesses = {},
-                    .sets = {state_.isAfterFlowEnd}})) {
-    return false;
-  }
-  std::fill(bytes.begin(), bytes.end(), byte);
+std::uint32_t CodeCoder::paddingEnd() const {
+  return std::min(position_ / kAlignment * kAlignment + kAlignment, section_.end);
+}
+
+bool CodeCoder::isPadding(std::uint8_t byte) const {
+  return std::all_of(image_.begin() + position_, image_.begin() + paddingEnd(),
+                     [&](std::uint8_t b) { return b == byte; });
+}
+
+void CodeCoder::skipPadding(std::uint8_t byte) {
+  const std::uint32_t end = paddingEnd();
+  std::fill(image_.begin() + position_, image_.begin() + end, byte);
   list(Kind::kPadding);
   state_.skipPadding(byte);
   startsFunction_ = true;
   state_.isAfterFlowEnd = true;
-  position_ += static_cast<std::uint32_t>(bytes.size());
+  position_ = end;
+}
+
+bool CodeCoder::codeGap() {
+  static constexpr std::array<std::uint8_t, 3> kFillers = {kNop, kBreakpoint, 0};
+  std::uint32_t filler = 0;
+  for (std::uint32_t i = 0; i < kFillers.size(); ++i) {
+    if (isPadding(kFillers[i])) filler = i + 1;
+  }
+  const CodeInstruction &a = state_.last(1), &b = state_.last(2);
+  filler = coder_.code(
+      gap_, filler,
+      {.contexts = {a.opcode, hashOf({a.opcode, b.opcode}), hashOf({a.opcode, position_ % kAlignment}),
+                    hashOf({a.form, b.form, position_ >> 12}), state_.lastGaps & 0xFFF},
+       .guesses = {},
+       .sets = {state_.lastGaps & 0x3F}});
+  state_.lastGaps = state_.lastGaps << 2 | filler;
+  if (filler == 0) return false;
+  skipPadding(kFillers[filler - 1]);
+  return true;
+}
+
+bool CodeCoder::codePadding(std::uint8_t byte) {
+  if (!coder_.code(
+          isPadding_, isPadding(byte),
+          {.contexts = {state_.isAfterFlowEnd, hashOf({position_ % kAlignment, state_.last(1).opcode})},
+           .guesses = {},
+           .sets = {state_.isAfterFlowEnd}})) {
+    return false;
+  }
+  skipPadding(byte);
   return true;
 }
 
@@ -195,6 +238,11 @@ void CodeCoder::codeDisplacement() {
   } else if (size == 1) {
     x.displacement = operands_.codeSmallDisplacement(old);
   } else if (size == 4) {
+    isWaitingForTable_ = codeIsTable(static_cast<std::uint32_t>(old) - layout_.base);
+    if (isWaitingForTable_) {
+      addresses_.push_back(position_ + static_cast<std::uint32_t>(at));
+      return;
+    }
     x.displacement = operands_.codeNumber(old, OperandCoder::Kind::kDisplacement);
     if (layout_.isAddress(static_cast<std::uint32_t>(x.displacement)))
       addresses_.push_back(position_ + static_cast<std::uint32_t>(at));
@@ -218,6 +266,14 @@ void CodeCoder::codeImmediate() {
       expected = std::max(state_.functions[state_.function].popped, -1);
     }
     value = operands_.codeWord(value, expected);
+  } else if (size == 4 && codeIsFunction(static_cast<std::uint32_t>(value) - layout_.base)) {
+    constexpr auto kManner = CallCoder::Manner::kAddress;
+    x.holdsFunction = true;
+    x.destination =
+        calls_.codeFunction(targetAt(static_cast<std::uint32_t>(value) - layout_.base, kManner), kManner);
+    referToFunction(x.destination, {position_ + static_cast<std::uint32_t>(at), false});
+    addresses_.push_back(position_ + static_cast<std::uint32_t>(at));
+    return;
   } else if (size == 4) {
     value = operands_.codeNumber(value, OperandCoder::Kind::kImmediate);
     if (layout_.isAddress(static_cast<std::uint32_t>(value)))
@@ -241,13 +297,45 @@ void CodeCoder::codeImmediate() {
   list(Kind::kInstruction);
 }
 
-CallCoder::Target CodeCoder::targetAt(std::uint32_t address) const {
+CallCoder::Target CodeCoder::targetAt(std::uint32_t address, CallCoder::Manner manner) const {
+  using Use = FunctionTable::Use;
   if (!facts_) return {.address = address};
   const bool isImport =
       address + 2 <= image_.size() && image_[address] == 0xFF && image_[address + 1] == kAbsolute;
+  const Use use = manner == CallCoder::Manner::kAddress ? Use::kAddress : Use::kCall;
   return {.address = address,
           .startsLater = address > position_ && facts_->listing.functions.contains(address),
-          .isImport = isImport};
+          .use = isImport ? Use::kImport : use};
+}
+
+bool CodeCoder::codeIsTable(std::uint32_t address) {
+  const CodeInstruction &x = state_.current, &a = state_.last(1);
+  const bool isJump = x.isIndirectJump() && x.sib >= 0;
+  if (coder_.isDryRun() || (!isJump && !loadsByte(x))) return false;
+  bool isTable = false;
+  if (facts_) {
+    const auto table = facts_->listing.tables.find(address);
+    const bool isWaitedFor = std::any_of(tablesSomewhere_.begin(), tablesSomewhere_.end(),
+                                         [&](const Table& t) { return t.address == address; });
+    isTable = table != facts_->listing.tables.end() && table->second.isAtEnd && address > position_ &&
+              !isWaitedFor && (isJump || lastCompared_ >= 0);
+  }
+  const uint64_t form = hashOf({x.opcode, static_cast<uint64_t>(x.modRm), static_cast<uint64_t>(x.sib)});
+  return coder_.code(isTable_, isTable,
+                     {.contexts = {form, hashOf({x.opcode, a.form})}, .guesses = {}, .sets = {isJump}});
+}
+
+bool CodeCoder::codeIsFunction(std::uint32_t address) {
+  if (coder_.isDryRun()) return false;
+  const CodeInstruction &x = state_.current, &a = state_.last(1), &b = state_.last(2);
+  const uint64_t form = hashOf({x.opcode, static_cast<uint64_t>(x.modRm)});
+  return coder_.code(isFunction_, facts_ && facts_->listing.functions.contains(address),
+                     {.contexts = {hashOf({form, a.full}), hashOf({form, a.form}),
+                                   hashOf({form, a.full, b.full}), hashOf({form, a.form, b.form}), form,
+                                   hashOf({form, state_.lastCalls[0], atMost(state_.sinceCall, 8)}),
+                                   hashOf({form, state_.functionStart})},
+                      .guesses = {},
+                      .sets = {x.opcode & 0xFFu}});
 }
 
 void CodeCoder::codeTarget() {
@@ -269,7 +357,8 @@ void CodeCoder::codeTarget() {
                                 .sets = {atMost(state_.labels.size(), 15)}});
   }
   if (isCall(x.opcode) || x.isTailCall) {
-    x.destination = calls_.codeFunction(targetAt(target), x.isTailCall);
+    const auto manner = x.isTailCall ? CallCoder::Manner::kTailCall : CallCoder::Manner::kCall;
+    x.destination = calls_.codeFunction(targetAt(target, manner), manner);
     referToFunction(x.destination, {position_ + static_cast<std::uint32_t>(at), true});
     return;
   }
@@ -294,21 +383,33 @@ int CodeCoder::codePopped() {
   if (facts_)
     popped = facts_->stack.popped(position_ + static_cast<std::uint32_t>(x.length()) +
                                   static_cast<std::uint32_t>(read(x.immediateAt(), 4)));
-  popped = calls_.codePopped(popped, isKnown && state_.functions[x.destination].isImport);
+  popped = calls_.codePopped(popped,
+                             isKnown && state_.functions[x.destination].use == FunctionTable::Use::kImport);
   if (isKnown) state_.functions[x.destination].popped = popped;
   return popped;
 }
 
 void CodeCoder::noteTables() {
   const CodeInstruction& x = state_.current;
+  const std::uint32_t reference = position_ + static_cast<std::uint32_t>(x.displacementAt());
   const std::uint32_t address = static_cast<std::uint32_t>(x.displacement) - layout_.base;
-  const bool mayBeTable = x.displacementSize == 4 && address > position_ && address < section_.end;
-  if (mayBeTable && x.isIndirectJump() && x.sib >= 0) {
-    tables_[address] = {.hasBytes = false, .expectedSize = static_cast<std::uint32_t>(lastCompared_ + 1)};
-  } else if (mayBeTable && (x.opcode == 0x8A || x.opcode == 0x1B6) && lastCompared_ >= 0 &&
-             address - position_ < kFarthestTable) {
-    tables_[address] = {.hasBytes = true, .expectedSize = static_cast<std::uint32_t>(lastCompared_ + 1)};
+  const bool isJump = x.isIndirectJump() && x.sib >= 0;
+  const bool loads = loadsByte(x) && lastCompared_ >= 0;
+  if (x.displacementSize == 4 && (isJump || loads)) {
+    const Table table{.hasBytes = !isJump,
+                      .expectedSize = static_cast<std::uint32_t>(lastCompared_ + 1),
+                      .defaultCase = lastCondition_,
+                      .reference = reference,
+                      .address = readWord(image_, reference) - layout_.base};
+    if (isWaitingForTable_) {
+      tablesSomewhere_.push_back(table);
+    } else if (address > position_ && address < section_.end &&
+               (isJump || address - position_ < kFarthestTable)) {
+      tables_[address] = table;
+    }
   }
+  isWaitingForTable_ = false;
+  if (isConditionalJump(x.opcode)) lastCondition_ = x.destination;
   const bool isComparison =
       x.opcode == 0x3C || x.opcode == 0x3D || (x.opcode >= 0x80 && x.opcode < 0x84 && x.reg() == 7);
   if (isComparison)
@@ -316,6 +417,10 @@ void CodeCoder::noteTables() {
 }
 
 std::uint32_t CodeCoder::measureTable() const {
+  if (facts_) {
+    const auto table = facts_->listing.tables.find(position_);
+    return table == facts_->listing.tables.end() ? 0 : table->second.size;
+  }
   std::uint32_t end = section_.end;
   if (!tables_.empty()) end = std::min(end, tables_.begin()->first);
   std::uint32_t size = 0;
@@ -328,22 +433,43 @@ std::uint32_t CodeCoder::measureTable() const {
   return size;
 }
 
+void CodeCoder::findTable() {
+  if (coder_.isDryRun()) return;
+  constexpr std::size_t kMost = 7;
+  std::uint32_t which = 0;
+  for (std::size_t i = 0; i < std::min(tablesSomewhere_.size(), kMost); ++i) {
+    if (facts_ && tablesSomewhere_[i].address == position_) which = static_cast<std::uint32_t>(i) + 1;
+  }
+  const uint64_t waiting = atMost(tablesSomewhere_.size(), kMost), alignment = position_ % 4;
+  which = coder_.code(whichTable_, which,
+                      {.contexts = {hashOf({waiting, alignment}), hashOf({waiting, state_.last(1).form}),
+                                    hashOf({alignment, tablesSomewhere_[0].hasBytes, waiting})},
+                       .guesses = {},
+                       .sets = {waiting}});
+  if (which == 0 || which > tablesSomewhere_.size()) return;
+  const auto table = tablesSomewhere_.begin() + which - 1;
+  fillIn({table->reference, false}, position_);
+  tables_[position_] = *table;
+  tablesSomewhere_.erase(table);
+}
+
 void CodeCoder::codeTable(const Table& table) {
-  tableCoder_.begin();
+  const bool isAtEnd = state_.isAfterFlowEnd && state_.labels.empty();
+  tableCoder_.begin(table.defaultCase);
   if (table.hasBytes) {
     const std::uint32_t size = std::min(table.expectedSize, section_.end - position_);
     list(Kind::kTable);
+    if (coder_.isDryRun()) listing_.tables[position_] = {size, isAtEnd};
     for (std::uint32_t i = 0; i < size; ++i, ++position_)
       image_[position_] = tableCoder_.codeIndex(image_[position_]);
   } else {
     const std::uint32_t size = tableCoder_.codeSize(measureTable(), table.expectedSize);
     if (size == 0) return;
     list(Kind::kTable);
-    if (coder_.isDryRun()) listing_.tables[position_] = size;
+    if (coder_.isDryRun()) listing_.tables[position_] = {size, isAtEnd};
     for (std::uint32_t i = 0; i < size; ++i, position_ += 4) {
       const std::uint32_t start = layout_.base + state_.functionStart;
-      writeWord(image_, position_,
-                start + tableCoder_.codeCase(readWord(image_, position_) - start, state_.functionStart));
+      writeWord(image_, position_, start + tableCoder_.codeCase(readWord(image_, position_) - start));
       addresses_.push_back(position_);
     }
   }

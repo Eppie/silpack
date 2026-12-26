@@ -24,10 +24,14 @@ enum Origin : std::uint64_t {
   kNoBase = 0x1D,
   kResult = 0xCA11,
   kSignExtension = 0x99,
+  kFunction = 0xF0,
 };
 
 bool isMovExtended(std::uint16_t opcode) {
   return opcode == 0x1B6 || opcode == 0x1B7 || opcode == 0x1BE || opcode == 0x1BF;
+}
+Machine::Identity immediateOf(const CodeInstruction& x) {
+  return x.holdsFunction ? hashOf({kFunction, x.destination}) : Machine::constant(x.immediate);
 }
 bool isRestorable(int r) { return r == kEbx || r >= kEbp; }
 
@@ -180,7 +184,7 @@ void Machine::execute(const CodeInstruction& x, int popped) {
     if (!saved_.empty() && saved_.back() == r) saved_.pop_back();
     use(r);
   } else if (opcode == 0x68 || opcode == 0x6A) {
-    push(constant(x.immediate));
+    push(immediateOf(x));
   } else if (opcode == 0xFF && reg == 6) {
     push(operand);
   } else if ((opcode == 0x81 || opcode == 0x83) && x.modRm == 0xEC) {  // sub esp
@@ -207,7 +211,7 @@ void Machine::execute(const CodeInstruction& x, int popped) {
     }
     use(from);
   } else if (opcode == 0xC6 || opcode == 0xC7) {
-    if (x.isInFrame) contents_[x.frameOffset] = constant(x.immediate);
+    if (x.isInFrame) contents_[x.frameOffset] = immediateOf(x);
   } else if (opcode == 0x8D) {
     if (reg != kEsp) {
       write(reg, x.isInFrame ? addressInFrame(x.frameOffset, function_) : hashOf({kMemoryAddress, operand}));
@@ -215,7 +219,7 @@ void Machine::execute(const CodeInstruction& x, int popped) {
       depth_ = framePointer_ - x.displacement;
     }
   } else if (opcode >= 0xB8 && opcode < 0xC0) {
-    write(opcode - 0xB8, constant(x.immediate));
+    write(opcode - 0xB8, immediateOf(x));
   } else if (opcode == 0xA0 || opcode == 0xA1) {
     write(kEax, hashOf({kGlobal, static_cast<std::uint64_t>(x.displacement)}));
   } else if (opcode == 0xA2 || opcode == 0xA3) {

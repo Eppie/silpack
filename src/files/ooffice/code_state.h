@@ -4,6 +4,7 @@
 #include <array>
 #include <cstdint>
 #include <unordered_map>
+#include <vector>
 
 #include "files/ooffice/code_history.h"
 #include "files/ooffice/frame_variables.h"
@@ -25,6 +26,9 @@ class CodeState {
   /// Takes in something between the functions that is not code.
   void skipPadding(std::uint8_t byte);
 
+  /// Whether the function seems to be complete before this position.
+  bool isFunctionComplete(std::uint32_t position) const;
+
   CodeInstruction current;
   Machine machine;
   CodeHistory history;
@@ -41,6 +45,9 @@ class CodeState {
   bool isAfterFlowEnd = true;
   int labelReferences = 0;
 
+  /// What has filled the gaps between the last functions, 2 bits each.
+  std::uint32_t lastGaps = 0;
+
   /// The latest calls, as numbers of functions, and the instructions since then.
   std::array<std::uint32_t, 3> lastCalls{};
   int sinceCall = kLongAgo;
@@ -49,6 +56,15 @@ class CodeState {
   std::uint64_t opcodesSinceBreak = 0;
   /// Where the last jump in this function went.
   std::uint32_t lastJump = 0;
+
+  // A place in this function that the case of a switch may be at: where the code before it does not
+  // continue, or where a jump goes.
+  struct CasePlace {
+    std::uint32_t position = 0;
+    bool isAfterFlowEnd = false;
+    bool isLabel = false;
+  };
+  std::vector<CasePlace> casePlaces;
 
   /// The function last called with this in ecx, which is where methods expect their object.
   std::uint32_t lastMethod(Machine::Identity object) const;
@@ -68,6 +84,7 @@ class CodeState {
   std::unordered_map<Machine::Identity, std::uint64_t> lastDisplacements_;
   Machine::Snapshot beforeSwitch_;
   bool isInSwitch_ = false;
+  bool hasLeftFunction_ = false;  // by the last instruction
 };
 
 /// The smaller of two numbers of any type, for use in a hash or as a mixer set.

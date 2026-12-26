@@ -19,6 +19,10 @@ struct CodeInstruction : x86::Instruction {
   std::uint32_t destination = 0;
   /// Whether this jumps to another function.
   bool isTailCall = false;
+  /// Whether the immediate is the address of a function, which `destination` tells the number of.
+  bool holdsFunction = false;
+  /// Whether `destination` is the number of a function, or kNoFunction.
+  bool refersToFunction() const { return x86::isCall(opcode) || isTailCall || holdsFunction; }
   /// Whether an earlier instruction jumps here.
   bool isLabel = false;
 

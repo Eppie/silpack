@@ -13,7 +13,7 @@ constexpr std::uint32_t kExecutable = 0x20000000;
 
 constexpr std::size_t kPeHeaderField = 0x3C;
 constexpr std::size_t kCoffHeaderSize = 24;  // with the magic number
-constexpr std::size_t kMinOptionalHeaderSize = 144;
+constexpr std::size_t kMinOptionalHeaderSize = 200;
 constexpr std::size_t kSectionHeaderSize = 40;
 
 std::uint32_t readHalf(ByteView bytes, std::size_t at) {
@@ -41,6 +41,8 @@ std::optional<PeImage> PeImage::parse(ByteView header, std::size_t fileSize) {
   PeImage image;
   image.base = readWord(header, optional + 28);
   image.size = readWord(header, optional + 56);
+  image.importsStart = readWord(header, optional + 192);
+  image.importsEnd = image.importsStart + readWord(header, optional + 196);
   const std::uint32_t relocations = readWord(header, optional + 136);
   image.relocationsSize = readWord(header, optional + 140);
 

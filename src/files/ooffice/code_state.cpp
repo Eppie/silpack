@@ -11,6 +11,14 @@ using namespace x86;
 enum Break : std::uint64_t { kCall = 0, kLabel = 1, kFunction = 2 };
 
 constexpr std::uint64_t kPaddingForm = 0xBAD;
+constexpr std::uint32_t kAlignment = 16;  // of functions
+
+/// Whether it does nothing, and is there to align what follows.
+bool isFiller(const Instruction& x) {
+  constexpr int kEdiEdi = 0xFF, kEcxEcx = 0x49;
+  return x.opcode == 0x90 || (x.opcode == 0x8B && x.modRm == kEdiEdi) ||
+         (x.opcode == 0x8D && x.modRm == kEcxEcx && x.displacement == 0);
+}
 
 }  // namespace
 
@@ -19,6 +27,7 @@ void CodeState::enterFunction(std::uint32_t start) {
   machine.enterFunction();
   labels.clear();
   variables.clear();
+  casePlaces.clear();
   isAfterFlowEnd = true;
   labelReferences = 0;
   formsSinceBreak = opcodesSinceBreak = kFunction;
@@ -48,6 +57,7 @@ void CodeState::beginInstruction(std::uint32_t position) {
     // Nothing is known to jump here, so it must be a case of a switch.
     machine.restore(beforeSwitch_);
   }
+  if (isAfterFlowEnd || current.isLabel) casePlaces.push_back({position, isAfterFlowEnd, current.isLabel});
 }
 
 void CodeState::endInstruction(int popped) {
@@ -55,9 +65,8 @@ void CodeState::endInstruction(int popped) {
   x.form = hashOf({x.opcode, static_cast<std::uint64_t>(x.modRm), x.has16BitOperands, x.hasOtherPrefix});
   x.canonical = canonicalForm();
   const bool jumpsWithin = isRelative(x.opcode) && !isCall(x.opcode) && !x.isTailCall;
-  const std::uint64_t immediate = jumpsWithin            ? x.destination - x.position
-                                  : isRelative(x.opcode) ? x.destination
-                                                         : static_cast<std::uint64_t>(x.immediate);
+  std::uint64_t immediate = static_cast<std::uint64_t>(x.immediate);
+  if (isRelative(x.opcode) || x.holdsFunction) immediate = x.destination - (jumpsWithin ? x.position : 0);
   x.full = hashOf({x.form, static_cast<std::uint64_t>(x.sib),
                    static_cast<std::uint64_t>(x.isInFrame ? x.frameOffset : x.displacement), immediate});
 
@@ -77,7 +86,9 @@ void CodeState::endInstruction(int popped) {
   formsSinceBreak = hashOf({formsSinceBreak, x.form});
   opcodesSinceBreak = hashOf({opcodesSinceBreak, x.opcode});
 
-  if (x.isIndirectJump()) {
+  const bool isSwitch = x.isIndirectJump() && x.sib >= 0;
+  hasLeftFunction_ = isReturn(x.opcode) || x.isTailCall || (x.isIndirectJump() && !isSwitch);
+  if (isSwitch) {
     beforeSwitch_ = machine.snapshot();
     isInSwitch_ = true;
   }
@@ -87,7 +98,7 @@ void CodeState::endInstruction(int popped) {
       labels.add(x.destination, machine, x, static_cast<std::uint32_t>(history.size()));
     lastJump = x.destination;
   }
-  isAfterFlowEnd = x.endsFlow();
+  isAfterFlowEnd = x.endsFlow() || (isAfterFlowEnd && !x.isLabel && isFiller(x));
   history.add(x);
 }
 
@@ -95,6 +106,11 @@ void CodeState::skipPadding(std::uint8_t byte) {
   current.opcode = byte;
   current.form = current.full = current.canonical = kPaddingForm;
   history.add(current);
+}
+
+bool CodeState::isFunctionComplete(std::uint32_t position) const {
+  return isAfterFlowEnd && labels.empty() &&
+         (position % kAlignment == 0 || (hasLeftFunction_ && !isInSwitch_));
 }
 
 std::uint32_t CodeState::lastMethod(Machine::Identity object) const {

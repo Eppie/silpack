@@ -27,6 +27,9 @@ struct PeImage {
   /// The table of all places that hold an absolute address.
   std::uint32_t relocationsStart = 0;
   std::uint32_t relocationsSize = 0;
+  /// The table of addresses of functions in other programs. It is filled in on loading.
+  std::uint32_t importsStart = 0;
+  std::uint32_t importsEnd = 0;
 
   /// All of this must be found in this many bytes at the start of the file.
   static constexpr std::uint32_t kHeaderSize = 0x1000;

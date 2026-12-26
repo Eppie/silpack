@@ -18,16 +18,18 @@ std::uint32_t byteOf(std::uint32_t number, int byte) { return number >> (8 * byt
 
 }  // namespace
 
-OperandCoder::OperandCoder(FieldCoder& coder, const CodeState& state)
+OperandCoder::OperandCoder(FieldCoder& coder, const CodeState& state, const PeImage& layout, ByteView image)
     : coder_(coder),
       state_(state),
+      addressBook_(layout, image),
       variables_({.features = kVariableFeatures, .situations = 1024}),
+      addresses_({.features = kAddressFeatures, .situations = 512}),
       frameOffset_({.name = "frame offset", .sets = {256, 64, 64}, .scorer = &variables_}),
       smallDisplacement_({.name = "small displacement", .sets = {256, 8}}),
       smallImmediate_({.name = "small immediate", .sets = {512, 64}}),
       word_({.name = "word", .sets = {4}, .tableBits = 16}),
-      displacement_({.name = "displacement", .sets = {1024, 8}}),
-      immediate_({.name = "immediate", .sets = {1024, 8}}) {}
+      displacement_({.name = "displacement", .sets = {1024, 8}, .scorer = &addresses_}),
+      immediate_({.name = "immediate", .sets = {1024, 8}, .scorer = &addresses_}) {}
 
 template <typename Value>
 FieldModel::Guess OperandCoder::guess(std::size_t match, Value value) const {
@@ -297,6 +299,33 @@ std::int32_t OperandCoder::codeWord(std::int32_t immediate, int expected) {
   return static_cast<std::int16_t>(result);
 }
 
+void OperandCoder::describeAddresses(uint64_t kind) {
+  if (coder_.isDryRun()) return;
+  const CodeInstruction &x = state_.current, &a = state_.last(1), &b = state_.last(2);
+  addressBook_.findNext(kind);
+  candidates_.clear();
+  features_.clear();
+  const uint64_t form = hashOf({x.opcode, static_cast<uint64_t>(x.modRm)});
+  for (const AddressBook::Entry& entry : addressBook_.next()) {
+    const uint64_t place = hashOf({entry.region, static_cast<uint64_t>(entry.step)});
+    const uint64_t content = entry.content, first = content & 0xFF, distance = atMost(entry.distance / 4, 64);
+    candidates_.push_back(entry.address);
+    features_.insert(features_.end(), {
+                                          hashOf({kind, place}),
+                                          hashOf({form, place}),
+                                          hashOf({form, place, a.form}),
+                                          hashOf({form, place, a.form, b.form}),
+                                          hashOf({kind, place, entry.lastStep}),
+                                          hashOf({kind, entry.region, distance}),
+                                          hashOf({kind, place, first}),
+                                          hashOf({kind, place, content}),
+                                          hashOf({kind, place, a.opcode, b.opcode, distance == 1}),
+                                      });
+  }
+  addresses_.describe(candidates_, features_, 32, x.opcode);
+  addresses_.begin();
+}
+
 std::int32_t OperandCoder::codeNumber(std::int32_t immediate, Kind kind) {
   const Machine& m = state_.machine;
   const CodeInstruction &x = state_.current, &a = state_.last(1), &b = state_.last(2);
@@ -308,6 +337,9 @@ std::int32_t OperandCoder::codeNumber(std::int32_t immediate, Kind kind) {
       isImmediate && x.modRm >= 0 && !isInMemory(x.modRm) ? m.identity(x.rm()) : state_.base();
   const uint64_t last = isImmediate ? 0 : state_.lastDisplacement(subject);
   const auto value = [&](const CodeInstruction& i) { return isImmediate ? i.immediate : i.displacement; };
+
+  const uint64_t mentionKind = hashOf({opcode, isImmediate});
+  describeAddresses(mentionKind);
 
   const auto number = static_cast<std::uint32_t>(immediate);
   std::uint32_t result = 0;
@@ -329,6 +361,7 @@ std::int32_t OperandCoder::codeNumber(std::int32_t immediate, Kind kind) {
                   static_cast<std::size_t>(std::max(x.modRm, 0)) & 7}});
     result = result << 8 | byte;
   }
+  addressBook_.mention(result, mentionKind);
   return static_cast<std::int32_t>(result);
 }
 

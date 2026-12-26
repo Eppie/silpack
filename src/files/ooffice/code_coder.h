@@ -45,6 +45,10 @@ class CodeCoder {
   struct Table {
     bool hasBytes = false;
     std::uint32_t expectedSize = 0;
+    std::uint32_t defaultCase = 0;
+    // For a table whose place is not known yet:
+    std::uint32_t reference = 0;  // where to put the address
+    std::uint32_t address = 0;    // only the compressor knows it
   };
 
   void codeInstruction();
@@ -52,21 +56,31 @@ class CodeCoder {
   void codeDisplacement();
   void codeImmediate();
   void codeTarget();
-  /// Whether it is padding up to the next multiple of 16.
+  /// Whether there is padding up to the next multiple of 16 where a function has ended.
+  bool codeGap();
+  /// The same where an instruction starts with `byte`, which is a typical one for padding.
   bool codePadding(std::uint8_t byte);
+  bool isPadding(std::uint8_t byte) const;
+  void skipPadding(std::uint8_t byte);
+  std::uint32_t paddingEnd() const;
   void codeByte();
   void codeTable(const Table& table);
+  /// Codes whether one of the tables that were waited for is here.
+  void findTable();
 
   void startFunction();
   void referToFunction(FunctionTable::Id id, FunctionTable::Reference reference);
   void fillIn(FunctionTable::Reference reference, std::uint32_t address);
   /// Bytes of arguments removed by the current instruction, if it is a call.
   int codePopped();
+  /// Whether the instruction refers to a table that follows the function.
+  bool codeIsTable(std::uint32_t address);
+  bool codeIsFunction(std::uint32_t address);
   void noteTables();
   void list(CodeListing::Item::Kind kind);
 
   std::uint32_t measureTable() const;
-  CallCoder::Target targetAt(std::uint32_t address) const;
+  CallCoder::Target targetAt(std::uint32_t address, CallCoder::Manner manner) const;
   std::int32_t read(int offset, int size) const {
     return x86::readSigned(image_, position_ + static_cast<std::uint32_t>(offset), size);
   }
@@ -79,19 +93,26 @@ class CodeCoder {
   FieldCoder coder_;
   CodeState state_;
   OpcodeCoder opcodes_{coder_, state_};
-  OperandCoder operands_{coder_, state_};
+  OperandCoder operands_{coder_, state_, layout_, image_};
   JumpCoder jumps_{coder_, state_};
   CallCoder calls_{coder_, state_};
-  TableCoder tableCoder_{coder_};
+  TableCoder tableCoder_{coder_, state_};
+  FieldModel gap_;
   FieldModel isPadding_;
   FieldModel isTailCall_;
+  FieldModel isTable_;
+  FieldModel isFunction_;
+  FieldModel whichTable_;
   FieldModel byte_;
 
   PeImage::Section section_;
   std::uint32_t position_ = 0;
   bool startsFunction_ = false;
+  bool isWaitingForTable_ = false;         // whether the current instruction refers to one
   std::map<std::uint32_t, Table> tables_;  // ahead
+  std::vector<Table> tablesSomewhere_;     // ahead, but it is not known where
   int lastCompared_ = -1;
+  std::uint32_t lastCondition_ = 0;  // where the last conditional jump went
 
   CodeListing listing_;
   std::vector<std::uint32_t> addresses_;
