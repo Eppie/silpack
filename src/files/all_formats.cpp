@@ -3,6 +3,7 @@
 #include <array>
 
 #include "files/nci/nci_format.h"
+#include "files/sao/sao_format.h"
 #include "files/xml/xml_format.h"
 
 namespace silpack {
@@ -10,7 +11,8 @@ namespace silpack {
 FormatList allFormats() {
   static const xml::XmlFormat kXml;
   static const nci::NciFormat kNci;
-  static const std::array<const FileFormat*, 2> kFormats = {&kXml, &kNci};
+  static const sao::SaoFormat kSao;
+  static const std::array<const FileFormat*, 3> kFormats = {&kXml, &kNci, &kSao};
   return kFormats;
 }
 

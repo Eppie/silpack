@@ -50,6 +50,9 @@ add_library(silpack_files
   src/files/nci/nci_format.cpp
   src/files/nci/skeleton.cpp
   src/files/nci/smiles_coder.cpp
+  src/files/sao/sao_format.cpp
+  src/files/sao/star.cpp
+  src/files/sao/star_coder.cpp
   src/files/xml/data_contexts.cpp
   src/files/xml/member_order.cpp
   src/files/xml/player_record.cpp
@@ -74,3 +77,4 @@ target_link_libraries(silpack_tests PRIVATE silpack_files)
 add_test(NAME edge_cases COMMAND silpack_tests)
 add_test(NAME xml COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../xml")
 add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")
+add_test(NAME sao COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../sao")

@@ -30,7 +30,19 @@ class SymbolCoder {
     return result;
   }
 
+  /// Codes a number below 2^bits that nothing is known about.
+  std::uint32_t codeEvenly(std::uint32_t value, int bits) {
+    std::uint32_t result = 0;
+    for (int shift = bits - 1; shift >= 0; --shift) {
+      const int bit = codeBit((value >> shift) & 1, kEven);
+      result = result << 1 | static_cast<std::uint32_t>(bit);
+    }
+    return result;
+  }
+
  private:
+  static constexpr Probability kEven = Probability{1} << 31;
+
   virtual int codeBit(int bit, Probability p1) = 0;
 };
 
