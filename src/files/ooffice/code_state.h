@@ -1,0 +1,79 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstdint>
+#include <unordered_map>
+
+#include "files/ooffice/code_history.h"
+#include "files/ooffice/frame_variables.h"
+#include "files/ooffice/function_table.h"
+#include "files/ooffice/jump_labels.h"
+#include "files/ooffice/machine.h"
+
+namespace silpack::ooffice {
+
+// Everything known about the code up to the current position: what the coders of the fields
+// base their predictions on.
+class CodeState {
+ public:
+  void enterFunction(std::uint32_t start);
+  /// Starts the next instruction. `current` gets filled in as its fields become known.
+  void beginInstruction(std::uint32_t position);
+  /// Takes in the finished instruction. `popped` is as for Machine::execute().
+  void endInstruction(int popped);
+  /// Takes in something between the functions that is not code.
+  void skipPadding(std::uint8_t byte);
+
+  CodeInstruction current;
+  Machine machine;
+  CodeHistory history;
+  JumpLabels labels;
+  FunctionTable functions;
+  FrameVariables variables;
+
+  /// A finished instruction: 1 is the latest.
+  const CodeInstruction& last(std::size_t age) const { return history.last(age); }
+
+  std::uint32_t functionStart = 0;
+  FunctionTable::Id function = kNoFunction;
+  /// Whether this position can only be reached by a jump, and how many jumps come here.
+  bool isAfterFlowEnd = true;
+  int labelReferences = 0;
+
+  /// The latest calls, as numbers of functions, and the instructions since then.
+  std::array<std::uint32_t, 3> lastCalls{};
+  int sinceCall = kLongAgo;
+  /// Hashes of the instructions since the last call or label: their forms, or just the opcodes.
+  std::uint64_t formsSinceBreak = 0;
+  std::uint64_t opcodesSinceBreak = 0;
+  /// Where the last jump in this function went.
+  std::uint32_t lastJump = 0;
+
+  /// The function last called with this in ecx, which is where methods expect their object.
+  std::uint32_t lastMethod(Machine::Identity object) const;
+  /// The displacement last used with this base.
+  std::uint64_t lastDisplacement(Machine::Identity base) const;
+  /// The identity of the base of the current memory operand.
+  Machine::Identity base() const { return machine.base(current.modRm, current.sib); }
+
+  static constexpr int kLongAgo = 99;
+  static constexpr std::uint32_t kNoFunction = ~0u;
+
+ private:
+  void resumeAtLabel(std::uint32_t position);
+  std::uint64_t canonicalForm() const;
+
+  std::unordered_map<Machine::Identity, std::uint32_t> lastMethods_;
+  std::unordered_map<Machine::Identity, std::uint64_t> lastDisplacements_;
+  Machine::Snapshot beforeSwitch_;
+  bool isInSwitch_ = false;
+};
+
+/// The smaller of two numbers of any type, for use in a hash or as a mixer set.
+template <typename Number>
+std::size_t atMost(Number value, std::size_t limit) {
+  return std::min(static_cast<std::size_t>(value), limit);
+}
+
+}  // namespace silpack::ooffice
