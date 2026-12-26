@@ -13,7 +13,7 @@ constexpr std::size_t kNeighbors = 60;
 constexpr std::size_t kNeighborErrors = 40;
 constexpr std::size_t kWidth = 128;
 
-constexpr std::size_t kThreads = 3;
+constexpr std::size_t kThreads = 2;  // besides the one that codes. Any number gives the same result
 constexpr std::size_t kBatchesPerRow = 8;
 constexpr std::size_t kShards = 8;
 constexpr std::size_t kShardSize = 64;
