@@ -32,6 +32,7 @@ add_library(silpack_core
   src/core/model/match_model.cpp
   src/core/model/mixer.cpp
   src/core/model/mixer_layer.cpp
+  src/core/symbols/blended_symbol_model.cpp
   src/core/symbols/guided_model.cpp
   src/core/symbols/number_model.cpp
   src/core/symbols/symbol_model.cpp
@@ -45,6 +46,16 @@ target_compile_options(silpack_core PUBLIC
 # What is specific to particular files. The core must not depend on this.
 add_library(silpack_files
   src/files/all_formats.cpp
+  src/files/mozilla/code_coder.cpp
+  src/files/mozilla/deflate.cpp
+  src/files/mozilla/manifest_coder.cpp
+  src/files/mozilla/mozilla_format.cpp
+  src/files/mozilla/object_file.cpp
+  src/files/mozilla/object_parts.cpp
+  src/files/mozilla/object_tables.cpp
+  src/files/mozilla/package.cpp
+  src/files/mozilla/text_model.cpp
+  src/files/mozilla/zip.cpp
   src/files/nci/layout_coder.cpp
   src/files/nci/molecule.cpp
   src/files/nci/molecule_coder.cpp
@@ -81,3 +92,4 @@ add_test(NAME edge_cases COMMAND silpack_tests)
 add_test(NAME xml COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../xml")
 add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")
 add_test(NAME sao COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../sao")
+add_test(NAME mozilla COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../mozilla")
