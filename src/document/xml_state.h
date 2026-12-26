@@ -9,7 +9,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "context.h"
+#include "hash.h"
 
 namespace xmlpack {
 
@@ -52,6 +52,7 @@ class XmlState {
   std::uint64_t field() const { return field_; }
   /// The part of the value seen so far.
   const std::string& value() const { return value_; }
+  std::size_t valueLength() const { return value_.size(); }
   std::uint64_t valueHash() const { return valueHash_; }
   /// The byte that ends the value.
   char terminator() const { return insideAttribute() ? quote_ : '<'; }
@@ -66,7 +67,7 @@ class XmlState {
   /// stats1.xml and stats2.xml list the same players with mostly the same statistics.
   const std::string* samePlayerValue() const;
 
-  static constexpr std::size_t kRecentTags = 4;
+  static constexpr std::size_t kRecentTags = 8;
 
  private:
   enum class Mode { kText, kTag, kAttribute };

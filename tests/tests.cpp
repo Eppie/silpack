@@ -1,4 +1,4 @@
-// Round-trips a few small edge cases, plus any files given as arguments.
+// Round-trips the files given as arguments, or a few small edge cases if there are none.
 
 #include <cstdio>
 #include <fstream>
@@ -30,11 +30,14 @@ Bytes randomBytes(std::size_t size) {
 }  // namespace
 
 int main(int argc, char** argv) {
-  bool ok = roundTrips("empty", {});
-  ok &= roundTrips("one byte", {'<'});
-  ok &= roundTrips("all zeros", Bytes(100000, 0x00));
-  ok &= roundTrips("all ones", Bytes(100000, 0xFF));
-  ok &= roundTrips("random", randomBytes(100000));
+  bool ok = true;
+  if (argc == 1) {
+    ok &= roundTrips("empty", {});
+    ok &= roundTrips("one byte", {'<'});
+    ok &= roundTrips("all zeros", Bytes(100000, 0x00));
+    ok &= roundTrips("all ones", Bytes(100000, 0xFF));
+    ok &= roundTrips("random", randomBytes(100000));
+  }
   for (int i = 1; i < argc; ++i) {
     std::ifstream file(argv[i], std::ios::binary);
     ok &= file.good() && roundTrips(argv[i], Bytes(std::istreambuf_iterator<char>(file), {}));

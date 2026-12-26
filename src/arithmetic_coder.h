@@ -8,7 +8,7 @@
 
 namespace xmlpack {
 
-// Binary arithmetic coder over the 32-bit interval [low, high]. Each bit narrows
+// Binary arithmetic coder over the 64-bit interval [low, high]. Each bit narrows
 // the interval in proportion to its probability; leading bytes on which both ends
 // agree are final and get shifted out. Input past the end reads as zeros.
 
@@ -24,8 +24,8 @@ class ArithmeticEncoder {
 
  private:
   Bytes& output_;
-  std::uint32_t low_ = 0;
-  std::uint32_t high_ = 0xFFFFFFFF;
+  std::uint64_t low_ = 0;
+  std::uint64_t high_ = ~std::uint64_t{0};
 };
 
 class ArithmeticDecoder {
@@ -40,9 +40,9 @@ class ArithmeticDecoder {
 
   ByteView input_;
   std::size_t position_ = 0;
-  std::uint32_t low_ = 0;
-  std::uint32_t high_ = 0xFFFFFFFF;
-  std::uint32_t code_ = 0;
+  std::uint64_t low_ = 0;
+  std::uint64_t high_ = ~std::uint64_t{0};
+  std::uint64_t code_ = 0;
 };
 
 }  // namespace xmlpack

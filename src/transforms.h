@@ -1,23 +1,18 @@
 #pragma once
 
-#include "tar.h"
+#include <optional>
 
-// Reversible rearrangements applied to the members before entropy coding, to make
-// them easier to predict. Each has an exact inverse that the decompressor runs.
-//
-// NOT IMPLEMENTED: declarations only. See "Planned stages" in README.md.
+#include "bytes.h"
+
+// Reversible rearrangements applied to the input before entropy coding, to make it
+// easier to predict.
 namespace xmlpack {
 
-/// Moves similar members next to each other (tal1-3, pcc1-3, stats1-2, play1-3, ...).
-void reorderMembers(TarArchive& archive);
+/// Moves the files inside the tar into the order that compresses best. Returns nothing
+/// if the input is not the Silesia `xml` tar.
+std::optional<Bytes> reorderMembers(ByteView tar);
 
 /// Inverse of reorderMembers().
-void restoreMemberOrder(TarArchive& archive);
-
-/// Rewrites one member's content into a form that is easier to predict.
-void preprocessMember(TarMember& member);
-
-/// Inverse of preprocessMember().
-void undoPreprocessMember(TarMember& member);
+Bytes restoreMemberOrder(ByteView tar);
 
 }  // namespace xmlpack

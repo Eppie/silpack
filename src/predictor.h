@@ -5,8 +5,8 @@
 
 namespace xmlpack {
 
-/// P(bit == 1) scaled by 2^16. Must be in [1, 65535]: neither bit is ever impossible.
-using Probability = std::uint16_t;
+/// P(bit == 1) scaled by 2^32. Must not be 0: neither bit is ever impossible.
+using Probability = std::uint32_t;
 
 // Estimates each bit of the stream from the bits before it. Bytes are fed in order,
 // most significant bit first.
