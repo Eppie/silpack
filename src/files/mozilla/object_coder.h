@@ -53,6 +53,8 @@ class ObjectCoder {
   };
 
   Bytes takeSections(const char* name) const;
+  /// Returns the relocations of each file, in the order that they had before they were sorted.
+  std::vector<std::vector<Relocation>> findOrders() const;
 
   std::vector<Object> objects_;
 };

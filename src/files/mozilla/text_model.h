@@ -17,7 +17,7 @@ class TextModel final : public FileModel {
 
   std::vector<Context> contexts() const override;
   std::vector<Aspect> aspects() const override;
-  int tableBits() const override { return 21; }
+  int tableBits() const override { return 20; }
 
   std::uint64_t currentUnit() const override { return words_.current(); }
 

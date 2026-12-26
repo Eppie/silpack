@@ -162,7 +162,8 @@ CodeSection readCode(ByteView contents, const Library& library, NameNumbers& num
   for (std::size_t i = 0; i < values.size() / 8; ++i) {
     const auto symbol = library.symbolOfSlot(i);
     code.slots.push_back({.identity = symbol ? numbers.of(library.names[*symbol]) : unnamed++,
-                          .value = readNumber(values, i * 8, 8)});
+                          .value = readNumber(values, i * 8, 8),
+                          .owner = symbol ? describe(library.names[*symbol]).owner : 0});
   }
   for (std::size_t i = 0; i < library.symbols.size(); ++i) {
     if (!library.symbols[i].isProcedure()) continue;

@@ -46,17 +46,21 @@ target_compile_options(silpack_core PUBLIC
 # What is specific to particular files. The core must not depend on this.
 add_library(silpack_files
   src/files/all_formats.cpp
+  src/files/mozilla/charset_tables.cpp
   src/files/mozilla/code_coder.cpp
   src/files/mozilla/deflate.cpp
+  src/files/mozilla/gif.cpp
   src/files/mozilla/guessed_number.cpp
   src/files/mozilla/jump_hints.cpp
   src/files/mozilla/library.cpp
   src/files/mozilla/link_order.cpp
   src/files/mozilla/manifest_coder.cpp
   src/files/mozilla/mozilla_format.cpp
+  src/files/mozilla/name_model.cpp
   src/files/mozilla/object_coder.cpp
   src/files/mozilla/object_file.cpp
   src/files/mozilla/package.cpp
+  src/files/mozilla/picture_coder.cpp
   src/files/mozilla/record_coder.cpp
   src/files/mozilla/relocation_coder.cpp
   src/files/mozilla/text_model.cpp

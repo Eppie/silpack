@@ -22,6 +22,7 @@ struct GlobalSlot {
   /// kUnnamed up, in order.
   std::uint32_t identity = 0;
   std::uint64_t value = 0;
+  std::uint64_t owner = 0;  // a hash of the class that the name belongs to
   static constexpr std::uint32_t kUnnamed = 0xF000;
 };
 
@@ -159,7 +160,8 @@ class CodeCoder {
   std::uint32_t codeSlot(std::uint32_t value, std::uint32_t a);
   /// Codes a unit in the contexts that contexts_ has.
   std::uint32_t codeUnit(Unit unit, std::uint32_t value);
-  std::uint32_t codeUnit(Unit unit, std::uint32_t value, const std::array<Hint, kMatches>& hints);
+  std::uint32_t codeUnit(Unit unit, std::uint32_t value, std::span<const Hint> hints);
+  std::array<Hint, kMatches> matchHints(Unit unit) const;
   std::optional<Hint> hintFrom(const Match& match, Unit unit) const;
 
   void finishWord(std::uint32_t word);
@@ -213,6 +215,11 @@ class CodeCoder {
   std::array<std::uint32_t, kRegisters> lastConstant_{};  // the last one used with the register
   std::unordered_map<std::uint32_t, std::uint64_t> stack_;
   std::array<std::uint32_t, 3> lastSlots_{};
+  std::vector<char> isUsed_;       // for each slot: whether the code has used it
+  std::size_t lastFirstUse_ = 0;   // the slot that was used for the first time most recently
+  std::size_t lastLocalSlot_ = 0;  // the same for those without a name
+  std::uint32_t firstUses_ = 0;    // whether the latest ones were next to each other
+  std::unordered_map<std::uint64_t, std::array<std::uint32_t, 4>> slotsAfter_;  // by situation
   bool calleeIsKnown_ = false;  // whether the procedure register comes from a global slot
   std::uint32_t frameSize_ = 0;
   std::size_t sinceStart_ = 0;  // instructions since the start of the procedure

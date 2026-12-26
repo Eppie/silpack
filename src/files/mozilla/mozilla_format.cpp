@@ -10,19 +10,24 @@
 #include <vector>
 
 #include "core/symbols/symbol_coder.h"
+#include "files/mozilla/charset_tables.h"
+#include "files/mozilla/gif.h"
 #include "files/mozilla/manifest_coder.h"
+#include "files/mozilla/name_model.h"
 #include "files/mozilla/object_coder.h"
 #include "files/mozilla/package.h"
+#include "files/mozilla/picture_coder.h"
 #include "files/mozilla/text_model.h"
 
 namespace silpack::mozilla {
 namespace {
 
-// The contents of all scripts, pages and so on, one after the other.
-class TextStream final : public FileFormat {
+// Things of one kind, one after the other.
+template <typename Model>
+class Stream final : public FileFormat {
  public:
   std::unique_ptr<FileModel> makeModel(const History& history) const override {
-    return std::make_unique<TextModel>(history);
+    return std::make_unique<Model>(history);
   }
 };
 
@@ -30,8 +35,10 @@ class TextStream final : public FileFormat {
 // order in the output.
 enum Part : std::size_t {
   kTextPart,
-  kPicturePart,
   kOtherPart,
+  // Pictures: everything but the pixels, and then those.
+  kOutlinePart,
+  kPixelPart,
   // Programs and libraries. Each part needs those before it.
   kNamePart,
   kConstantPart,
@@ -39,13 +46,19 @@ enum Part : std::size_t {
   kCodePart,
   kPointerPart,
   kDataPart,
+  kCharsetPart,  // tables from among the constants and the data
   kParts
 };
 
 const FileFormat& formatOf(Part part) {
   static const FileFormat kPlain;
-  static const TextStream kText;
-  return part == kTextPart ? static_cast<const FileFormat&>(kText) : kPlain;
+  static const Stream<TextModel> kText;
+  static const Stream<NameModel> kNames;
+  switch (part) {
+    case kTextPart: return kText;
+    case kNamePart: return kNames;
+    default: return kPlain;
+  }
 }
 
 Bytes join(const std::vector<File*>& files) {
@@ -96,25 +109,73 @@ void decodeStage(ByteView input, Stage stage) {
   stage(symbols);
 }
 
+Bytes encodePictures(Package& package, Part part) {
+  std::vector<Gif> pictures;
+  for (const File* file : package.filesOf(Kind::kPicture))
+    pictures.push_back(unpackGif(file->contents).value());
+  if (part == kOutlinePart) {
+    Bytes outlines;
+    for (const Gif& picture : pictures)
+      outlines.insert(outlines.end(), picture.outline.begin(), picture.outline.end());
+    return encodeBytes(outlines, part);
+  }
+  return encodeStage([&](SymbolCoder& symbols) {
+    PictureCoder coder(symbols);
+    for (Gif& picture : pictures) {
+      for (GifFrame& frame : picture.frames) coder.code(frame);
+    }
+  });
+}
+
+void decodePictures(Package& package, ByteView outlinePart, ByteView pixelPart) {
+  const Bytes outlines = decodeBytes(outlinePart, kOutlinePart);
+  decodeStage(pixelPart, [&](SymbolCoder& symbols) {
+    PictureCoder coder(symbols);
+    ByteView rest = outlines;
+    for (File* file : package.filesOf(Kind::kPicture)) {
+      Gif picture = readOutline(rest);
+      for (GifFrame& frame : picture.frames) coder.code(frame);
+      file->contents = packGif(picture);
+    }
+  });
+}
+
 Bytes encodePart(Package& package, Part part) {
   switch (part) {
     case kTextPart: return encodeBytes(join(package.filesOf(Kind::kText)), part);
-    case kPicturePart: return encodeBytes(join(package.filesOf(Kind::kPicture)), part);
     case kOtherPart: return encodeBytes(join(package.filesOf(Kind::kOther)), part);
+    case kOutlinePart:
+    case kPixelPart: return encodePictures(package, part);
     default: break;
   }
   ObjectCoder objects(package.filesOf(Kind::kObject));
   objects.readLibraries();
+  Bytes constants;
+  Bytes data;
+  std::vector<CharsetTable> constantTables;
+  std::vector<CharsetTable> dataTables;
+  if (part == kConstantPart || part == kDataPart || part == kCharsetPart) {
+    constants = objects.takeConstants();
+    data = objects.takeRest();
+    constantTables = takeCharsetTables(constants);
+    dataTables = takeCharsetTables(data);
+  }
   switch (part) {
     case kNamePart: return encodeBytes(objects.takeNames(), part);
-    case kConstantPart: return encodeBytes(objects.takeConstants(), part);
+    case kConstantPart: return encodeBytes(constants, part);
     case kSymbolPart:
       return encodeStage([&](SymbolCoder& coder) {
         objects.codeSymbols(coder, objects.takeNames(), objects.takeConstants());
       });
     case kCodePart: return encodeStage([&](SymbolCoder& coder) { objects.codeInstructions(coder); });
     case kPointerPart: return encodeStage([&](SymbolCoder& coder) { objects.codePointers(coder); });
-    default: return encodeBytes(objects.takeRest(), part);
+    case kDataPart: return encodeBytes(data, part);
+    default:
+      return encodeStage([&](SymbolCoder& symbols) {
+        CharsetCoder coder(symbols);
+        coder.code(constantTables);
+        coder.code(dataTables);
+      });
   }
 }
 
@@ -168,18 +229,29 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
                       [&, part, kind] { split(decodeBytes(parts[part], part), package.filesOf(kind)); });
   };
   auto text = restoreFiles(kTextPart, Kind::kText);
-  auto pictures = restoreFiles(kPicturePart, Kind::kPicture);
+  auto pictures = std::async(std::launch::async,
+                             [&] { decodePictures(package, parts[kOutlinePart], parts[kPixelPart]); });
   auto others = restoreFiles(kOtherPart, Kind::kOther);
 
   const auto objectFiles = package.filesOf(Kind::kObject);
   ObjectCoder objects(objectFiles);
   auto names = std::async(std::launch::async, [&] { return decodeBytes(parts[kNamePart], kNamePart); });
-  const Bytes constants = decodeBytes(parts[kConstantPart], kConstantPart);
+  std::vector<CharsetTable> constantTables;
+  std::vector<CharsetTable> dataTables;
+  decodeStage(parts[kCharsetPart], [&](SymbolCoder& symbols) {
+    CharsetCoder coder(symbols);
+    coder.code(constantTables);
+    coder.code(dataTables);
+  });
+  Bytes constants = decodeBytes(parts[kConstantPart], kConstantPart);
+  putCharsetTables(constants, constantTables);
   decodeStage(parts[kSymbolPart],
               [&](SymbolCoder& coder) { objects.codeSymbols(coder, names.get(), constants); });
   decodeStage(parts[kCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder); });
   decodeStage(parts[kPointerPart], [&](SymbolCoder& coder) { objects.codePointers(coder); });
-  objects.putRest(decodeBytes(parts[kDataPart], kDataPart));
+  Bytes data = decodeBytes(parts[kDataPart], kDataPart);
+  putCharsetTables(data, dataTables);
+  objects.putRest(data);
   objects.moveTo(objectFiles);
   text.get();
   pictures.get();

@@ -27,6 +27,9 @@ void CodeCoder::code(CodeSection& section) {
   slotOf_.clear();
   for (std::size_t i = 0; i < section.slots.size(); ++i)
     slotOf_.emplace(section.slots[i].identity, static_cast<uint32_t>(i));
+  isUsed_.assign(std::max<std::size_t>(section.slots.size(), 1), 0);
+  lastFirstUse_ = 0;
+  lastLocalSlot_ = 0;
   pending_.clear();
   nextProcedure_ = 0;
   nextFunction_ = 0;
@@ -62,25 +65,27 @@ std::optional<Hint> CodeCoder::hintFrom(const Match& match, Unit unit) const {
   return Hint{guess.units[current_.count], group};
 }
 
-uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value) {
+uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value) { return codeUnit(unit, value, matchHints(unit)); }
+
+std::array<Hint, CodeCoder::kMatches> CodeCoder::matchHints(Unit unit) const {
   std::array<Hint, kMatches> hints;
   for (std::size_t i = 0; i < kMatches; ++i) hints[i] = hintFrom(matches_[i], unit).value_or(Hint());
-  return codeUnit(unit, value, hints);
+  return hints;
 }
 
-uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, const std::array<Hint, kMatches>& hints) {
+uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hints) {
   struct Shape {
     int bits, tableBits;
   };
-  static constexpr std::array<Shape, kUnits> kShapes = {{{6, 20}, {8, 19}, {5, 20}, {5, 20}, {8, 20}, {5, 20},
-                                                         {8, 19}, {8, 20}, {8, 18}, {8, 19}, {5, 14}, {8, 17},
+  static constexpr std::array<Shape, kUnits> kShapes = {{{6, 19}, {8, 18}, {5, 19}, {5, 19}, {8, 19}, {5, 19},
+                                                         {8, 18}, {8, 19}, {8, 18}, {8, 18}, {5, 14}, {8, 17},
                                                          {8, 18}, {8, 15}, {1, 17}, {8, 18}, {2, 14}, {1, 16},
                                                          {1, 18}, {4, 16}, {1, 16}, {2, 14}, {8, 14}}};
   static constexpr std::array<std::size_t, 6> kAspects = {64, 64, 32, 256, 256, 256};
   if (!models_[unit]) {
     models_[unit].emplace(BlendedSymbolModel::Options{.bits = kShapes[unit].bits,
                                                       .contexts = contexts_.values().size(),
-                                                      .hints = kMatches,
+                                                      .hints = hints.size(),
                                                       .aspects = {kAspects.begin(), kAspects.end()},
                                                       .tableBits = kShapes[unit].tableBits});
   }
@@ -586,12 +591,41 @@ uint32_t CodeCoder::codePointerPart(uint32_t value, uint32_t operation, uint32_t
 
 uint32_t CodeCoder::codeSlot(uint32_t value, uint32_t a) {
   constexpr uint32_t kNoSlot = 0xFFFF;
+  const auto& slots = section_->slots;
   const uint64_t offset = section_->globalPointer + signExtend(value, 16) - section_->slotsAddress;
-  const bool isSlot = offset % 8 == 0 && offset / 8 < section_->slots.size();
-  const uint32_t identity = isSlot ? section_->slots[offset / 8].identity : kNoSlot;
+  const bool isSlot = offset % 8 == 0 && offset / 8 < slots.size();
+  const uint32_t identity = isSlot ? slots[offset / 8].identity : kNoSlot;
+
+  // The slots are roughly in the order in which the linker came across them, or the other way
+  // round. So where the code uses one for the first time, it is often next to the previous such one.
+  constexpr std::size_t kGuesses = 4;
+  std::array<Hint, kGuesses> guesses;
+  const bool isCall = a == kProcedure;
+  const auto isUnused = [&](std::size_t slot) { return slot < slots.size() && !isUsed_[slot]; };
+  const std::size_t recent = (firstUses_ & 63) + 64 * isCall;
+  if (isUnused(lastFirstUse_ + 1)) guesses[0] = {slots[lastFirstUse_ + 1].identity, recent};
+  if (isUnused(lastFirstUse_ - 1)) guesses[1] = {slots[lastFirstUse_ - 1].identity, recent};
+  if (isUnused(lastLocalSlot_ + 1)) guesses[2] = {slots[lastLocalSlot_ + 1].identity, recent};
+  // Otherwise, the same names follow each other in many libraries, but not every library has them.
+  const std::array<uint64_t, 4> situations = {hashOf({all_[3], a}), hashOf({all_[2], a, 2}),
+                                              hashOf({lastSlots_[0], lastSlots_[1], isCall, 3}),
+                                              hashOf({all_[1], a, 4})};
+  for (std::size_t i = 0; i < situations.size() && !guesses[3].value; ++i) {
+    const auto known = slotsAfter_.find(situations[i]);
+    if (known == slotsAfter_.end()) continue;
+    for (std::size_t k = 0; k < known->second.size(); ++k) {
+      const auto slot = slotOf_.find(known->second[k]);
+      if (slot == slotOf_.end()) continue;
+      guesses[3] = {slot->first, (i * 4 + k) * 2 + (isUsed_[slot->second] != 0)};
+      break;
+    }
+  }
+
+  const auto lastSlot = slotOf_.find(lastSlots_[0]);
+  const uint64_t owner = lastSlot == slotOf_.end() ? 0 : slots[lastSlot->second].owner;
   const auto codeByte = [&](Unit unit, uint32_t byte, uint64_t part) {
     const Past& p1 = past(1);
-    contexts_.start({unit, a == kProcedure, part});
+    contexts_.start({unit, isCall, part});
     contexts_.add({0});
     contexts_.add({a});
     contexts_.add({p1.operation});
@@ -604,14 +638,46 @@ uint32_t CodeCoder::codeSlot(uint32_t value, uint32_t a) {
     contexts_.add({values_[16]});
     contexts_.add({values_[17]});
     contexts_.add({lastSlots_[0], lastSlots_[1], lastSlots_[2]});
-    return codeUnit(unit, byte);
+    contexts_.add({arguments_, values_[16], a});
+    contexts_.add({arguments_, lastSlots_[0]});
+    contexts_.add({values_[17], arguments_, values_[16]});
+    contexts_.add({values_[18], arguments_});
+    contexts_.add({method_, lastSlots_[0]});
+    contexts_.add({owner, arguments_});
+    contexts_.add({sinceStart_ < 30 ? sinceStart_ : 30, frameSize_});
+    contexts_.add({owner, lastSlots_[0], arguments_});
+    std::array<Hint, kMatches + kGuesses> hints;
+    std::ranges::copy(matchHints(unit), hints.begin());
+    for (std::size_t i = 0; i < kGuesses; ++i) {
+      if (!guesses[i].value) continue;
+      const bool isHigh = unit == kSlotHigh;
+      if (isHigh || *guesses[i].value >> 8 == part)
+        hints[kMatches + i] = {isHigh ? *guesses[i].value >> 8 : *guesses[i].value & 0xFF, guesses[i].group};
+    }
+    return codeUnit(unit, byte, hints);
   };
   const uint32_t high = codeByte(kSlotHigh, identity >> 8, 0x100);
   const uint32_t coded = high << 8 | codeByte(kSlotLow, identity & 0xFF, high);
   lastSlots_ = {coded, lastSlots_[0], lastSlots_[1]};
+  for (const uint64_t situation : situations) {
+    auto& known = slotsAfter_[situation];
+    const auto old = std::find(known.begin(), known.end() - 1, coded);
+    std::shift_right(known.begin(), old + 1, 1);
+    known[0] = coded;
+  }
   if (coded == kNoSlot) return coder_.codeEvenly(value, 16);
   const auto found = slotOf_.find(coded);
-  const uint64_t place = section_->slotsAddress + 8 * uint64_t{found == slotOf_.end() ? 0 : found->second};
+  const std::size_t slot = found == slotOf_.end() ? 0 : found->second;
+  if (!isUsed_[slot]) {
+    isUsed_[slot] = 1;
+    if (coded >= GlobalSlot::kUnnamed) {
+      lastLocalSlot_ = slot;
+    } else {
+      firstUses_ = firstUses_ << 2 | (slot == lastFirstUse_ + 1 ? 1 : slot == lastFirstUse_ - 1 ? 2 : 0);
+      lastFirstUse_ = slot;
+    }
+  }
+  const uint64_t place = section_->slotsAddress + 8 * uint64_t{slot};
   return static_cast<uint32_t>(place - section_->globalPointer) & 0xFFFF;
 }
 

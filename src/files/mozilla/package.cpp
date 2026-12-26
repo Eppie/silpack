@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "core/input/tar.h"
+#include "files/mozilla/gif.h"
 #include "files/mozilla/object_coder.h"
 #include "files/mozilla/zip.h"
 
@@ -76,10 +77,6 @@ Bytes makeHeader(const TarEntry& entry, std::size_t size) {
 
 std::size_t padding(std::size_t size) { return (kTarBlock - size % kTarBlock) % kTarBlock; }
 
-bool startsWith(ByteView bytes, ByteView prefix) {
-  return bytes.size() >= prefix.size() && std::equal(prefix.begin(), prefix.end(), bytes.begin());
-}
-
 }  // namespace
 
 std::string File::extension() const {
@@ -88,9 +85,8 @@ std::string File::extension() const {
 }
 
 void File::setContents(ByteView bytes) {
-  static constexpr std::array<std::uint8_t, 4> kPictureMagic = {'G', 'I', 'F', '8'};
   kind = isObject(bytes)                              ? Kind::kObject
-         : startsWith(bytes, kPictureMagic)           ? Kind::kPicture
+         : unpackGif(bytes)                           ? Kind::kPicture
          : std::ranges::find(bytes, 0) == bytes.end() ? Kind::kText
                                                       : Kind::kOther;
   contents.assign(bytes.begin(), bytes.end());

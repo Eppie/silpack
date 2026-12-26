@@ -319,19 +319,23 @@ void LinkOrderSearch::undo(const Move& move) {
 }
 
 std::vector<std::uint32_t> LinkOrderSearch::run() {
-  constexpr std::size_t kMaxWork = 20'000'000'000;  // in relocations to sort
-  constexpr std::size_t kPatience = 400;            // attempts without success before a new start
+  // Limits of the effort. The first one is in relocations to sort.
+  constexpr std::size_t kMaxWork = 4'000'000'000;
+  constexpr std::size_t kMaxFailures = 150'000;  // attempts since the best result
+  constexpr std::size_t kPatience = 600;         // attempts without success before a new start
 
   findBorders();
   guessPositions();
   std::vector<Other> start = others_;
   std::vector<Other> best = others_;
   std::size_t bestScore = score();
-  std::size_t attempts = others_.empty() ? 0 : kMaxWork / sorted_.size();
   // Guesses need not be entirely right, as long as undoing the sort makes them so.
   std::vector<std::uint32_t> result = undoSort(sorted_, order());
   std::size_t descents = countDescents(sorted_, result);
-  while (descents > 0 && attempts > 0) {
+  std::size_t attempts = 0;
+  std::size_t lastSuccess = 0;
+  while (!others_.empty() && descents > 0 && attempts * sorted_.size() < kMaxWork &&
+         attempts - lastSuccess < kMaxFailures) {
     // Starts over from the best result or from the first guess, with a few random changes.
     const bool fromBest = random(10) < 7;
     usesNeighbors_ = random(2) == 0;
@@ -342,9 +346,12 @@ std::vector<std::uint32_t> LinkOrderSearch::run() {
     std::size_t chunks = 1;
     for (std::size_t i = 1; i < others_.size(); ++i) chunks += !sameChunk(i - 1, i);
     const std::size_t patience = kPatience * (1 + chunks / 8);
-    for (std::size_t failures = 0; failures < patience && attempts > 0 && current < sorted_.size();
-         --attempts) {
-      if (!moveSome(move)) continue;
+    ++attempts;
+    for (std::size_t failures = 0; failures < patience && current < sorted_.size(); ++attempts) {
+      if (!moveSome(move)) {
+        ++failures;
+        continue;
+      }
       const std::size_t now = score();
       failures = now > current ? 0 : failures + 1;
       if (now >= current) {
@@ -355,6 +362,7 @@ std::vector<std::uint32_t> LinkOrderSearch::run() {
     }
     if (current <= bestScore) continue;
     bestScore = current;
+    lastSuccess = attempts;
     best = others_;
     std::vector<std::uint32_t> candidate = undoSort(sorted_, order());
     if (const std::size_t count = countDescents(sorted_, candidate); count < descents) {

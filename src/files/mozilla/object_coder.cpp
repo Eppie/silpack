@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <future>
 #include <optional>
 #include <string_view>
@@ -215,7 +216,7 @@ class OffsetTableCoder {
         value = named_.code(coder_, value, 8, {before, about.value, definition, 0},
                             {hashOf({about.section, about.kind, state}), hashOf({state, wasOwn_}),
                              hashOf({about.name, state})});
-        wasOwn_ = wasOwn_ << 1 & 0xFF | (value == about.value);
+        wasOwn_ = (wasOwn_ << 1 | static_cast<uint32_t>(value == about.value)) & 0xFF;
         values_[about.name] = value;
       } else {
         const auto guess =
@@ -380,16 +381,26 @@ void ObjectCoder::codeInstructions(SymbolCoder& coder) {
   }
 }
 
-void ObjectCoder::codePointers(SymbolCoder& coder) {
-  // It takes a while to find out about the order of the relocations.
-  std::vector<std::future<std::vector<Relocation>>> orders;
-  for (const Object& object : objects_) {
-    orders.push_back(std::async(std::launch::async, [&object] {
-      std::vector<Relocation> relocations = object.library.readRelocations(object.contents);
-      return isSorted(relocations) ? findLinkOrder(relocations) : relocations;
+// It takes a while to find out about the order of the relocations, so a few threads share the work.
+std::vector<std::vector<Relocation>> ObjectCoder::findOrders() const {
+  constexpr std::size_t kThreads = 3;
+  std::vector<std::vector<Relocation>> orders(objects_.size());
+  std::atomic<std::size_t> next = 0;
+  std::vector<std::future<void>> threads;
+  for (std::size_t t = 0; t < kThreads; ++t) {
+    threads.push_back(std::async(std::launch::async, [&] {
+      for (std::size_t i = next++; i < objects_.size(); i = next++) {
+        orders[i] = objects_[i].library.readRelocations(objects_[i].contents);
+        if (isSorted(orders[i])) orders[i] = findLinkOrder(orders[i]);
+      }
     }));
   }
+  for (auto& thread : threads) thread.get();
+  return orders;
+}
 
+void ObjectCoder::codePointers(SymbolCoder& coder) {
+  const std::vector<std::vector<Relocation>> orders = findOrders();
   ProcedureTableCoder procedures(coder);
   RelocationCoder relocationCoder(coder);
   OffsetTableCoder offsets(coder);
@@ -418,7 +429,7 @@ void ObjectCoder::codePointers(SymbolCoder& coder) {
     const ObjectLayout& layout = library.layout;
     procedures.code(contents, library);
 
-    std::vector<Relocation> relocations = orders[i].get();
+    std::vector<Relocation> relocations = orders[i];
     const bool sorts = coder.codeEvenly(isSorted(library.readRelocations(contents)), 1) != 0;
     relocationCoder.code(relocations, library, sectionBytes(contents, layout, ".rconst"));
     for (const Relocation& relocation : relocations) {
