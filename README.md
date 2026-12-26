@@ -30,6 +30,7 @@ coding. The compressed file is the original size (4 bytes) followed by the coded
 | `context.h`, `contexts/` | `Context` interface, and the contexts: what counts as "the same situation" |
 | `adaptive_bit` | The learned probability stored in each table slot |
 | `mixing_predictor` | Context mixing: blends several predictors with trained weights |
+| `weight_selector.h` | Decides which set of weights the mixer uses for each byte |
 | `tar.h`, `transforms.h` | Declarations for the planned stages below |
 
 `makePredictor()` mixes nineteen contexts. Eight are the last 1, 2, 3, ... 8 bytes: short
@@ -53,6 +54,8 @@ sentence at the start of a new line.
 
 The mixer converts each prediction to a logit, adds them up using one weight each, and
 converts back. After every bit it nudges the weights toward the inputs that were right.
+Text, tags and attribute values each have their own set of weights, picked by
+`XmlPartSelector`.
 
 To add a context, implement `Context` and add it to the list in `makePredictor()`. For one
 based on the XML, a function in `xml_context.cpp` is enough. Each context uses a 128 MB

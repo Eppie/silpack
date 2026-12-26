@@ -8,6 +8,7 @@
 #include "contexts/word_context.h"
 #include "contexts/xml_context.h"
 #include "mixing_predictor.h"
+#include "weight_selector.h"
 
 namespace xmlpack {
 
@@ -27,7 +28,8 @@ std::unique_ptr<Predictor> makePredictor() {
   for (auto& context : contexts) {
     predictors.push_back(std::make_unique<ContextPredictor>(std::move(context)));
   }
-  return std::make_unique<MixingPredictor>(std::move(predictors));
+  return std::make_unique<MixingPredictor>(std::move(predictors),
+                                           std::make_unique<XmlPartSelector>());
 }
 
 }  // namespace xmlpack
