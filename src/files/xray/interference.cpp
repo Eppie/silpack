@@ -9,12 +9,15 @@ constexpr float kMaxError = 4.0f;
 constexpr float kUnit = 20.0f;  // levels of gray
 
 constexpr double kToneKept = 0.97;  // from row to row
+// At first, there is little reason to believe in a tone or in a pattern of columns.
 constexpr double kToneStart = 2000.0;
 constexpr float kColumnStart = 3000.0f;
 
+// Rough guesses of how strong each harmonic is. The first rows show what the waves really look
+// like, but the guess must not be zero everywhere: then there would be nothing to compare with.
 constexpr std::array<double, 8> kFirstShape = {0.0, 0.0, 0.05, 0.0, 0.07};
 constexpr std::array<double, 24> kSecondShape = {0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,   0.0,
-                                                 0.010, 0.018, 0.014, 0.015, 0.013, 0.005, 0.012, 0.012};
+                                                 0.013, 0.013, 0.013, 0.013, 0.013, 0.013, 0.013, 0.013};
 
 }  // namespace
 
