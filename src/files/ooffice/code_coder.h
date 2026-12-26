@@ -3,6 +3,7 @@
 #include <cstdint>
 #include <map>
 #include <span>
+#include <unordered_set>
 #include <vector>
 
 #include "core/symbols/field_coder.h"
@@ -30,13 +31,18 @@ class CodeCoder {
     const StackAnalysis& stack;
   };
 
-  /// Without `symbols` this is a dry run, to make a listing. `facts` is null in the dry run
+  /// With a FieldCoder for that, this is a dry run, to make a listing. `facts` is null in the dry run
   /// and for the decompressor.
-  CodeCoder(SymbolCoder* symbols, const PeImage& layout, std::span<std::uint8_t> image, const Facts* facts);
+  /// `outline` is what is known of the image outside the code, see DataCoder.
+  CodeCoder(FieldCoder& coder, const PeImage& layout, std::span<std::uint8_t> image, ByteView outline,
+            const Facts* facts);
 
   void codeSection(const PeImage::Section& section);
 
   const CodeListing& listing() const { return listing_; }
+  const FunctionTable& functions() const { return state_.functions; }
+  /// All addresses outside the code that it mentions.
+  const std::unordered_set<std::uint32_t>& mentioned() const { return operands_.addressBook().mentioned(); }
   /// Where the code holds absolute addresses, in order.
   const std::vector<std::uint32_t>& addresses() const { return addresses_; }
 
@@ -90,10 +96,10 @@ class CodeCoder {
   std::span<std::uint8_t> image_;
   const Facts* facts_;
 
-  FieldCoder coder_;
+  FieldCoder& coder_;
   CodeState state_;
   OpcodeCoder opcodes_{coder_, state_};
-  OperandCoder operands_{coder_, state_, layout_, image_};
+  OperandCoder operands_;
   JumpCoder jumps_{coder_, state_};
   CallCoder calls_{coder_, state_};
   TableCoder tableCoder_{coder_, state_};

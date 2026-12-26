@@ -18,10 +18,10 @@ std::uint32_t byteOf(std::uint32_t number, int byte) { return number >> (8 * byt
 
 }  // namespace
 
-OperandCoder::OperandCoder(FieldCoder& coder, const CodeState& state, const PeImage& layout, ByteView image)
+OperandCoder::OperandCoder(FieldCoder& coder, const CodeState& state, const PeImage& layout, ByteView outline)
     : coder_(coder),
       state_(state),
-      addressBook_(layout, image),
+      addressBook_(layout, outline),
       variables_({.features = kVariableFeatures, .situations = 1024}),
       addresses_({.features = kAddressFeatures, .situations = 512}),
       frameOffset_({.name = "frame offset", .sets = {256, 64, 64}, .scorer = &variables_}),

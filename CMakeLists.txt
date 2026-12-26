@@ -60,6 +60,8 @@ add_library(silpack_files
   src/files/ooffice/code_coder.cpp
   src/files/ooffice/code_history.cpp
   src/files/ooffice/code_state.cpp
+  src/files/ooffice/data_coder.cpp
+  src/files/ooffice/data_model.cpp
   src/files/ooffice/function_table.cpp
   src/files/ooffice/jump_coder.cpp
   src/files/ooffice/machine.cpp
@@ -67,6 +69,7 @@ add_library(silpack_files
   src/files/ooffice/opcode_coder.cpp
   src/files/ooffice/operand_coder.cpp
   src/files/ooffice/pe_image.cpp
+  src/files/ooffice/program_coder.cpp
   src/files/ooffice/relocations.cpp
   src/files/ooffice/stack_analysis.cpp
   src/files/ooffice/table_coder.cpp

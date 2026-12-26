@@ -22,6 +22,12 @@ class FieldCoder {
     return coder_->codeWith(model, value);
   }
 
+  /// The same for any other model of the kind that SymbolCoder takes.
+  template <typename Model>
+  std::uint32_t codeWith(Model& model, std::uint32_t value) {
+    return coder_ ? coder_->codeWith(model, value) : value;
+  }
+
  private:
   SymbolCoder* coder_;
 };

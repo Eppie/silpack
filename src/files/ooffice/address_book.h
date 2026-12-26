@@ -29,7 +29,8 @@ class AddressBook {
     bool isMentioned = false;
   };
 
-  AddressBook(const PeImage& layout, ByteView image);
+  /// `outline` is the image, with any number that looks like an address in the place of pointers.
+  AddressBook(const PeImage& layout, ByteView outline);
 
   /// Finds likely addresses for an instruction of a certain kind.
   void findNext(std::uint64_t kind);
@@ -37,6 +38,9 @@ class AddressBook {
 
   /// Notes that an instruction of that kind mentions an address, or any other number.
   void mention(std::uint32_t address, std::uint64_t kind);
+
+  /// All addresses outside the code that the code has mentioned.
+  const std::unordered_set<std::uint32_t>& mentioned() const { return mentioned_; }
 
  private:
   // A part of the program, by addresses without the image base.
@@ -53,7 +57,7 @@ class AddressBook {
   bool startsSomething(const Region& region, std::uint32_t address) const;
 
   const PeImage& layout_;
-  ByteView image_;
+  ByteView outline_;
   std::vector<Region> regions_;
   std::unordered_set<std::uint32_t> mentioned_;
   std::unordered_map<std::uint64_t, std::uint32_t> lastOfKind_;

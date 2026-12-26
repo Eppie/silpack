@@ -33,12 +33,13 @@ std::int32_t subtract(std::int32_t a, std::int32_t b) {
 
 }  // namespace
 
-CodeCoder::CodeCoder(SymbolCoder* symbols, const PeImage& layout, std::span<std::uint8_t> image,
-                     const Facts* facts)
+CodeCoder::CodeCoder(FieldCoder& coder, const PeImage& layout, std::span<std::uint8_t> image,
+                     ByteView outline, const Facts* facts)
     : layout_(layout),
       image_(image),
       facts_(facts),
-      coder_(symbols),
+      coder_(coder),
+      operands_(coder, state_, layout, outline),
       gap_({.name = "gap", .bits = 2, .sets = {64}, .tableBits = 14}),
       isPadding_({.name = "padding", .bits = 1, .sets = {16}, .tableBits = 12}),
       isTailCall_({.name = "tail call", .bits = 1, .sets = {16}, .tableBits = 12}),

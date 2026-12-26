@@ -14,7 +14,7 @@ namespace silpack::ooffice {
 // Codes the numbers in an instruction, other than addresses: displacements and immediates.
 class OperandCoder {
  public:
-  OperandCoder(FieldCoder& coder, const CodeState& state, const PeImage& layout, ByteView image);
+  OperandCoder(FieldCoder& coder, const CodeState& state, const PeImage& layout, ByteView outline);
 
   /// The displacement of an operand in the stack frame, of 1 or 4 bytes. It is coded as an offset
   /// from the return address, which stays the same for a variable while the stack pointer moves.
@@ -28,6 +28,8 @@ class OperandCoder {
   enum class Kind { kDisplacement, kImmediate };
   /// A displacement or immediate of 4 bytes, which may be an address.
   std::int32_t codeNumber(std::int32_t number, Kind kind);
+
+  const AddressBook& addressBook() const { return addressBook_; }
 
  private:
   using Guess = FieldModel::Guess;

@@ -15,7 +15,7 @@ constexpr std::uint32_t kFarthest = 4096;
 
 }  // namespace
 
-AddressBook::AddressBook(const PeImage& layout, ByteView image) : layout_(layout), image_(image) {
+AddressBook::AddressBook(const PeImage& layout, ByteView outline) : layout_(layout), outline_(outline) {
   const auto add = [&](std::uint32_t start, std::uint32_t end, bool isStored) {
     if (start >= end) return;
     Region region{.start = start, .end = end, .isStored = isStored, .last = start};
@@ -31,7 +31,7 @@ AddressBook::AddressBook(const PeImage& layout, ByteView image) : layout_(layout
     if (layout.importsStart == section.start) add(section.start, imports, true);
     // The zeros at the end of the section belong to what is not stored.
     std::uint32_t end = section.end;
-    while (end > section.start && image[end - 1] == 0) --end;
+    while (end > section.start && outline[end - 1] == 0) --end;
     end = std::min((end + 3) / 4 * 4, section.end);
     add(layout.importsStart == section.start ? imports : section.start, end, true);
     add(end, i + 1 < layout.sections.size() ? layout.sections[i + 1].address : layout.size, false);
@@ -40,8 +40,8 @@ AddressBook::AddressBook(const PeImage& layout, ByteView image) : layout_(layout
 
 bool AddressBook::startsSomething(const Region& region, std::uint32_t address) const {
   if (!region.isStored || region.end == layout_.importsEnd) return true;
-  return address == region.start || (image_[address - 1] == 0 && readWord(image_, address) != 0) ||
-         layout_.isAddress(readWord(image_, address - 4));
+  return address == region.start || (outline_[address - 1] == 0 && readWord(outline_, address) != 0) ||
+         layout_.isAddress(readWord(outline_, address - 4));
 }
 
 void AddressBook::addAround(std::uint32_t number, std::uint32_t last, bool isSameKind) {
@@ -54,7 +54,7 @@ void AddressBook::addAround(std::uint32_t number, std::uint32_t last, bool isSam
                      .region = number * 2 + isSameKind,
                      .step = step,
                      .distance = address - last,
-                     .content = region.isStored ? readWord(image_, address) : 0,
+                     .content = region.isStored ? readWord(outline_, address) : 0,
                      .lastStep = region.lastStep,
                      .isMentioned = mentioned_.contains(address + layout_.base)});
   };

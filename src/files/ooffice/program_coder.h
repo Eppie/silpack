@@ -1,0 +1,40 @@
+#pragma once
+
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "core/symbols/field_coder.h"
+#include "core/symbols/number_model.h"
+#include "core/symbols/symbol_coder.h"
+#include "files/ooffice/code_coder.h"
+#include "files/ooffice/data_coder.h"
+#include "files/ooffice/pe_image.h"
+
+namespace silpack::ooffice {
+
+// Codes a whole program, in either direction. For the decompressor, the image starts out empty.
+class ProgramCoder {
+ public:
+  ProgramCoder(SymbolCoder& coder, std::span<std::uint8_t> image) : coder_(coder), image_(image) {}
+
+  void encode() { code(true); }
+  void decode() { code(false); }
+
+ private:
+  using Places = std::vector<std::uint32_t>;
+
+  void code(bool isEncoding);
+  /// Codes the code, and then the pointers to it. Adds the places of addresses in the code.
+  void codeInstructions(FieldCoder& fields, const PeImage& layout, DataCoder& data, Places& places,
+                        bool isEncoding);
+  /// Corrects places of addresses that were `found`, given the `real` ones.
+  Places codeExceptions(const Places& found, const Places& real);
+  void codePlaces(Places& places);
+
+  SymbolCoder& coder_;
+  std::span<std::uint8_t> image_;
+  NumberModel numbers_{12};
+};
+
+}  // namespace silpack::ooffice
