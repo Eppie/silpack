@@ -1,0 +1,84 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "core/model/neural_net.h"
+#include "core/model/worker_pool.h"
+#include "files/mr/logistic_mixture.h"
+#include "files/mr/slice.h"
+
+namespace silpack::mr {
+
+// What a simpler predictor says about a pixel, and how wrong it has been nearby.
+struct Forecast {
+  float value = 0.0f;
+  float error = 1.0f;
+};
+
+// Predicts the distribution of a pixel with a neural network, which learns along the way. It sees
+// the pixels before it, how wrong the forecasts for those were, and the forecasts for this one.
+//
+// The noise in these images calls for it. An image is the length of a complex number at each
+// pixel, and those numbers form a smooth field. Where there is nothing but noise, the lengths of
+// the neighbors say a lot about the next one, but not as a weighted sum.
+class PixelNetwork {
+ public:
+  PixelNetwork(std::size_t width, std::size_t height, std::size_t forecasts);
+
+  void beginSlice();
+
+  /// Practices on the pixels so far. Call it once per row.
+  void practice();
+
+  /// The distribution of the pixel in column `x` of row `y`.
+  LogisticMixture expect(std::size_t y, std::size_t x, std::span<const Forecast> forecasts);
+  /// The best single guess that could be made from the forecasts of the last expect().
+  float forecast() const { return view_.center; }
+
+  /// Learns the pixel that was expected last.
+  void learn(float value);
+  /// Sets a pixel that nothing was expected of.
+  void skip(std::size_t y, std::size_t x, float value) { slices_.back().pixels.row(y)[x] = value; }
+
+  const float* pixel(std::size_t y, std::size_t x) const { return slices_.back().pixels.row(y) + x; }
+
+ private:
+  struct SliceData {
+    Slice pixels;
+    Slice errors;  // of the combined forecasts
+  };
+  struct Example {
+    const float* pixel;
+    const float* error;
+  };
+  // The combined forecasts and their expected error: everything the network sees is relative to
+  // these, and so is what it says.
+  struct View {
+    float center = 0.0f;
+    float unit = 1.0f;
+  };
+
+  View describe(const Example& example, const Forecast* forecasts, float* inputs) const;
+
+  std::size_t width_;
+  std::size_t height_;
+  std::size_t forecastCount_;
+  std::vector<std::ptrdiff_t> offsets_;
+  std::vector<SliceData> slices_;
+  std::vector<Example> examples_;
+  std::vector<Forecast> forecasts_;  // of all examples
+
+  NeuralNet net_;
+  WorkerPool workers_;
+  NeuralNet::Shard next_;
+  View view_;
+  float* target_ = nullptr;
+  float* targetError_ = nullptr;
+  std::vector<NeuralNet::Shard> shards_;
+  std::uint64_t random_ = 0;
+};
+
+}  // namespace silpack::mr

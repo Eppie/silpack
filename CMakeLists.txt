@@ -32,11 +32,14 @@ add_library(silpack_core
   src/core/model/match_model.cpp
   src/core/model/mixer.cpp
   src/core/model/mixer_layer.cpp
+  src/core/model/neural_net.cpp
   src/core/symbols/guided_model.cpp
   src/core/symbols/number_model.cpp
   src/core/symbols/symbol_model.cpp
 )
 target_include_directories(silpack_core PUBLIC src)
+find_package(Threads REQUIRED)
+target_link_libraries(silpack_core PUBLIC Threads::Threads)
 # -ffp-contract=off: floating point must round the same way in every build, or one
 # build could not decode another's files.
 target_compile_options(silpack_core PUBLIC
@@ -45,6 +48,14 @@ target_compile_options(silpack_core PUBLIC
 # What is specific to particular files. The core must not depend on this.
 add_library(silpack_files
   src/files/all_formats.cpp
+  src/files/mr/dicom.cpp
+  src/files/mr/error_shape.cpp
+  src/files/mr/local_least_squares.cpp
+  src/files/mr/logistic_mixture.cpp
+  src/files/mr/mr_format.cpp
+  src/files/mr/pixel_network.cpp
+  src/files/mr/slice_coder.cpp
+  src/files/mr/split_model.cpp
   src/files/nci/layout_coder.cpp
   src/files/nci/molecule.cpp
   src/files/nci/molecule_coder.cpp
@@ -79,5 +90,6 @@ add_executable(silpack_tests tests/tests.cpp)
 target_link_libraries(silpack_tests PRIVATE silpack_files)
 add_test(NAME edge_cases COMMAND silpack_tests)
 add_test(NAME xml COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../xml")
+add_test(NAME mr COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../mr")
 add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")
 add_test(NAME sao COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../sao")
