@@ -51,6 +51,8 @@ add_library(silpack_files
   src/files/nci/nci_format.cpp
   src/files/nci/skeleton.cpp
   src/files/nci/smiles_coder.cpp
+  src/files/osdb/osdb_format.cpp
+  src/files/osdb/test_table.cpp
   src/files/sao/motion_model.cpp
   src/files/sao/sao_format.cpp
   src/files/sao/source_grid.cpp
@@ -80,4 +82,5 @@ target_link_libraries(silpack_tests PRIVATE silpack_files)
 add_test(NAME edge_cases COMMAND silpack_tests)
 add_test(NAME xml COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../xml")
 add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")
+add_test(NAME osdb COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../osdb")
 add_test(NAME sao COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../sao")

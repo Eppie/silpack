@@ -1,8 +1,10 @@
 // Round-trips the files given as arguments, or a few small edge cases if there are none.
 
+#include <algorithm>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <numeric>
 #include <random>
 #include <string>
 
@@ -10,6 +12,7 @@
 #include "core/codec.h"
 #include "files/all_formats.h"
 #include "files/nci/molecule.h"
+#include "files/osdb/test_table.h"
 
 namespace {
 
@@ -61,6 +64,14 @@ int main(int argc, char** argv) {
     ok &= roundTrips("molecules without the last newline", cut);
     ok &= roundTrips("molecules with too many hydrogens", molecules(9, "CO"));
     ok &= roundTrips("molecules with a strange SMILES", molecules(3, "C\x80"));
+
+    silpack::osdb::Recipe recipe;
+    std::iota(recipe.states.begin(), recipe.states.end(), 12345u);
+    std::iota(recipe.addressLengths.begin(), recipe.addressLengths.end(), std::uint8_t{14});
+    for (std::uint8_t& length : recipe.addressLengths) length = std::min<std::uint8_t>(length, 80);
+    const Bytes table = silpack::osdb::makeTable(recipe);
+    ok &= roundTrips("database table", table);
+    ok &= roundTrips("part of a database table", Bytes(table.begin(), table.begin() + 100001));
   }
   for (int i = 1; i < argc; ++i) {
     std::ifstream file(argv[i], std::ios::binary);

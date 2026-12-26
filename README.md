@@ -8,8 +8,10 @@ matters for design decisions.
 |---|---|---|---|
 | `xml` | 5,345,280 | 214,199 | 280,901 |
 | `nci` | 33,553,445 | 269,989 | 942,544 |
+| `osdb` | 10,085,684 | 76 | 2,139,972 |
+| `sao` | 7,251,944 | 1,817,665 | 4,326,252 |
 
-These two have code of their own. Every other file goes through the shared core alone.
+These have code of their own. Every other file goes through the shared core alone.
 
 ## Build and run
 
@@ -21,7 +23,8 @@ build/silpack c ../xml xml.xpk      # compress
 build/silpack d xml.xpk xml.out     # decompress
 ```
 
-`xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds.
+`xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds,
+`sao` takes 6, and `osdb` less than one.
 
 ## How it works
 
@@ -71,7 +74,7 @@ number share statistics. Every file gets the contexts in `shared_contexts`. Thos
 
 A file that is better described by facts than by bytes can override `encode()` and
 `decode()` of `FileFormat` instead of steps 2 and 3, and code the facts with a
-`SymbolCoder`. `nci` does this.
+`SymbolCoder`. All but `xml` do this.
 
 ### `xml`
 
@@ -101,6 +104,31 @@ codes only what cannot be worked out:
 - **The rest** is the order of the bonds, catalog numbers, and a hash that looks random.
 
 A record that is not exactly what `writeRecord()` would produce is coded as text.
+
+### `osdb`
+
+`osdb` is a table of the Open Source Database Benchmark with 100,000 rows, in the format of
+MySQL. Its contents look random, but a program made them, and `makeTable()` can make them again:
+
+- **Values.** Each of the nine columns is a list of evenly spaced numbers, dates or texts. The
+  texts come from the same random number generator as the one in `tpc.xml`. An evenly spaced
+  number is the seed of each.
+- **Order.** Each column was shuffled with that generator, too.
+
+So the compressed file holds only where the generator was when it shuffled each column, nine
+numbers of 31 bits, and how long the 100 different addresses are. The compressor finds the nine
+numbers by undoing the shuffles: the value in the last row leaves few candidates, and the rows
+before it decide. A table that this does not reproduce exactly goes through the core instead.
+
+### `sao`
+
+`sao` is a star catalog. `StarCoder` codes each of the 258,997 stars as whole numbers:
+
+- **`Star`** turns the floating-point numbers of the file into the whole numbers that they were
+  computed from, such as 0.01 seconds of arc, and back into exactly the same bits.
+- **`SourceGrid`** predicts the last digit of each position. Several older catalogs had one
+  digit less, and the digit was filled in when the stars were moved to where they were in 1950.
+- **`MotionModel`** predicts how a star moves from its place in the sky, type and brightness.
 
 ## Reproducibility
 
