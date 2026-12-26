@@ -16,6 +16,7 @@ constexpr std::size_t kTogether = 4;  // examples that are handled at once
 constexpr float kLeak = 0.05f;  // what is left of negative numbers
 constexpr float kKeepAverage = 0.9f;
 constexpr float kKeepSquare = 0.995f;
+constexpr float kShrink = 0.1f;  // how fast weights that are not needed go to zero, times the rate
 constexpr float kFirstOutputWeight = 0.02f;
 constexpr std::size_t kChunk = 8192;  // weights that one thread adjusts at a time
 
@@ -174,6 +175,7 @@ void NeuralNet::learn(std::span<const Shard> shards, float rate, WorkerPool& wor
   const Float4 step = Float4::all(rate / (1.0f - fadeAverages_));
   const Float4 squareScale = Float4::all(1.0f / (1.0f - fadeSquares_));
   const Float4 share = Float4::all(1.0f / static_cast<float>(examples));
+  const Float4 keep = Float4::all(1.0f - rate * kShrink);
 
   struct Chunk {
     std::size_t layer;
@@ -199,7 +201,7 @@ void NeuralNet::learn(std::span<const Shard> shards, float rate, WorkerPool& wor
       average.store(&layer.averages[w]);
       square.store(&layer.squares[w]);
       const Float4 usual = (square * squareScale).squareRoot() + Float4::all(1e-8f);
-      (Float4::load(&layer.weights[w]) - step * average / usual).store(&layer.weights[w]);
+      (Float4::load(&layer.weights[w]) * keep - step * average / usual).store(&layer.weights[w]);
     }
   });
 }
