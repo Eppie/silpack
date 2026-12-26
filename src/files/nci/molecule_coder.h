@@ -1,11 +1,13 @@
 #pragma once
 
 #include <string>
+#include <vector>
 
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
 #include "files/nci/molecule.h"
+#include "files/nci/skeleton.h"
 
 namespace silpack::nci {
 
@@ -19,8 +21,18 @@ class MoleculeCoder {
 
  private:
   void codeCatalogNumbers(Molecule& molecule);
+
+  // Regular molecules, piece by piece.
+  void codeSkeleton(Molecule& molecule);
+  void codeAtom(Skeleton& skeleton, const Skeleton& whole, int i);
+  void codeBondList(const Skeleton& skeleton, std::vector<Bond>& bonds);
+  void codeHydrogens(const Skeleton& skeleton, const std::vector<int>& parents, Molecule& molecule);
+  void codePositions(const Skeleton& skeleton, Molecule& molecule);
+
+  // All other molecules.
   void codeAtoms(Molecule& molecule);
   void codeBonds(Molecule& molecule);
+
   void codeProperties(Molecule& molecule);
   void codeHash(Molecule& molecule);
   void codeText(std::string& text, SymbolModel& model);
@@ -37,6 +49,21 @@ class MoleculeCoder {
   SymbolModel comment_{{.bits = 7, .contexts = 4}};
   SymbolModel cas_{{.bits = 7, .contexts = 4}};
   SymbolModel smiles_{{.bits = 7, .contexts = 6, .tableBits = 20}};
+
+  SymbolModel regular_{{.bits = 1, .contexts = 1}};
+  SymbolModel links_{{.bits = 3, .contexts = 5}};
+  SymbolModel linkBack_{{.bits = 8, .contexts = 5}};
+  SymbolModel linkedElement_{{.bits = 7, .contexts = 6, .tableBits = 18}};
+  SymbolModel linkOrder_{{.bits = 2, .contexts = 6, .tableBits = 18}};
+  SymbolModel linkedCharge_{{.bits = 3, .contexts = 3}};
+  SymbolModel linkedParity_{{.bits = 2, .contexts = 3}};
+  SymbolModel bondRank_{{.bits = 8, .contexts = 3}};
+  SymbolModel bondFlipped_{{.bits = 1, .contexts = 3}};
+  SymbolModel hydrogens_{{.bits = 3, .contexts = 3}};
+  NumberModel heavyX_{18};
+  NumberModel heavyY_{18};
+  NumberModel hydrogenX_{18};
+  NumberModel hydrogenY_{18};
 
   SymbolModel element_{{.bits = 7, .contexts = 4}};
   SymbolModel charge_{{.bits = 3, .contexts = 2}};
