@@ -9,6 +9,7 @@ matters for design decisions.
 | `xml` | 5,345,280 | 214,146 | 280,901 |
 | `nci` | 33,553,445 | 270,016 | 942,544 |
 | `mr` | 9,970,564 | 1,271,475 | 2,087,333 |
+| `ooffice` | 6,152,192 | 1,039,278 | 1,839,235 |
 | `osdb` | 10,085,684 | 76 | 2,139,972 |
 | `samba` | 21,606,400 | 1,543,533 | 2,825,991 |
 | `sao` | 7,251,944 | 1,817,625 | 4,326,252 |
@@ -28,7 +29,7 @@ build/silpack d xml.xpk xml.out     # decompress
 
 `xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds,
 `sao` takes 6, and `osdb` less than one. `mr` takes about two minutes and 2 GB, `x-ray` 2 to 3
-minutes and 0.5 GB, and `samba` 10 minutes and 26 GB.
+minutes and 0.5 GB, `ooffice` 4 to 5 minutes and 16 GB, and `samba` 10 minutes and 26 GB.
 
 ## How it works
 
@@ -122,6 +123,26 @@ codes only what cannot be worked out:
 - **The rest** is the order of the bonds, catalog numbers, and a hash that looks random.
 
 A record that is not exactly what `writeRecord()` would produce is coded as text.
+
+### `ooffice`
+
+`ooffice` is a Windows library from OpenOffice: 5 MB of x86 code, then data and tables.
+`ProgramCoder` takes it apart and codes each part as what it means:
+
+- **Instructions** are coded field by field: opcode, registers, then numbers. `Machine` follows
+  what each register and stack slot holds, so the models know what is waiting to be used.
+- **Calls** name a function instead of an address. Functions are numbered as they are first
+  mentioned, and one that lies ahead gets its address when the code reaches it.
+  `CandidateScorer` judges each function that may be called by features such as how recently
+  it was used.
+- **Jumps, stack variables and object fields** are picked in the same way from the places that
+  make sense.
+- **`CodeForecaster`** is a small neural network that reads the code as one long sequence and
+  learns as it goes. The other models take its forecast into account.
+- **Data** comes first, without its pointers. Those follow after the code, when the functions
+  are known.
+- **The relocation table** lists where the addresses are, which is known by then, so only
+  exceptions are stored.
 
 ### `osdb`
 

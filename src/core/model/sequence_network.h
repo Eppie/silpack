@@ -1,0 +1,94 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+namespace silpack {
+
+// A small neural network that reads a sequence and forecasts what comes next. It keeps notes
+// about the past in a number of cells, and learns by itself what is worth noting. What it
+// finds differs enough from what contexts find to improve on them, though it is worse on its own.
+//
+// Its input is a few tokens at a time: numbers that stand for anything, such as "the last
+// symbol was a 7" or "we are in a loop". It can have several outputs, for different kinds of
+// symbols. In technical terms, this is a layer of gated recurrent units (GRU) with a softmax for
+// each output, trained by truncated backpropagation through time and Adam.
+class SequenceNetwork {
+ public:
+  struct Options {
+    std::size_t tokens = 256;  // how many different ones there are
+    std::size_t cells = 128;   // a multiple of 16
+    std::size_t horizon = 16;  // how many steps back it looks for causes when it learns
+  };
+
+  explicit SequenceNetwork(const Options& options);
+
+  /// Adds an output for symbols with so many possible values, and returns its number.
+  std::size_t addOutput(std::size_t values);
+
+  /// Makes a step: takes in what is new since the last one.
+  void advance(std::span<const std::uint32_t> tokens);
+  /// The probability of each value of the next symbol, if it is of this kind.
+  std::span<const float> forecast(std::size_t output);
+  /// Learns from the real value of the symbol that was forecast last. At most once for each step.
+  void learn(std::uint32_t value);
+
+ private:
+  // Parameters that are trained together, and what Adam remembers about each: the average of
+  // its recent gradients, and of their squares.
+  struct Parameters {
+    explicit Parameters(std::size_t count)
+        : values(count), gradients(count), averages(count), squares(count) {}
+    std::vector<float> values;
+    std::vector<float> gradients;
+    std::vector<float> averages;
+    std::vector<float> squares;
+  };
+
+  struct Output {
+    std::size_t values = 0;
+    std::vector<float> weights;  // a row for each value
+    std::vector<float> biases;
+  };
+
+  // What is needed to go back through a step later.
+  struct Step {
+    std::vector<std::uint32_t> tokens;
+    std::vector<float> before;   // the cells before the step
+    std::vector<float> update;   // how much of each cell gets replaced
+    std::vector<float> keep;     // how much of each cell the new content is based on
+    std::vector<float> kept;     // before * keep
+    std::vector<float> content;  // the new content
+    std::vector<float> error;    // how the cells should have been different
+  };
+
+  void learnFromSteps();
+  /// Adds up the gradients of one step. `error` is that of the cells after the step, and
+  /// becomes that of the cells before it.
+  void goBack(const Step& step, std::vector<float>& error);
+  void train(Parameters& parameters, std::size_t start, std::size_t count);
+
+  std::size_t cells_;
+  std::vector<Output> outputs_;
+
+  // The input of a step is a sum over the tokens, the cells and a constant. For each cell, it has
+  // three parts: for `update`, `keep` and `content`. They are stored one after the other.
+  Parameters fromTokens_;
+  Parameters fromCells_;
+  Parameters constant_;
+  std::vector<std::uint32_t> tokensToTrain_;
+
+  std::vector<float> state_;  // the cells
+  std::vector<Step> steps_;
+  std::size_t stepsMade_ = 0;  // since it last learned from them
+  std::vector<float> input_;
+  std::vector<float> chances_;
+  std::vector<float> outputError_;
+  std::size_t lastOutput_ = 0;
+  float averagesFade_ = 1.0f;
+  float squaresFade_ = 1.0f;
+};
+
+}  // namespace silpack

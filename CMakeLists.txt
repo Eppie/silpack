@@ -33,9 +33,13 @@ add_library(silpack_core
   src/core/model/mixer.cpp
   src/core/model/mixer_layer.cpp
   src/core/model/neural_net.cpp
+  src/core/model/sequence_network.cpp
+  src/core/symbols/candidate_scorer.cpp
+  src/core/symbols/field_model.cpp
   src/core/symbols/guided_model.cpp
   src/core/symbols/number_model.cpp
   src/core/symbols/symbol_model.cpp
+  src/core/x86/instruction.cpp
 )
 target_include_directories(silpack_core PUBLIC src)
 find_package(Threads REQUIRED)
@@ -62,6 +66,26 @@ add_library(silpack_files
   src/files/nci/nci_format.cpp
   src/files/nci/skeleton.cpp
   src/files/nci/smiles_coder.cpp
+  src/files/ooffice/address_book.cpp
+  src/files/ooffice/call_coder.cpp
+  src/files/ooffice/call_memory.cpp
+  src/files/ooffice/code_coder.cpp
+  src/files/ooffice/code_forecaster.cpp
+  src/files/ooffice/code_history.cpp
+  src/files/ooffice/code_state.cpp
+  src/files/ooffice/data_coder.cpp
+  src/files/ooffice/data_model.cpp
+  src/files/ooffice/function_table.cpp
+  src/files/ooffice/jump_coder.cpp
+  src/files/ooffice/machine.cpp
+  src/files/ooffice/ooffice_format.cpp
+  src/files/ooffice/opcode_coder.cpp
+  src/files/ooffice/operand_coder.cpp
+  src/files/ooffice/pe_image.cpp
+  src/files/ooffice/program_coder.cpp
+  src/files/ooffice/relocations.cpp
+  src/files/ooffice/stack_analysis.cpp
+  src/files/ooffice/table_coder.cpp
   src/files/osdb/osdb_format.cpp
   src/files/osdb/test_table.cpp
   src/files/samba/character_names.cpp
@@ -128,4 +152,5 @@ add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")
 add_test(NAME osdb COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../osdb")
 add_test(NAME samba COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../samba")
 add_test(NAME sao COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../sao")
+add_test(NAME ooffice COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../ooffice")
 add_test(NAME x-ray COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../x-ray")

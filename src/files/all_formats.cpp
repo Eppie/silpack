@@ -4,6 +4,7 @@
 
 #include "files/mr/mr_format.h"
 #include "files/nci/nci_format.h"
+#include "files/ooffice/ooffice_format.h"
 #include "files/osdb/osdb_format.h"
 #include "files/samba/samba_format.h"
 #include "files/sao/sao_format.h"
@@ -20,8 +21,9 @@ FormatList allFormats() {
   static const samba::SambaFormat kSamba;
   static const xray::XrayFormat kXray;
   static const mr::MrFormat kMr;
-  static const std::array<const FileFormat*, 7> kFormats = {&kXml,   &kNci,  &kSao, &kOsdb,
-                                                             &kSamba, &kXray, &kMr};
+  static const ooffice::OofficeFormat kOoffice;
+  static const std::array<const FileFormat*, 8> kFormats = {&kXml,   &kNci,  &kSao, &kOsdb,
+                                                             &kSamba, &kXray, &kMr,  &kOoffice};
   return kFormats;
 }
 
