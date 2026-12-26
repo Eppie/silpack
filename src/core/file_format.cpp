@@ -1,14 +1,20 @@
 #include "core/file_format.h"
 
-#include <utility>
-
 #include "core/model/blended_predictor.h"
 
 namespace silpack {
 
 void FileFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
+  encodeBytes(prepare(input), encoder);
+}
+
+Bytes FileFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
+  return restore(decodeBytes(decoder, size));
+}
+
+void FileFormat::encodeBytes(ByteView bytes, ArithmeticEncoder& encoder) const {
   BlendedPredictor predictor(*this);
-  for (const std::uint8_t byte : prepare(input)) {
+  for (const std::uint8_t byte : bytes) {
     for (int shift = 7; shift >= 0; --shift) {
       const int bit = (byte >> shift) & 1;
       encoder.encode(bit, predictor.p1());
@@ -17,7 +23,7 @@ void FileFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   }
 }
 
-Bytes FileFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
+Bytes FileFormat::decodeBytes(ArithmeticDecoder& decoder, std::size_t size) const {
   BlendedPredictor predictor(*this);
   Bytes data;
   data.reserve(size);
@@ -30,7 +36,7 @@ Bytes FileFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
     }
     data.push_back(static_cast<std::uint8_t>(byte));
   }
-  return restore(std::move(data));
+  return data;
 }
 
 }  // namespace silpack

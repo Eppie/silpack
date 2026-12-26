@@ -36,6 +36,11 @@ class FileFormat {
   virtual std::unique_ptr<FileModel> makeModel(const History& history) const {
     return std::make_unique<FileModel>(history);
   }
+
+ protected:
+  /// Codes bytes one by one, predicted by the shared model and that of makeModel().
+  void encodeBytes(ByteView bytes, ArithmeticEncoder& encoder) const;
+  Bytes decodeBytes(ArithmeticDecoder& decoder, std::size_t size) const;
 };
 
 }  // namespace silpack

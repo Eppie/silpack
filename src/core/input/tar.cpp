@@ -5,12 +5,11 @@
 namespace silpack {
 namespace {
 
-constexpr std::size_t kNameLength = 100;
 constexpr std::size_t kSizeOffset = 124;
 constexpr std::size_t kSizeLength = 12;
 
 std::string memberName(ByteView header) {
-  const auto field = header.first(kNameLength);
+  const auto field = header.first(kTarNameLength);
   std::string name(field.begin(), std::find(field.begin(), field.end(), 0));
   return name.substr(name.rfind('/') + 1);
 }

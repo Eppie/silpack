@@ -11,6 +11,7 @@
 namespace silpack {
 
 inline constexpr std::size_t kTarBlock = 512;
+inline constexpr std::size_t kTarNameLength = 100;  // the name is at the start of a header
 
 /// The content size given in a tar header.
 std::size_t tarContentSize(ByteView header);

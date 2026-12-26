@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <initializer_list>
+#include <span>
 
 #include "core/coding/arithmetic_coder.h"
 #include "core/symbols/symbol_model.h"
@@ -34,6 +35,21 @@ class SymbolCoder {
       result = result << 1 | static_cast<std::uint32_t>(bit);
     }
     return result;
+  }
+
+  /// The same when some values are known to be impossible. `possible` says for each start of
+  /// a value, as its bits after a leading 1, whether anything possible starts that way. Bits
+  /// that this decides are not coded.
+  template <typename Model>
+  std::uint32_t codePossible(Model& model, std::uint32_t value, std::span<const bool> possible) {
+    std::uint32_t result = 1;
+    for (int shift = model.bits() - 1; shift >= 0; --shift) {
+      int bit = possible[result * 2 + 1] ? 1 : 0;
+      if (bit && possible[result * 2]) bit = codeBit((value >> shift) & 1, model.p1());
+      model.update(bit);
+      result = result << 1 | static_cast<std::uint32_t>(bit);
+    }
+    return result - (1u << model.bits());
   }
 
   /// Codes a number below 2^bits that nothing is known about.

@@ -1,0 +1,219 @@
+#include "files/samba/picture_coder.h"
+
+#include <algorithm>
+
+#include "core/hash.h"
+
+namespace silpack::samba {
+namespace {
+
+using std::uint64_t;
+
+constexpr uint64_t kOutside = 255;  // the shade beyond the edges
+
+// Gives each color of a palette a number that says what it looks like, so that pictures
+// with different palettes can learn from each other. For gray, that is how bright it is.
+// Other colors, and gray that occurs twice, get the numbers that are left.
+class Shades {
+ public:
+  explicit Shades(const Bytes& colors) {
+    std::array<bool, 256> taken{};
+    std::array<bool, 256> done{};
+    for (std::size_t i = 0; i * 3 < colors.size(); ++i) {
+      const std::uint8_t red = colors[i * 3];
+      if (red != colors[i * 3 + 1] || red != colors[i * 3 + 2] || taken[red]) continue;
+      ofColor_[i] = red;
+      taken[red] = done[i] = true;
+    }
+    std::size_t next = 0;
+    for (std::size_t i = 0; i < 256; ++i) {
+      if (!done[i]) {
+        while (taken[next]) ++next;
+        ofColor_[i] = static_cast<std::uint8_t>(next++);
+      }
+      colorOf_[ofColor_[i]] = static_cast<std::uint8_t>(i);
+    }
+  }
+
+  std::uint8_t ofColor(std::size_t color) const { return ofColor_[color]; }
+  std::uint8_t colorOf(std::size_t shade) const { return colorOf_[shade]; }
+
+ private:
+  std::array<std::uint8_t, 256> ofColor_{};
+  std::array<std::uint8_t, 256> colorOf_{};
+};
+
+// The pixels around the one that comes next, named by where they are: n for north, w for
+// west, and so on. All are known already.
+struct Neighbors {
+  Neighbors(const Bytes& shades, std::size_t width, std::size_t x, std::size_t y)
+      : shades_(shades), width_(width), x_(static_cast<std::ptrdiff_t>(x)), y_(static_cast<std::ptrdiff_t>(y)) {}
+
+  uint64_t at(std::ptrdiff_t right, std::ptrdiff_t up) const {
+    const std::ptrdiff_t x = x_ + right;
+    const std::ptrdiff_t y = y_ - up;
+    if (x < 0 || y < 0 || x >= static_cast<std::ptrdiff_t>(width_)) return kOutside;
+    return shades_[static_cast<std::size_t>(y) * width_ + static_cast<std::size_t>(x)];
+  }
+
+  /// How many pixels in a row are the same as `w`, up to `limit`, in one direction.
+  uint64_t run(std::ptrdiff_t right, std::ptrdiff_t up, std::ptrdiff_t stepRight, std::ptrdiff_t stepUp,
+               uint64_t limit) const {
+    uint64_t length = 0;
+    while (length < limit && at(right, up) == w) {
+      ++length;
+      right += stepRight;
+      up += stepUp;
+    }
+    return length;
+  }
+
+ private:
+  const Bytes& shades_;
+  std::size_t width_;
+  std::ptrdiff_t x_, y_;
+
+ public:
+  uint64_t w = at(-1, 0), ww = at(-2, 0), www = at(-3, 0), wwww = at(-4, 0);
+  uint64_t n = at(0, 1), nw = at(-1, 1), ne = at(1, 1), nww = at(-2, 1), nee = at(2, 1);
+  uint64_t nn = at(0, 2), nnw = at(-1, 2), nne = at(1, 2), nnww = at(-2, 2), nnee = at(2, 2);
+};
+
+}  // namespace
+
+void PictureCoder::code(GifPicture& picture) {
+  codePacking(picture);
+
+  // Pictures use their palette from the start, so the highest one in use says it all.
+  Bytes& pixels = picture.pixels;
+  const auto last = pixels.empty() ? 0 : *std::max_element(pixels.begin(), pixels.end());
+  const auto colors = static_cast<std::size_t>(numbers_.code(coder_, last, 1)) + 1;
+  const Shades shades(picture.colors);
+  possible_ = {};
+  for (std::size_t i = 0; i < colors; ++i) {
+    for (std::size_t bits = 256u + shades.ofColor(i); bits > 0; bits /= 2) possible_[bits] = true;
+  }
+
+  pixels.resize(picture.width * picture.height);
+  for (std::uint8_t& pixel : pixels) pixel = shades.ofColor(pixel);
+  codeShades(pixels, picture.width);
+  for (std::uint8_t& pixel : pixels) pixel = shades.colorOf(pixel);
+  ++pictures_;
+}
+
+void PictureCoder::codePacking(GifPicture& picture) {
+  const auto number = [&](auto& value, uint64_t context) {
+    value = static_cast<std::uint32_t>(numbers_.code(coder_, value, context));
+  };
+  number(picture.spareBytes, 2);
+  number(picture.blockSize, 3);
+  picture.oddBlocks.resize(static_cast<std::size_t>(
+      numbers_.code(coder_, static_cast<std::int64_t>(picture.oddBlocks.size()), 4)));
+  for (OddBlock& block : picture.oddBlocks) {
+    number(block.number, 5);
+    number(block.size, 6);
+  }
+  picture.exceptions.resize(static_cast<std::size_t>(
+      numbers_.code(coder_, static_cast<std::int64_t>(picture.exceptions.size()), 7)));
+  for (LzwException& exception : picture.exceptions) {
+    number(exception.step, 8);
+    number(exception.length, 9);
+  }
+}
+
+void PictureCoder::codeShades(Bytes& shades, std::size_t width) {
+  for (std::size_t i = 0; i < shades.size(); ++i) {
+    const uint64_t x = i % width;
+    const Neighbors p(shades, width, x, i / width);
+    const uint64_t near = hashOf({p.w, p.n, p.nw, p.ne});
+    const uint64_t middle = hashOf({near, p.ww, p.nn, p.nww, p.nee});
+    const uint64_t far = hashOf({middle, p.nnw, p.nne, p.www, p.nnww, p.nnee, p.at(3, 1)});
+    const uint64_t farthest = hashOf({far, p.wwww, p.at(0, 3), p.at(-3, 1), p.at(-1, 3), p.at(1, 3), p.at(3, 2),
+                                      p.at(-3, 2), p.at(-5, 0), p.at(-4, 1), p.at(4, 1)});
+
+    // What followed the most similar surroundings that we have seen.
+    std::array<std::uint16_t*, 3> seen = {&memories_[0][farthest * 3], &memories_[1][far * 3],
+                                          &memories_[2][middle * 3]};
+    uint64_t guess = p.w;
+    uint64_t similarity = 0;
+    for (std::size_t j = 0; j < seen.size() && similarity == 0; ++j) {
+      if (*seen[j] == 0) continue;
+      guess = *seen[j] - 1u;
+      similarity = seen.size() - j;
+    }
+    // The same for surroundings that are only roughly similar.
+    const auto roughly = [](uint64_t shade) { return (shade + 8) / 16; };
+    const auto veryRoughly = [](uint64_t shade) { return (shade + 16) / 32; };
+    const uint64_t rough = hashOf({roughly(p.w), roughly(p.n), roughly(p.nw), roughly(p.ne), roughly(p.ww),
+                                   roughly(p.nn), roughly(p.nww), roughly(p.nee), roughly(p.nne),
+                                   roughly(p.nnw), 7});
+    const uint64_t veryRough =
+        hashOf({veryRoughly(p.w), veryRoughly(p.n), veryRoughly(p.nw), veryRoughly(p.ne), veryRoughly(p.ww),
+                veryRoughly(p.nn), veryRoughly(p.nee), 9});
+    std::uint16_t& seenRough = memories_[3][rough];
+    std::uint16_t& seenVeryRough = memories_[4][veryRough];
+
+    const auto isSame = [&](uint64_t shade) { return shade == p.w; };
+    const bool isFlat = isSame(p.n) && isSame(p.nw) && isSame(p.ne) && isSame(p.ww) && isSame(p.nn) &&
+                        isSame(p.nww) && isSame(p.nee) && isSame(p.nnw) && isSame(p.nne) && isSame(guess);
+    bool goesOn = false;
+    if (isFlat) {
+      const uint64_t up = p.run(0, 1, 0, 1, 24);
+      const uint64_t left = p.run(-1, 0, -1, 0, 40);
+      const uint64_t right = p.run(1, 1, 1, 0, 24);
+      goesOn = coder_.code(flat_, shades[i] == p.w,
+                           {p.w, farthest, hashOf({p.w, up, left}), hashOf({p.w, up, right}),
+                            hashOf({p.w, x}), hashOf({p.w, up, left, right}), hashOf({p.w, x, left}),
+                            hashOf({far, p.at(0, 3), p.wwww, p.w})});
+      if (goesOn) shades[i] = static_cast<std::uint8_t>(p.w);
+    }
+    if (!goesOn) {
+      const auto sum = [](uint64_t a, uint64_t b, uint64_t minus) {
+        return static_cast<uint64_t>(std::clamp(static_cast<int>(a + b) - static_cast<int>(minus), 0, 255));
+      };
+      const std::array<uint64_t, kShadeContexts> contexts = {
+          p.w,
+          near,
+          middle,
+          far,
+          farthest,
+          hashOf({p.w, p.n}),
+          hashOf({p.w, p.nw}),
+          hashOf({p.w, p.ne}),
+          hashOf({p.n, p.ne}),
+          hashOf({p.w, p.ww}),
+          p.n,
+          hashOf({p.n, p.nn}),
+          hashOf({p.w, p.n, p.nw}),
+          hashOf({p.w, p.n, p.ne, p.nn, p.ww}),
+          hashOf({p.w, p.ww, p.www, p.n, p.nw}),
+          hashOf({p.n, p.ne, p.nee, p.nn}),
+          hashOf({p.n, p.nw, p.ne, p.nn, p.nnw, p.nne}),
+          guess,
+          hashOf({guess, similarity}),
+          pictures_,
+          hashOf({pictures_, p.w}),
+          hashOf({pictures_, p.n}),
+          // Rough versions, for soft edges and for what little there is of photographs.
+          hashOf({p.w / 16, p.n / 16, p.nw / 16, p.ne / 16}),
+          hashOf({p.w / 32, p.n / 32, p.nw / 32, p.ne / 32, p.ww / 32, p.nn / 32, p.nee / 32}),
+          hashOf({p.w / 8, p.n / 8, p.ne / 8}),
+          hashOf({p.w / 4, p.n / 4, p.ww / 16, p.nn / 16}),
+          (p.w + p.n) / 2,
+          sum(p.w, p.n, p.nw),
+          hashOf({sum(p.w, p.ne, p.n), p.w / 8}),
+          rough,
+          veryRough,
+          hashOf({seenRough, seenVeryRough}),
+          hashOf({seenRough, p.w}),
+      };
+      shade_.begin(contexts);
+      shades[i] = static_cast<std::uint8_t>(coder_.codePossible(shade_, shades[i], possible_));
+    }
+    const auto shade = static_cast<std::uint16_t>(shades[i] + 1);
+    for (std::uint16_t* memory : seen) *memory = shade;
+    seenRough = seenVeryRough = shade;
+  }
+}
+
+}  // namespace silpack::samba

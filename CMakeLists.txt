@@ -53,6 +53,12 @@ add_library(silpack_files
   src/files/nci/smiles_coder.cpp
   src/files/osdb/osdb_format.cpp
   src/files/osdb/test_table.cpp
+  src/files/samba/deflate.cpp
+  src/files/samba/gif.cpp
+  src/files/samba/package.cpp
+  src/files/samba/pdf.cpp
+  src/files/samba/picture_coder.cpp
+  src/files/samba/samba_format.cpp
   src/files/sao/motion_model.cpp
   src/files/sao/sao_format.cpp
   src/files/sao/source_grid.cpp
@@ -83,4 +89,5 @@ add_test(NAME edge_cases COMMAND silpack_tests)
 add_test(NAME xml COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../xml")
 add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")
 add_test(NAME osdb COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../osdb")
+add_test(NAME samba COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../samba")
 add_test(NAME sao COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../sao")
