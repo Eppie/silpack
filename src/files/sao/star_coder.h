@@ -1,10 +1,13 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 
+#include "core/symbols/guided_model.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
+#include "files/sao/source_grid.h"
 #include "files/sao/star.h"
 
 namespace silpack::sao {
@@ -13,15 +16,17 @@ namespace silpack::sao {
 // ascension, but need not be.
 class StarCoder {
  public:
-  explicit StarCoder(SymbolCoder& coder) : coder_(coder) {}
+  explicit StarCoder(SymbolCoder& coder);
 
   void code(Star& star);
 
  private:
+  /// All but the last digits.
   void codePosition(Star& star);
   void codeSpectrum(Star& star);
   void codeMagnitude(Star& star);
   void codeMotion(Star& star);
+  void codeLastDigits(Star& star, std::array<int, 2> digits);
 
   SymbolCoder& coder_;
   Star last_;
@@ -38,6 +43,8 @@ class StarCoder {
   NumberModel motionRa_;
   NumberModel motionDec_;
   SymbolModel zeroSign_{{.bits = 1, .contexts = 1}};
+  SourceGrid grid_;
+  GuidedModel lastDigit_;
 };
 
 }  // namespace silpack::sao

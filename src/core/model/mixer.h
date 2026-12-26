@@ -16,6 +16,8 @@ class Mixer {
   static constexpr std::size_t kLanes = 16;
 
   Mixer(std::size_t inputs, std::size_t sets, float initialWeight);
+  /// With a different initial weight for each input.
+  Mixer(std::span<const float> initialWeights, std::size_t sets);
 
   /// Returns the blend, as a logit.
   float mix(std::span<const float> inputs, std::size_t set);

@@ -6,6 +6,7 @@ namespace silpack::sao {
 namespace {
 
 constexpr std::int64_t kUnitsPerDegree = 360000;
+constexpr std::size_t kDegrees = 181;
 constexpr std::uint32_t kOtherMagnitude = 255;
 
 /// Contexts of different kinds must not be mixed up when they share a model.
@@ -13,27 +14,38 @@ enum Kind : std::uint64_t { kRa, kDec };
 
 }  // namespace
 
+StarCoder::StarCoder(SymbolCoder& coder)
+    : coder_(coder),
+      lastDigit_({.bits = 4, .sets1 = 2 * SourceGrid::kKinds, .sets2 = 2 * kDegrees}) {}
+
 void StarCoder::code(Star& star) {
+  // The last digits of the position come last. Until then, the star must not have them, or the
+  // compressor would base predictions on something that the decompressor does not know yet.
+  const std::array<int, 2> digits = {static_cast<int>(star.rightAscension % 10),
+                                     static_cast<int>((star.declination + kRightAngle) % 10)};
+  star.rightAscension -= digits[0];
+  star.declination -= digits[1];
   codePosition(star);
   codeSpectrum(star);
   codeMagnitude(star);
   codeMotion(star);
+  codeLastDigits(star, digits);
   last_ = star;
 }
 
 void StarCoder::codePosition(Star& star) {
-  star.rightAscension =
-      last_.rightAscension + step_.code(coder_, star.rightAscension - last_.rightAscension);
+  const std::int64_t lastRa = last_.rightAscension / 10;
+  star.rightAscension = (lastRa + step_.code(coder_, star.rightAscension / 10 - lastRa)) * 10;
 
   const auto hour = static_cast<std::uint64_t>(star.rightAscension / (kFullCircle / 24));
   const auto fromPole = static_cast<std::uint32_t>(star.declination + kRightAngle);
   degree_ = coder_.code(degreeModel_, fromPole / kUnitsPerDegree, {0, hour});
   zone_ = degree_ / 5;
-  // The place within the degree is about as random as it looks: 360,000 = 2^19 at most.
-  std::uint32_t rest = fromPole % kUnitsPerDegree;
-  const std::uint32_t high = coder_.code(withinDegree_, rest >> 12, {0});
-  rest = high << 12 | coder_.codeEvenly(rest & 0xFFF, 12);
-  star.declination = static_cast<std::int64_t>(degree_) * kUnitsPerDegree + rest - kRightAngle;
+  // The place within the degree is random.
+  std::uint32_t tens = fromPole % kUnitsPerDegree / 10;
+  const std::uint32_t high = coder_.code(withinDegree_, tens >> 9, {0});
+  tens = high << 9 | coder_.codeEvenly(tens & 0x1FF, 9);
+  star.declination = static_cast<std::int64_t>(degree_) * kUnitsPerDegree + tens * 10 - kRightAngle;
 }
 
 void StarCoder::codeSpectrum(Star& star) {
@@ -65,6 +77,21 @@ void StarCoder::codeMotion(Star& star) {
   };
   code(motionRa_, star.motionRa, kRa);
   code(motionDec_, star.motionDec, kDec);
+}
+
+void StarCoder::codeLastDigits(Star& star, std::array<int, 2> digits) {
+  grid_.begin(star);
+  const auto code = [&](Coordinate coordinate) {
+    const auto which = static_cast<std::size_t>(coordinate);
+    lastDigit_.begin({&grid_.expect(coordinate)}, {}, which * SourceGrid::kKinds + grid_.kind(),
+                     which * kDegrees + degree_);
+    const auto digit =
+        static_cast<int>(coder_.codeWith(lastDigit_, static_cast<std::uint32_t>(digits[which])));
+    grid_.learn(coordinate, digit);
+    return digit;
+  };
+  star.rightAscension += code(Coordinate::kRightAscension);
+  star.declination += code(Coordinate::kDeclination);
 }
 
 }  // namespace silpack::sao

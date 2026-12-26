@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstring>
-#include <limits>
+
+#include "files/sao/angles.h"
 
 namespace silpack::sao {
 namespace {
@@ -12,8 +13,6 @@ namespace {
 constexpr double kRadiansPerDegree = 0.0174532925199433;
 constexpr double kSecondsPerRadian = 13750.987;     // of time
 constexpr double kArcSecondsPerRadian = 206264.8;
-
-constexpr double kPi = 3.14159265358979323846;
 
 /// Turns hours (or degrees), minutes and seconds into hours, with the rounding errors of the
 /// original program. It got them as one number with the digits hh.mmssss and took that apart.

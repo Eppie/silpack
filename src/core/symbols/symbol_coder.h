@@ -21,6 +21,12 @@ class SymbolCoder {
 
   std::uint32_t code(SymbolModel& model, std::uint32_t value, std::initializer_list<std::uint64_t> contexts) {
     model.begin(contexts);
+    return codeWith(model, value);
+  }
+
+  /// The same for any model that has begun the next symbol already.
+  template <typename Model>
+  std::uint32_t codeWith(Model& model, std::uint32_t value) {
     std::uint32_t result = 0;
     for (int shift = model.bits() - 1; shift >= 0; --shift) {
       const int bit = codeBit((value >> shift) & 1, model.p1());

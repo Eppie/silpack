@@ -32,6 +32,7 @@ add_library(silpack_core
   src/core/model/match_model.cpp
   src/core/model/mixer.cpp
   src/core/model/mixer_layer.cpp
+  src/core/symbols/guided_model.cpp
   src/core/symbols/number_model.cpp
   src/core/symbols/symbol_model.cpp
 )
@@ -51,6 +52,7 @@ add_library(silpack_files
   src/files/nci/skeleton.cpp
   src/files/nci/smiles_coder.cpp
   src/files/sao/sao_format.cpp
+  src/files/sao/source_grid.cpp
   src/files/sao/star.cpp
   src/files/sao/star_coder.cpp
   src/files/xml/data_contexts.cpp

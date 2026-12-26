@@ -18,6 +18,12 @@ constexpr float kMinError = 0.002f;
 Mixer::Mixer(std::size_t inputs, std::size_t sets, float initialWeight)
     : inputs_(inputs), weights_(inputs * sets, initialWeight), timesTrained_(sets) {}
 
+Mixer::Mixer(std::span<const float> initialWeights, std::size_t sets)
+    : inputs_(initialWeights.size()), timesTrained_(sets) {
+  weights_.reserve(inputs_ * sets);
+  for (std::size_t i = 0; i < sets; ++i) weights_.insert(weights_.end(), initialWeights.begin(), initialWeights.end());
+}
+
 float Mixer::mix(std::span<const float> inputs, std::size_t set) {
   set_ = set;
   const float* w = &weights_[set * inputs_];
