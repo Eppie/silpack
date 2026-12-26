@@ -3,6 +3,7 @@
 #include <algorithm>
 
 #include "core/hash.h"
+#include "files/mozilla/alpha.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -10,37 +11,7 @@ namespace {
 using std::uint32_t;
 using std::uint64_t;
 
-enum Operation : uint32_t {
-  kLoadAddress = 0x08,
-  kLoadAddressHigh = 0x09,
-  kJump = 0x1A,
-  kLoadQuad = 0x29,
-  kFirstInteger = 0x10,
-  kLastInteger = 0x13,
-  kFirstFloat = 0x14,
-  kLastFloat = 0x17,
-  kFirstBranch = 0x30,
-  kBranch = 0x30,
-  kBranchToProcedure = 0x34,
-};
-enum Register : uint32_t { kProcedure = 27, kReturn = 26, kGlobal = 29, kStack = 30, kZero = 31 };
-
-constexpr bool isInteger(uint32_t operation) {
-  return operation >= kFirstInteger && operation <= kLastInteger;
-}
-constexpr bool isFloat(uint32_t operation) { return operation >= kFirstFloat && operation <= kLastFloat; }
-
-constexpr uint32_t field(uint32_t word, int low, int bits) { return word >> low & ((1u << bits) - 1); }
-constexpr uint64_t signExtend(uint32_t value, int bits) {
-  const uint64_t sign = uint64_t{1} << (bits - 1);
-  return (uint64_t{value} ^ sign) - sign;
-}
-
 constexpr int kMatchTableBits = 22;
-
-// Two instructions that do nothing, and fill up the space before a label.
-constexpr uint32_t kNoOperation1 = 0x2FFE0000;
-constexpr uint32_t kNoOperation2 = 0x47FF041F;
 
 }  // namespace
 
@@ -57,8 +28,19 @@ void CodeCoder::code(CodeSection& section) {
   for (std::size_t i = 0; i < section.slots.size(); ++i)
     slotOf_.emplace(section.slots[i].identity, static_cast<uint32_t>(i));
   pending_.clear();
+  nextProcedure_ = 0;
+  nextFunction_ = 0;
+  lastFunction_ = 0;
+  method_ = 0;
+  callees_.assign(1, {});
+  called_.clear();
+  uncalled_.clear();
+  coming_.clear();
+  calleeAfter_.clear();
+  libraryStart_ = history_.size();
   address_ = section.address;
   for (uint32_t& word : section.words) {
+    codeStart();
     word = codeWord(word);
     finishWord(word);
     address_ += 4;
@@ -72,6 +54,7 @@ std::optional<Hint> CodeCoder::hintFrom(const Match& match, Unit unit) const {
       std::min<std::size_t>(match.length, 31) * 4 + std::min<std::size_t>(match.misses, 3);
   if (unit == kLabel) return Hint{guess.isLabel, group};
   if (unit == kResolved) return Hint{guess.resolved, group};
+  if (unit > kResolved) return std::nullopt;
   // The guess only makes sense if the instruction agrees up to here.
   const auto end = guess.units.begin() + static_cast<std::ptrdiff_t>(current_.count);
   if (guess.count <= current_.count || !std::equal(guess.units.begin(), end, current_.units.begin()))
@@ -80,26 +63,19 @@ std::optional<Hint> CodeCoder::hintFrom(const Match& match, Unit unit) const {
 }
 
 uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value) {
+  std::array<Hint, kMatches> hints;
+  for (std::size_t i = 0; i < kMatches; ++i) hints[i] = hintFrom(matches_[i], unit).value_or(Hint());
+  return codeUnit(unit, value, hints);
+}
+
+uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, const std::array<Hint, kMatches>& hints) {
   struct Shape {
     int bits, tableBits;
   };
-  static constexpr std::array<Shape, kUnits> kShapes = {{{6, 20},
-                                                         {8, 19},
-                                                         {5, 20},
-                                                         {5, 20},
-                                                         {8, 20},
-                                                         {5, 20},
-                                                         {8, 19},
-                                                         {8, 20},
-                                                         {8, 18},
-                                                         {8, 19},
-                                                         {5, 14},
-                                                         {8, 17},
-                                                         {8, 18},
-                                                         {8, 15},
-                                                         {1, 18},
-                                                         {4, 16},
-                                                         {1, 17}}};
+  static constexpr std::array<Shape, kUnits> kShapes = {{{6, 20}, {8, 19}, {5, 20}, {5, 20}, {8, 20}, {5, 20},
+                                                         {8, 19}, {8, 20}, {8, 18}, {8, 19}, {5, 14}, {8, 17},
+                                                         {8, 18}, {8, 15}, {1, 17}, {8, 18}, {2, 14}, {1, 16},
+                                                         {1, 18}, {4, 16}, {1, 16}, {2, 14}, {8, 14}}};
   static constexpr std::array<std::size_t, 6> kAspects = {64, 64, 32, 256, 256, 256};
   if (!models_[unit]) {
     models_[unit].emplace(BlendedSymbolModel::Options{.bits = kShapes[unit].bits,
@@ -108,13 +84,9 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value) {
                                                       .aspects = {kAspects.begin(), kAspects.end()},
                                                       .tableBits = kShapes[unit].tableBits});
   }
-  std::array<Hint, kMatches> hints;
-  std::size_t matched = 0;  // the length of the longest match
+  std::size_t matched = 0;  // the length of the longest match that has a guess
   for (std::size_t i = 0; i < kMatches; ++i) {
-    const auto hint = hintFrom(matches_[i], unit);
-    if (!hint) continue;
-    hints[i] = *hint;
-    matched = i * 32 + std::min<std::size_t>(matches_[i].length, 31);
+    if (hints[i].value) matched = i * 32 + std::min<std::size_t>(matches_[i].length, 31);
   }
   const std::array<std::size_t, 6> aspects = {
       current_.count == 0 ? past(1).units[0] : std::size_t{current_.units[0]},
@@ -128,8 +100,7 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value) {
   BlendedSymbolModel& model = *models_[unit];
   model.begin(contexts_.values(), hints, aspects);
   value = coder_.codeWith(model, value);
-  if (unit != kLabel && unit != kResolved)
-    current_.units[current_.count++] = static_cast<std::uint8_t>(value);
+  if (unit < kFirstOutside) current_.units[current_.count++] = static_cast<std::uint8_t>(value);
   return value;
 }
 
@@ -254,6 +225,9 @@ uint32_t CodeCoder::codeOperation(uint32_t operation) {
   contexts_.add({values_[lastWritten_]});
   contexts_.add({p2.all, p1.operation});
   contexts_.add({p2.operation, past(3).operation, call});
+  contexts_.add({method_, std::min<std::size_t>(sinceStart_, 100)});
+  contexts_.add({method_, operations_[3]});
+  contexts_.add({method_ != 0, isCalled_, std::min<std::size_t>(sinceStart_, 30), p1.all});
   return codeUnit(kOperation, operation);
 }
 
@@ -276,10 +250,10 @@ uint32_t CodeCoder::codeFunction(uint32_t word, uint32_t operation) {
   };
   const auto codeRare = [&](uint32_t value) {
     contexts_.start({kRare, operation});
-    contexts_.add({0});
-    contexts_.add({p1.operation});
+    contexts_.add({calleeIsKnown_, unread_[0]});
+    contexts_.add({p1.operation, unread_[0], unread_[1]});
     contexts_.add({all_[1]});
-    contexts_.add({all_[2]});
+    contexts_.add({all_[2], arguments_});
     return codeUnit(kRare, value);
   };
   if (isInteger(operation)) {
@@ -365,7 +339,9 @@ uint32_t CodeCoder::codeBranch(uint32_t distance, uint32_t operation, uint32_t a
     contexts_.add({part, address_ % 16});
     contexts_.add({part, operations_[3]});
   };
-  if (operation != kBranchToProcedure) {
+  if (operation == kBranchToProcedure) {
+    if (const auto coded = codeCall(distance)) return *coded;
+  } else {
     constexpr uint32_t kFarthest = 0x2000;
     const bool deferred =
         distance > 0 && distance < kFarthest && index() + 1 + distance < section_->words.size();
@@ -387,21 +363,173 @@ uint32_t CodeCoder::codeBranch(uint32_t distance, uint32_t operation, uint32_t a
   return coded << 8 | codeUnit(kBranchLow, field(distance, 0, 8));
 }
 
-// The lower bits of a jump tell the processor where it is likely to end up.
+// Calls inside a library mostly go to procedures that were called before, and soon again. If a
+// procedure is still to come, the call is completed when it does.
+std::optional<uint32_t> CodeCoder::codeCall(uint32_t distance) {
+  constexpr uint32_t kNew = 0, kUncalled = 1, kFirstRank = 2, kElsewhere = 255;
+  constexpr uint32_t kMaxRank = kElsewhere - kFirstRank - 1;
+  constexpr uint32_t kMaxEntry = 3;
+  constexpr uint32_t kEntryUnit =
+      2;  // procedures that have to set up the global pointer do so in 4 instructions
+
+  // Finds out how to describe the call. This is only of use to the compressor.
+  const uint64_t target = address_ + 4 + 4 * signExtend(distance, 21);
+  const auto& procedures = section_->procedures;
+  const auto after = std::ranges::upper_bound(procedures, target);
+  const uint64_t start = after == procedures.begin() ? 0 : *(after - 1);
+  uint32_t entry = static_cast<uint32_t>(std::min<uint64_t>((target - start) / 4, 0xFFFF));
+  const auto isTarget = [&](std::size_t number) { return callees_[number].address == start; };
+  uint32_t choice = kElsewhere;
+  uint32_t age = 0;
+  if (start != 0 && entry % kEntryUnit == 0 && entry / kEntryUnit <= kMaxEntry) {
+    const auto rank = static_cast<std::size_t>(std::ranges::find_if(called_, isTarget) - called_.begin());
+    const auto uncalled = std::ranges::find_if(uncalled_, isTarget);
+    if (rank < called_.size()) {
+      if (rank < kMaxRank) choice = static_cast<uint32_t>(rank) + kFirstRank;
+    } else if (uncalled != uncalled_.end()) {
+      age = static_cast<uint32_t>(uncalled_.end() - uncalled) - 1;
+      if (age < 0xFFFF) choice = kUncalled;
+    } else if (start > address_ && coming_.size() < kElsewhere) {
+      choice = kNew;
+    }
+  }
+
+  const Past& last = past(1);
+  const std::size_t previous = called_.empty() ? 0 : called_.front();
+  const std::array<uint64_t, 2> situations = {hashOf({all_[2], libraryStart_}),
+                                              hashOf({previous, last.operation, arguments_})};
+  std::array<Hint, kMatches> hints;
+  for (std::size_t i = 0; i < kMatches; ++i) {
+    std::size_t guess = 0;
+    if (matches_[1 - i].position > libraryStart_) guess = history_[matches_[1 - i].position].callee;
+    if (guess == 0) {
+      const auto found = calleeAfter_.find(situations[i]);
+      if (found != calleeAfter_.end()) guess = found->second;
+    }
+    const auto rank = static_cast<std::size_t>(std::ranges::find(called_, guess) - called_.begin());
+    if (guess != 0 && rank < kMaxRank)
+      hints[i] = {static_cast<uint32_t>(rank) + kFirstRank, std::min<std::size_t>(rank, 63)};
+  }
+  contexts_.start({kCallee});
+  contexts_.add({recentRanks_ & 0xFF});
+  contexts_.add({last.operation, arguments_});
+  contexts_.add({recentRanks_ & 0xFFFF});
+  contexts_.add({previous});
+  contexts_.add({previous, arguments_});
+  contexts_.add({arguments_, std::min<std::size_t>(sinceCall_, 12)});
+  contexts_.add({all_[2]});
+  contexts_.add({coming_.size(), std::min<std::size_t>(called_.size(), 20)});
+  contexts_.add({method_ != 0, recentRanks_ & 0xFF});
+  choice = codeUnit(kCallee, choice, hints);
+  recentRanks_ = recentRanks_ << 8 | choice;
+  if (choice == kElsewhere) return std::nullopt;
+
+  std::size_t number = 0;
+  if (choice == kNew) {
+    number = callees_.size();
+    callees_.push_back({.address = start, .isComing = true, .calls = {}});
+    coming_.push_back(number);
+  } else if (choice == kUncalled) {
+    const auto codeAge = [&](uint32_t byte, uint64_t part) {
+      contexts_.start({kRare, kCallee, part});
+      contexts_.add({0});
+      contexts_.add({all_[1]});
+      contexts_.add({last.operation});
+      contexts_.add({uncalled_.size()});
+      return codeUnit(kRare, byte);
+    };
+    const uint32_t high = codeAge(age >> 8, 0x100);
+    age = high << 8 | codeAge(age & 0xFF, high);
+    if (age >= uncalled_.size()) return 0;  // only if the input is damaged
+    const auto place = uncalled_.end() - 1 - static_cast<std::ptrdiff_t>(age);
+    number = *place;
+    uncalled_.erase(place);
+  } else {
+    if (choice - kFirstRank >= called_.size()) return 0;
+    const auto place = called_.begin() + static_cast<std::ptrdiff_t>(choice - kFirstRank);
+    number = *place;
+    called_.erase(place);
+  }
+  called_.insert(called_.begin(), number);
+  for (const uint64_t situation : situations) calleeAfter_[situation] = number;
+  current_.callee = number;
+
+  Callee& callee = callees_[number];
+  contexts_.start({kEntry});
+  contexts_.add({callee.entry, choice < kFirstRank ? choice : kFirstRank});
+  contexts_.add({number});
+  contexts_.add({callee.entry, recentEntries_ & 0xFF, choice < kFirstRank ? choice : kFirstRank});
+  entry = codeUnit(kEntry, entry / kEntryUnit);
+  recentEntries_ = recentEntries_ << 2 | entry;
+  callee.entry = entry + 1;
+  if (callee.isComing) {
+    callee.calls.push_back(index());
+    return entry * kEntryUnit;  // the rest is added when the procedure comes up
+  }
+  return static_cast<uint32_t>((callee.address + 4 * uint64_t{entry} * kEntryUnit - address_ - 4) / 4) &
+         0x1FFFFF;
+}
+
+/// At the start of a procedure: completes the calls that were waiting for it.
+void CodeCoder::codeCalledHere() {
+  std::size_t number = 0;
+  if (!coming_.empty()) {
+    const auto found =
+        std::ranges::find_if(coming_, [&](std::size_t i) { return callees_[i].address == address_; });
+    contexts_.start({kCalledHere});
+    contexts_.add({coming_.size()});
+    contexts_.add({functionChoices_ & 15});
+    contexts_.add({functionChoices_ & 15, std::min<std::size_t>(coming_.size(), 4)});
+    contexts_.add({calledHere_ & 0xFF, std::min<std::size_t>(coming_.size(), 4)});
+    const uint32_t choice = codeUnit(kCalledHere, static_cast<uint32_t>(coming_.end() - found));
+    calledHere_ = calledHere_ << 2 | std::min(choice, 3u);
+    if (choice > 0 && choice <= coming_.size()) {
+      const auto place = coming_.end() - static_cast<std::ptrdiff_t>(choice);
+      number = *place;
+      coming_.erase(place);
+    }
+  }
+  isCalled_ = number != 0;
+  if (!isCalled_) {
+    uncalled_.push_back(callees_.size());
+    callees_.push_back({.address = address_, .calls = {}});
+    return;
+  }
+  Callee& callee = callees_[number];
+  callee.address = address_;
+  callee.isComing = false;
+  for (const std::size_t call : callee.calls) {
+    uint32_t& word = section_->words[call];
+    const uint64_t from = section_->address + 4 * call + 4;
+    word =
+        (word & ~0x1FFFFFu) | (field(word, 0, 21) + static_cast<uint32_t>((address_ - from) / 4)) % 0x200000;
+  }
+  callee.calls.clear();
+}
+
+/// Codes whether something is as it almost always is.
+bool CodeCoder::codeExpected(bool isExpected, uint64_t about) {
+  contexts_.start({kExpected, about});
+  contexts_.add({0});
+  contexts_.add({past(1).operation});
+  contexts_.add({all_[1]});
+  return codeUnit(kExpected, isExpected) != 0;
+}
+
+// The lower bits of a jump are almost always 0 after removeJumpHints().
 uint32_t CodeCoder::codeJumpHint(uint32_t value, uint32_t function, uint32_t b) {
-  const uint64_t expected = callee_ && b == kProcedure ? (*callee_ - address_ - 4) / 4 : 0;
-  const auto difference = static_cast<uint32_t>(value - expected) & 0x3FFF;
+  if (codeExpected(value == 0, hashOf({function, b, calleeIsKnown_}))) return 0;
   const auto addAll = [&](uint64_t part) {
-    contexts_.start({kRare, function, b, callee_.has_value(), part});
+    contexts_.start({kRare, function, b, calleeIsKnown_, part});
     contexts_.add({0});
     contexts_.add({all_[1]});
     contexts_.add({all_[2]});
     contexts_.add({values_[b]});
   };
   addAll(0x100);
-  const uint32_t high = codeUnit(kRare, difference >> 8) & 0x3F;
+  const uint32_t high = codeUnit(kRare, value >> 8) & 0x3F;
   addAll(high);
-  return static_cast<uint32_t>((high << 8 | codeUnit(kRare, difference & 0xFF)) + expected) & 0x3FFF;
+  return high << 8 | codeUnit(kRare, value & 0xFF);
 }
 
 uint32_t CodeCoder::codeConstant(uint32_t value, uint32_t operation, uint32_t a, uint32_t b) {
@@ -446,6 +574,7 @@ uint32_t CodeCoder::codePointerPart(uint32_t value, uint32_t operation, uint32_t
   const uint64_t distance = section_->globalPointer - pointerBase_;
   const auto expected = static_cast<uint32_t>(isHigh ? (distance + 0x8000) >> 16 : distance);
   const uint32_t difference = (value - expected) & 0xFFFF;
+  if (codeExpected(difference == 0, hashOf({operation, b}))) return expected & 0xFFFF;
   const auto codeByte = [&](uint32_t byte, uint64_t part) {
     contexts_.start({kRare, operation, b, part});
     for (std::size_t i = 0; i < 4; ++i) contexts_.add({i});
@@ -486,16 +615,112 @@ uint32_t CodeCoder::codeSlot(uint32_t value, uint32_t a) {
   return static_cast<uint32_t>(place - section_->globalPointer) & 0xFFFF;
 }
 
+void CodeCoder::codeStart() {
+  current_ = {};
+  if (address_ % CodeSection::kAlignment != 0) return;
+  auto& procedures = section_->procedures;
+  const Past& last = past(1);
+  contexts_.start({kStart});
+  contexts_.add({ended_, pending_.empty()});
+  contexts_.add({ended_, pending_.size(), last.operation});
+  contexts_.add({last.operation, last.registers});
+  contexts_.add({std::min<std::size_t>(sinceStart_, 20), last.operation});
+  const bool starts = nextProcedure_ < procedures.size() && procedures[nextProcedure_] == address_;
+  if (!codeUnit(kStart, starts)) return;
+  if (nextProcedure_ == procedures.size()) procedures.push_back(address_);
+  ++nextProcedure_;
+  codeCalledHere();
+  previousLength_ = std::min<std::size_t>(sinceStart_, 30);
+
+  // Most procedures belong to a symbol, usually the one after that of the previous one.
+  auto& functions = section_->functions;
+  method_ = 0;
+  for (std::size_t count = 0;; ++count) {
+    const auto isHere = [&](const CodeFunction& function) {
+      return !function.isPlaced && function.address == address_;
+    };
+    const auto found = std::ranges::find_if(functions, isHere);
+    const auto number = static_cast<std::size_t>(found - functions.begin());
+    enum Choice : uint32_t { kNone, kNext, kSkipped, kLater };
+    const bool hasNext = nextFunction_ < functions.size();
+    const uint32_t choice = found == functions.end()  ? kNone
+                            : number == nextFunction_ ? kNext
+                            : number < nextFunction_  ? kSkipped
+                                                      : kLater;
+    const uint64_t recent = functionChoices_ & 0xFF;
+    contexts_.start({kFunctionChoice, count, hasNext, isCalled_});
+    contexts_.add({recent & 3});
+    contexts_.add({recent});
+    contexts_.add({functionChoices_ & 0xFFFF});
+    contexts_.add({hasNext ? functions[nextFunction_].method : 0});
+    contexts_.add({hasNext ? functions[nextFunction_].method : 0, recent & 15});
+    contexts_.add({hasNext ? functions[nextFunction_].owner : 0, recent & 3});
+    contexts_.add({functionChoices_ & 0xFFFFFF});
+    contexts_.add({recent & 15, previousLength_});
+    contexts_.add(
+        {hasNext && nextFunction_ > 0 && functions[nextFunction_].owner == functions[nextFunction_ - 1].owner,
+         recent & 15});
+    const uint32_t coded = codeUnit(kFunctionChoice, choice);
+    functionChoices_ = functionChoices_ << 2 | coded;
+    if (coded == kNone) break;
+    if (coded == kSkipped || coded == kLater) nextFunction_ = codeOtherFunction(number, coded == kSkipped);
+    if (nextFunction_ >= functions.size()) break;  // only if the input is damaged
+    lastFunction_ = nextFunction_;
+    CodeFunction& function = functions[nextFunction_++];
+    function.address = address_;
+    function.isPlaced = true;
+    method_ = function.method;
+  }
+  beginProcedure();
+}
+
+// Symbols are in the order in which the linker first came across them. So if the code of another
+// input file refers to a symbol, it comes too early, and is left over until its procedure turns up.
+std::size_t CodeCoder::codeOtherFunction(std::size_t number, bool wasSkipped) {
+  constexpr uint32_t kFar = 255;
+  const auto& functions = section_->functions;
+  std::vector<std::size_t> candidates;
+  std::size_t likely = 0;  // how many of them are methods of the current class
+  if (wasSkipped) {
+    const uint64_t owner = lastFunction_ < functions.size() ? functions[lastFunction_].owner : 0;
+    for (std::size_t i = 0; i < nextFunction_; ++i) {
+      if (functions[i].isPlaced) continue;
+      const bool isLikely = functions[i].owner == owner;
+      candidates.insert(
+          isLikely ? candidates.begin() + static_cast<std::ptrdiff_t>(likely) : candidates.end(), i);
+      likely += isLikely;
+    }
+  } else {
+    for (std::size_t i = nextFunction_; i < functions.size() && candidates.size() < kFar; ++i) {
+      if (!functions[i].isPlaced) candidates.push_back(i);
+    }
+  }
+  const auto rank = std::ranges::find(candidates, number) - candidates.begin();
+  contexts_.start({kRare, kFunctionChoice, wasSkipped});
+  contexts_.add({0});
+  contexts_.add({std::min<std::size_t>(likely, 40)});
+  contexts_.add({likely > 0, functionChoices_ & 0xFF});
+  contexts_.add({lastRank_});
+  const uint32_t coded = codeUnit(kRare, static_cast<uint32_t>(std::min<std::ptrdiff_t>(rank, kFar)));
+  lastRank_ = coded;
+  current_ = {};
+  if (coded < candidates.size() && coded < kFar) return candidates[coded];
+  return coder_.codeEvenly(static_cast<uint32_t>(number), 16);
+}
+
+void CodeCoder::beginProcedure() {
+  for (uint32_t r = 0; r < kRegisters; ++r) values_[r] = hashOf({r, 0x55});
+  unread_ = {kZero, kZero};
+  savedAt_.fill(0);
+  stack_.clear();
+  arguments_ = 0;
+  sinceStart_ = 0;
+  sinceCall_ = 0;
+  ended_ = false;
+}
+
 void CodeCoder::finishWord(uint32_t word) {
   const uint32_t operation = word >> 26, a = field(word, 21, 5), b = field(word, 16, 5);
-  if (ended_ && word != kNoOperation1 && word != kNoOperation2) {
-    if (pending_.empty()) {
-      for (uint32_t r = 0; r < kRegisters; ++r) values_[r] = hashOf({r, 0x55});
-      unread_ = {31, 31};
-      savedAt_.fill(0);
-    }
-    ended_ = false;
-  }
   if (operation == kBranch || (operation == kJump && field(word, 14, 2) != 1)) ended_ = true;
   updateValues(word);
   ++sinceStart_;
@@ -505,7 +730,6 @@ void CodeCoder::finishWord(uint32_t word) {
     sinceCall_ = 0;
     arguments_ = 0;
   }
-  if (operation == kJump && field(word, 14, 2) == 2) sinceStart_ = 0;
 
   const bool aboutGlobal = a == kGlobal && (operation == kLoadAddress || operation == kLoadAddressHigh);
   if (aboutGlobal || word == kNoOperation1 || word == kNoOperation2)
@@ -588,6 +812,7 @@ void CodeCoder::updateValues(uint32_t word) {
   }
   if (isFloat(operation) || operation >= kFirstBranch) return;
   if (operation == kJump) {
+    calleeIsKnown_ = false;
     if (field(word, 14, 2) == 1) {
       // Calls keep only some registers.
       const uint64_t called = values_[b];
@@ -596,20 +821,14 @@ void CodeCoder::updateValues(uint32_t word) {
       }
     }
     if (field(word, 14, 2) == 1) unread_ = {0, 31};
-    callee_.reset();
     return;
   }
   lastConstant_[b] = constant;
-  if (operation == kLoadQuad && a == kProcedure) {
-    callee_.reset();
-    const uint64_t offset = section_->globalPointer + signExtend(constant, 16) - section_->slotsAddress;
-    if (b == kGlobal && offset / 8 < section_->slots.size()) callee_ = section_->slots[offset / 8].value;
-  }
+  if (operation == kLoadQuad && a == kProcedure) calleeIsKnown_ = b == kGlobal;
   if (operation == kLoadAddress || operation == kLoadAddressHigh) {
     if (a == kStack) {
       if (b == kStack && constant >= 0x8000) {
         frameSize_ = 0x10000 - constant;
-        sinceStart_ = 0;
       }
       return;
     }

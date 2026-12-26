@@ -50,4 +50,11 @@ const Section& ObjectLayout::section(std::string_view name) const {
   return found == sections_.end() ? kNone : *found;
 }
 
+std::optional<std::size_t> ObjectLayout::offsetOf(std::uint64_t address, std::size_t size) const {
+  const auto found =
+      std::ranges::find_if(sections_, [&](const Section& section) { return section.contains(address); });
+  if (found == sections_.end() || !found->contains(address + size - 1)) return std::nullopt;
+  return found->offset + (address - found->address);
+}
+
 }  // namespace silpack::mozilla

@@ -8,7 +8,7 @@
 #include <utility>
 
 #include "core/input/tar.h"
-#include "files/mozilla/object_parts.h"
+#include "files/mozilla/object_coder.h"
 #include "files/mozilla/zip.h"
 
 namespace silpack::mozilla {

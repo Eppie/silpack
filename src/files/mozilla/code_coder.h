@@ -25,12 +25,25 @@ struct GlobalSlot {
   static constexpr std::uint32_t kUnnamed = 0xF000;
 };
 
+// A symbol for a procedure.
+struct CodeFunction {
+  std::uint64_t method = 0;  // a hash of the name without the class
+  std::uint64_t owner = 0;   // the same for the class
+  std::uint64_t address = 0;
+  bool isPlaced = false;  // whether the code told where it is
+};
+
 // The machine code of one library, and what is known about its surroundings.
 struct CodeSection {
+  static constexpr std::uint64_t kAlignment = 16;  // of procedures
+
   std::uint64_t address = 0;
   std::uint64_t globalPointer = 0;
   std::uint64_t slotsAddress = 0;
   std::vector<GlobalSlot> slots;
+  // The addresses in the following come out together with the code.
+  std::vector<CodeFunction> functions;
+  std::vector<std::uint64_t> procedures;  // where they start, in order
   std::vector<std::uint32_t> words;
 };
 
@@ -44,7 +57,7 @@ class CodeCoder {
   void code(CodeSection& section);
 
  private:
-  static constexpr std::size_t kMaxUnits = 8;
+  static constexpr std::size_t kMaxUnits = 10;
   static constexpr std::size_t kRegisters = 32;
   static constexpr std::size_t kMatches = 2;
 
@@ -64,9 +77,16 @@ class CodeCoder {
     kBranchMiddle,
     kBranchLow,
     kRare,
-    kLabel,
-    kResolved,
     kForward,
+    kCallee,
+    kEntry,
+    kExpected,
+    kFirstOutside,
+    kLabel = kFirstOutside,
+    kResolved,
+    kStart,
+    kFunctionChoice,
+    kCalledHere,
     kUnits
   };
 
@@ -78,7 +98,16 @@ class CodeCoder {
     std::uint8_t resolved = 0;    // the first of these branches
     std::uint64_t operation = 0;  // hash of what it does, without its registers and constants
     std::uint64_t registers = 0;
-    std::uint64_t all = 0;  // hash of everything
+    std::uint64_t all = 0;   // hash of everything
+    std::size_t callee = 0;  // the number of the procedure that it calls, or 0
+  };
+
+  // A procedure that code in the same library may call directly.
+  struct Callee {
+    std::uint64_t address = 0;
+    std::uint32_t entry = 0;         // where calls go, relative to the start, in instructions
+    bool isComing = false;           // then the address is not known yet
+    std::vector<std::size_t> calls;  // those that have to be completed when it is
   };
 
   // The last place where the latest instructions occurred before.
@@ -109,6 +138,9 @@ class CodeCoder {
     std::uint64_t seed_ = 0;
   };
 
+  void codeStart();
+  std::size_t codeOtherFunction(std::size_t number, bool wasSkipped);
+  void beginProcedure();
   std::uint32_t codeWord(std::uint32_t word);
   void codeLabels();
   std::uint32_t codeOperation(std::uint32_t operation);
@@ -117,12 +149,17 @@ class CodeCoder {
   std::uint32_t codeRegister(Unit unit, std::uint32_t value, std::uint64_t kind, std::uint64_t before);
   std::uint32_t codeOperand(std::uint32_t value, std::uint64_t kind, std::uint32_t a);
   std::uint32_t codeBranch(std::uint32_t distance, std::uint32_t operation, std::uint32_t a);
+  /// Returns nothing if the call has to be coded like any other branch.
+  std::optional<std::uint32_t> codeCall(std::uint32_t distance);
+  void codeCalledHere();
+  bool codeExpected(bool isExpected, std::uint64_t about);
   std::uint32_t codeJumpHint(std::uint32_t value, std::uint32_t function, std::uint32_t b);
   std::uint32_t codeConstant(std::uint32_t value, std::uint32_t operation, std::uint32_t a, std::uint32_t b);
   std::uint32_t codePointerPart(std::uint32_t value, std::uint32_t operation, std::uint32_t b);
   std::uint32_t codeSlot(std::uint32_t value, std::uint32_t a);
   /// Codes a unit in the contexts that contexts_ has.
   std::uint32_t codeUnit(Unit unit, std::uint32_t value);
+  std::uint32_t codeUnit(Unit unit, std::uint32_t value, const std::array<Hint, kMatches>& hints);
   std::optional<Hint> hintFrom(const Match& match, Unit unit) const;
 
   void finishWord(std::uint32_t word);
@@ -147,9 +184,28 @@ class CodeCoder {
   std::array<std::uint64_t, kLongest> operations_{};  // hashes of the last 0, 1, 2... of them
   std::array<std::uint64_t, kLongest> all_{};         // the same for everything about them
 
-  std::uint64_t afterCall_ = 0;          // the address behind the latest call
-  std::uint64_t pointerBase_ = 0;        // what the latest half of the global pointer was relative to
-  std::optional<std::uint64_t> callee_;  // where the procedure register points to, if known
+  std::uint64_t afterCall_ = 0;    // the address behind the latest call
+  std::uint64_t pointerBase_ = 0;  // what the latest half of the global pointer was relative to
+
+  std::size_t nextProcedure_ = 0;
+  std::size_t nextFunction_ = 0;  // the symbol that is likely to come next
+  std::size_t lastFunction_ = 0;
+  std::uint64_t functionChoices_ = 0;
+  std::uint32_t lastRank_ = 0;
+  std::size_t previousLength_ = 0;  // of the last procedure, in instructions
+  std::uint64_t method_ = 0;        // of the current procedure, or 0
+
+  // Procedures are numbered in the order in which they turn up. Number 0 is not used.
+  std::vector<Callee> callees_;
+  std::vector<std::size_t> called_;    // those called before, the latest first
+  std::vector<std::size_t> uncalled_;  // those not called yet, in order
+  std::vector<std::size_t> coming_;    // those that calls refer to, but that have not come up
+  std::uint64_t recentRanks_ = 0;
+  std::uint64_t recentEntries_ = 0;
+  std::uint64_t calledHere_ = 0;
+  bool isCalled_ = false;  // whether there were calls to the current procedure before it
+  std::unordered_map<std::uint64_t, std::size_t> calleeAfter_;  // by situation
+  std::size_t libraryStart_ = 0;  // where the current library starts in history_
 
   std::vector<std::size_t> pending_;  // branches to places that have not come up yet
 
@@ -157,11 +213,12 @@ class CodeCoder {
   std::array<std::uint32_t, kRegisters> lastConstant_{};  // the last one used with the register
   std::unordered_map<std::uint32_t, std::uint64_t> stack_;
   std::array<std::uint32_t, 3> lastSlots_{};
+  bool calleeIsKnown_ = false;  // whether the procedure register comes from a global slot
   std::uint32_t frameSize_ = 0;
   std::size_t sinceStart_ = 0;  // instructions since the start of the procedure
   std::size_t sinceCall_ = 0;
   std::uint32_t arguments_ = 0;  // which argument registers have been set since the last call
-  bool ended_ = true;
+  bool ended_ = true;            // whether the code cannot continue here
   std::array<std::uint32_t, 2> unread_ = {31, 31};
   std::array<std::uint32_t, kRegisters> savedAt_{};
   std::uint32_t lastWritten_ = 31;

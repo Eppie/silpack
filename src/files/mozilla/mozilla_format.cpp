@@ -11,7 +11,7 @@
 
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/manifest_coder.h"
-#include "files/mozilla/object_parts.h"
+#include "files/mozilla/object_coder.h"
 #include "files/mozilla/package.h"
 #include "files/mozilla/text_model.h"
 
@@ -26,9 +26,21 @@ class TextStream final : public FileFormat {
   }
 };
 
-// Everything is coded in parts that do not depend on each other, so that they can be coded at
-// the same time. This order is also the order in the output.
-enum Part : std::size_t { kTextPart, kPicturePart, kOtherPart, kTablePart, kCodePart, kParts };
+// Everything is coded in parts, which can all be coded at the same time. This order is also the
+// order in the output.
+enum Part : std::size_t {
+  kTextPart,
+  kPicturePart,
+  kOtherPart,
+  // Programs and libraries. Each part needs those before it.
+  kNamePart,
+  kConstantPart,
+  kSymbolPart,
+  kCodePart,
+  kPointerPart,
+  kDataPart,
+  kParts
+};
 
 const FileFormat& formatOf(Part part) {
   static const FileFormat kPlain;
@@ -66,20 +78,44 @@ Bytes decodeBytes(ByteView input, Part part) {
   return formatOf(part).decode(decoder, size);
 }
 
+/// Runs a stage of ObjectCoder.
+template <typename Stage>
+Bytes encodeStage(Stage stage) {
+  Bytes output;
+  ArithmeticEncoder encoder(output);
+  SymbolEncoder symbols(encoder);
+  stage(symbols);
+  encoder.finish();
+  return output;
+}
+
+template <typename Stage>
+void decodeStage(ByteView input, Stage stage) {
+  ArithmeticDecoder decoder(input);
+  SymbolDecoder symbols(decoder);
+  stage(symbols);
+}
+
 Bytes encodePart(Package& package, Part part) {
   switch (part) {
     case kTextPart: return encodeBytes(join(package.filesOf(Kind::kText)), part);
     case kPicturePart: return encodeBytes(join(package.filesOf(Kind::kPicture)), part);
     case kOtherPart: return encodeBytes(join(package.filesOf(Kind::kOther)), part);
-    case kTablePart: return encodeBytes(takeTables(package.filesOf(Kind::kObject)), part);
     default: break;
   }
-  Bytes output;
-  ArithmeticEncoder encoder(output);
-  SymbolEncoder symbols(encoder);
-  codeInstructions(package.filesOf(Kind::kObject), symbols);
-  encoder.finish();
-  return output;
+  ObjectCoder objects(package.filesOf(Kind::kObject));
+  objects.readLibraries();
+  switch (part) {
+    case kNamePart: return encodeBytes(objects.takeNames(), part);
+    case kConstantPart: return encodeBytes(objects.takeConstants(), part);
+    case kSymbolPart:
+      return encodeStage([&](SymbolCoder& coder) {
+        objects.codeSymbols(coder, objects.takeNames(), objects.takeConstants());
+      });
+    case kCodePart: return encodeStage([&](SymbolCoder& coder) { objects.codeInstructions(coder); });
+    case kPointerPart: return encodeStage([&](SymbolCoder& coder) { objects.codePointers(coder); });
+    default: return encodeBytes(objects.takeRest(), part);
+  }
 }
 
 /// Adds something that is compressed already.
@@ -134,11 +170,17 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
   auto text = restoreFiles(kTextPart, Kind::kText);
   auto pictures = restoreFiles(kPicturePart, Kind::kPicture);
   auto others = restoreFiles(kOtherPart, Kind::kOther);
-  const auto objects = package.filesOf(Kind::kObject);
-  restoreTables(decodeBytes(parts[kTablePart], kTablePart), objects);
-  ArithmeticDecoder codeInput(parts[kCodePart]);
-  SymbolDecoder code(codeInput);
-  codeInstructions(objects, code);
+
+  const auto objectFiles = package.filesOf(Kind::kObject);
+  ObjectCoder objects(objectFiles);
+  auto names = std::async(std::launch::async, [&] { return decodeBytes(parts[kNamePart], kNamePart); });
+  const Bytes constants = decodeBytes(parts[kConstantPart], kConstantPart);
+  decodeStage(parts[kSymbolPart],
+              [&](SymbolCoder& coder) { objects.codeSymbols(coder, names.get(), constants); });
+  decodeStage(parts[kCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder); });
+  decodeStage(parts[kPointerPart], [&](SymbolCoder& coder) { objects.codePointers(coder); });
+  objects.putRest(decodeBytes(parts[kDataPart], kDataPart));
+  objects.moveTo(objectFiles);
   text.get();
   pictures.get();
   others.get();

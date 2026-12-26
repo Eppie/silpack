@@ -41,6 +41,9 @@ class ObjectLayout {
   /// In the order in which they are in the file.
   const std::vector<Section>& sections() const { return sections_; }
 
+  /// Where `size` bytes of memory are in the file. Nothing if they are not, or not in one section.
+  std::optional<std::size_t> offsetOf(std::uint64_t address, std::size_t size) const;
+
   /// What the global pointer is set to. The global offset table is within reach of it.
   std::uint64_t globalPointer() const { return globalPointer_; }
 
