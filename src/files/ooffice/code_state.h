@@ -35,15 +35,13 @@ class CodeState {
   JumpLabels labels;
   FunctionTable functions;
   AccessedPlaces variables;
-  /// The places accessed by way of a pointer with this identity.
-  const AccessedPlaces& fields(Machine::Identity pointer) const;
-  /// When the current function started, in instructions.
-  std::size_t startedAt = 0;
 
   /// A finished instruction: 1 is the latest.
   const CodeInstruction& last(std::size_t age) const { return history.last(age); }
 
+  /// Where the current function starts, and how many instructions there were before it.
   std::uint32_t functionStart = 0;
+  std::size_t startedAt = 0;
   FunctionTable::Id function = kNoFunction;
   /// Whether this position can only be reached by a jump, and how many jumps come here.
   bool isAfterFlowEnd = true;
@@ -73,10 +71,11 @@ class CodeState {
   /// What the callers of this function tell about it: whether it removes arguments from the stack,
   /// and whether it gets an object. 0 if there were none.
   std::size_t knownFromCallers() const;
-  static constexpr std::size_t kKnownFromCallers = 6;
 
   /// The function last called with this in ecx, which is where methods expect their object.
   std::uint32_t lastMethod(Machine::Identity object) const;
+  /// The places accessed by way of a pointer with this identity.
+  const AccessedPlaces& fields(Machine::Identity pointer) const;
   /// The displacement last used with this base.
   std::uint64_t lastDisplacement(Machine::Identity base) const;
   /// The identity of the base of the current memory operand.
@@ -86,7 +85,6 @@ class CodeState {
   static constexpr std::uint32_t kNoFunction = ~0u;
 
  private:
-  void resumeAtLabel(std::uint32_t position);
   std::uint64_t canonicalForm() const;
 
   std::unordered_map<Machine::Identity, std::uint32_t> lastMethods_;

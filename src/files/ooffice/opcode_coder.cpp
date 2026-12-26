@@ -51,14 +51,13 @@ OpcodeCoder::OpcodeCoder(FieldCoder& coder, const CodeState& state)
                  .bits = 3,
                  .sets = {kOpcodes, kLiveSets, 256, CodeHistory::kLengthLevels, CodeHistory::kLengthLevels,
                           33, 72, 64},
-                 .tableBits = 20,
                  .scorer = &registers_,
                  .usesForecast = true}),
       operand_({.name = "operand",
                 .bits = 5,
                 .sets = {kOpcodes, kLiveSets, 256, CodeHistory::kLengthLevels, CodeHistory::kLengthLevels, 9,
                          72, 64},
-                .tableBits = 20,
+                .tableBits = 19,
                 .scorer = &bases_,
                 .usesForecast = true}),
       sib_({.name = "sib", .sets = {256}, .tableBits = 16}) {}
@@ -135,6 +134,7 @@ std::uint8_t OpcodeCoder::codeOpcodeByte(std::uint8_t byte, std::uint32_t soFar)
   const uint64_t call = state_.lastCalls[0], sinceCall = atMost(state_.sinceCall, 12);
   const uint64_t label = static_cast<uint64_t>(state_.labelReferences);
   const uint64_t labelAhead = atMost(state_.labels.distance(position), 12);
+  const uint64_t distance = atMost(state_.labels.distance(position), 20);
   const uint64_t restore = static_cast<uint64_t>(m.nextToRestore());
   const uint64_t level = static_cast<uint64_t>(stackLevel(m));
   const uint64_t pushes = static_cast<uint64_t>(m.pushes());
@@ -189,7 +189,10 @@ std::uint8_t OpcodeCoder::codeOpcodeByte(std::uint8_t byte, std::uint32_t soFar)
             hashOf({s, a.full, b.form, c.form}), hashOf({s, liveWriters, a.opcode, pushes}),
             hashOf({s, a.canonical, b.canonical, 5}), hashOf({s, a.canonical, b.canonical, c.canonical, 5}),
             hashOf({s, a.canonical, b.canonical, c.canonical, d.canonical}),
-            hashOf({s, m.liveByRank(), a.canonical, 6})},
+            hashOf({s, m.liveByRank(), a.canonical, 6}), hashOf({s, m.argument(2), 7}),
+            hashOf({s, distance, sinceCall}), hashOf({s, distance, sinceCall, call}),
+            hashOf({s, m.flags(), 8}), hashOf({s, b.form, 9}), hashOf({s, state_.base(), 10}),
+            hashOf({s, b.full, m.identity(kEcx), distance})},
        .guesses = {guess(0, expected), guess(1, expected), guess(2, expected), guess(3, expected),
                    guess(4, expected), guess(5, expected)},
        .sets = {a.opcode & 0xFFu,

@@ -74,7 +74,7 @@ class FieldModel {
   /// Writes the inputs that come from the forecast.
   void readForecast(float* inputs) const;
   void end();
-  std::size_t bitSlot(std::size_t set) const { return set * 256 + partial_; }
+  std::size_t bitSlot(std::size_t set) const { return (set << options_.bits) + partial_; }
 
   static constexpr std::size_t kRefiners = 3;
 

@@ -57,7 +57,7 @@ void FieldModel::allocate(const Situation& situation) {
   results_.resize(roundUp(sets_.size()));
   const float firstWeight = kFirstWeightSum / static_cast<float>(std::max<std::size_t>(contexts, 4));
   for (const std::size_t count : options_.sets)
-    mixers_.emplace_back(inputs_.size(), count * 256, firstWeight);
+    mixers_.emplace_back(inputs_.size(), count << options_.bits, firstWeight);
   const float secondWeight = 1.0f / static_cast<float>(sets_.size());
   secondMixers_.emplace_back(results_.size(), 256, secondWeight);
   secondMixers_.emplace_back(results_.size(), options_.sets[0] * 8, secondWeight);
