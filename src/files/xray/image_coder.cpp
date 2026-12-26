@@ -1,54 +1,130 @@
 #include "files/xray/image_coder.h"
 
 #include <array>
+#include <span>
 
 namespace silpack::xray {
 namespace {
 
-constexpr std::array<ExpertOptions, 8> kFirstExperts = {{
+using enum ExpertOptions::Kind;
+
+// These start from a rough estimate, so there is much to correct.
+constexpr std::array<ExpertOptions, 18> kFirstStage = {{
     {.local = {.keepColumn = 0.95f, .keepRow = 0.93f}},
+    {.limit = 8.0f, .local = {.keepColumn = 0.93f, .keepRow = 0.9f}},
     {.pixels = 6, .blocks = 9, .errors = 0, .local = {.keepColumn = 0.9f, .keepRow = 0.87f}},
     {.pixels = 30, .errors = 16, .local = {.keepColumn = 0.97f, .keepRow = 0.96f}},
-    {.pixels = 20, .blocks = 0, .errors = 0, .limit = 20.0f, .local = {.keepColumn = 0.94f, .keepRow = 0.9f}},
-    {.limit = 8.0f, .local = {.keepColumn = 0.93f, .keepRow = 0.9f}},
-    {.pixels = 30, .errors = 93, .limit = 3.0f, .isLocal = false, .ridge = 100.0f},
-    {.pixels = 30, .errors = 93, .limit = 3.0f, .isLocal = false, .byMirror = true, .memory = 200000.0f},
-    {.pixels = 30, .errors = 16, .limit = 3.0f, .isLocal = false, .levels = 24, .memory = 30000.0f, .ridge = 100.0f},
+    {.kind = kByClass, .pixels = 30, .errors = 93, .limit = 3.0f, .ridge = 100.0f},
+    {.kind = kByClass, .pixels = 30, .errors = 93, .limit = 3.0f, .byMirror = true, .memory = 200000.0f},
+    {.kind = kByClass,
+     .pixels = 30,
+     .errors = 16,
+     .limit = 3.0f,
+     .levels = 24,
+     .memory = 30000.0f,
+     .ridge = 100.0f},
+    {.local = {.keepColumn = 0.98f, .keepRow = 0.85f}},
+    {.local = {.keepColumn = 0.87f, .keepRow = 0.975f}},
+    {.pixels = 4, .blocks = 13, .errors = 2, .local = {.keepColumn = 0.85f, .keepRow = 0.8f}},
+    {.limit = 3.0f, .local = {.keepColumn = 0.985f, .keepRow = 0.98f, .ridge = 30.0f}},
+    {.pixels = 30, .blocks = 0, .errors = 0, .limit = 20.0f, .local = {.keepColumn = 0.94f, .keepRow = 0.9f}},
+    {.blocks = 0, .errors = 0, .limit = 20.0f, .local = {.keepColumn = 0.9f, .keepRow = 0.85f}},
+    {.errors = 0, .limit = 20.0f, .local = {.keepColumn = 0.95f, .keepRow = 0.93f}},
+    {.kind = kNetwork, .pixels = 30, .errors = 0, .limit = 3.0f},
+    {.kind = kNetwork, .pixels = 30, .errors = 16},
+    {.kind = kByClass, .pixels = 30, .errors = 93, .limit = 3.0f, .levels = 40, .memory = 50000.0f},
+    {.kind = kByClass,
+     .errors = 16,
+     .limit = 3.0f,
+     .levels = 6,
+     .byMirror = true,
+     .memory = 300000.0f,
+     .ridge = 100.0f},
 }};
 
-constexpr std::array<ExpertOptions, PixelCoder::kExperts> kSecondExperts = {{
-    {.pixels = 20, .errors = 93, .limit = 3.0f, .isLocal = false, .ridge = 600.0f},
-    {.limit = 3.0f, .isLocal = false, .levels = 10, .byMirror = true, .ridge = 600.0f},
-    {.limit = 3.0f, .isLocal = false, .levels = 24, .memory = 30000.0f, .ridge = 300.0f},
+// These look for what the earlier ones missed, and at how to combine them.
+constexpr std::array<ExpertOptions, 8> kSecondStage = {{
+    {.kind = kByClass, .pixels = 20, .errors = 93, .limit = 3.0f, .ridge = 600.0f},
+    {.kind = kByClass, .limit = 3.0f, .levels = 10, .byMirror = true, .ridge = 600.0f},
+    {.kind = kByClass, .limit = 3.0f, .levels = 24, .memory = 30000.0f},
     {.limit = 3.0f, .local = {.keepColumn = 0.98f, .keepRow = 0.98f, .ridge = 200.0f}},
-    {.pixels = 0, .blocks = 0, .errors = 0, .limit = 3.0f, .local = {.keepColumn = 0.96f, .keepRow = 0.96f, .ridge = 200.0f}},
+    {.pixels = 0,
+     .blocks = 0,
+     .errors = 0,
+     .limit = 3.0f,
+     .local = {.keepColumn = 0.96f, .keepRow = 0.96f, .ridge = 200.0f}},
+    {.pixels = 6,
+     .blocks = 9,
+     .errors = 4,
+     .limit = 3.0f,
+     .local = {.keepColumn = 0.93f, .keepRow = 0.9f, .ridge = 200.0f}},
+    {.blocks = 0, .errors = 0, .local = {.keepColumn = 0.95f, .keepRow = 0.93f, .ridge = 200.0f}},
+    {.kind = kNetwork, .errors = 0, .limit = 3.0f},
 }};
+
+constexpr std::array<ExpertOptions, 6> kThirdStage = {{
+    {.kind = kNetwork, .pixels = 30, .errors = 0, .limit = 3.0f},
+    {.kind = kByClass, .limit = 3.0f, .levels = 10, .byMirror = true, .ridge = 1000.0f},
+    {.kind = kByClass, .limit = 3.0f, .levels = 24, .memory = 30000.0f, .ridge = 1000.0f},
+    {.limit = 3.0f, .local = {.keepColumn = 0.98f, .keepRow = 0.98f, .ridge = 1000.0f}},
+    {.pixels = 0,
+     .blocks = 0,
+     .errors = 0,
+     .limit = 3.0f,
+     .local = {.keepColumn = 0.96f, .keepRow = 0.96f, .ridge = 200.0f}},
+    {.kind = kByClass, .pixels = 0, .blocks = 0, .errors = 0, .limit = 3.0f, .ridge = 100.0f},
+}};
+
+constexpr std::array<ExpertOptions, 5> kLastStage = {{
+    {.kind = kNetwork, .errors = 0, .limit = 3.0f},
+    {.kind = kByClass, .limit = 3.0f, .levels = 10, .byMirror = true, .ridge = 1000.0f},
+    {.limit = 3.0f, .local = {.keepColumn = 0.98f, .keepRow = 0.98f, .ridge = 1000.0f}},
+    {.pixels = 0,
+     .blocks = 0,
+     .errors = 0,
+     .limit = 3.0f,
+     .local = {.keepColumn = 0.96f, .keepRow = 0.96f, .ridge = 200.0f}},
+    {.kind = kByClass, .pixels = 0, .blocks = 0, .errors = 0, .limit = 3.0f, .ridge = 100.0f},
+}};
+
+constexpr std::array<std::span<const ExpertOptions>, 4> kStages = {kFirstStage, kSecondStage, kThirdStage,
+                                                                   kLastStage};
 
 }  // namespace
 
 ImageCoder::ImageCoder(SymbolCoder& coder, std::size_t width)
-    : image_(width),
-      firstSpread_(width),
-      first_(width, kFirstExperts, 0, 20.0f),
-      second_(width, kSecondExperts, kFirstExperts.size(), 1.0f),
-      pixels_(coder) {}
+    : interference_(width), image_(width), firstSpread_(width), pixels_(coder) {
+  stages_.reserve(kStages.size());
+  std::size_t predictions = 0;
+  for (const std::span<const ExpertOptions> experts : kStages) {
+    const float maxCorrection = stages_.empty() ? 20.0f : 1.0f;
+    stages_.emplace_back(width, experts, predictions, maxCorrection);
+    predictions += experts.size();
+  }
+}
 
 int ImageCoder::code(int pixel) {
-  const std::size_t x = image_.x();
-  const std::size_t y = image_.y();
-  Estimate estimate;
-  estimate.center = (2.0f * (image_.at(0, -1) + image_.at(1, 0)) + image_.at(1, -1) + image_.at(1, 1)) / 6.0f;
-  estimate.spread = firstSpread_.spread(x, y, estimate.center, 0.0f);
+  // Begin with an average of the nearest pixels.
+  const float start =
+      (2.0f * (image_.at(0, -1) + image_.at(1, 0)) + image_.at(1, -1) + image_.at(1, 1)) / 6.0f;
+  Estimate estimate{.center = start, .spread = firstSpread_.spread(image_.x(), image_.y(), start, 0.0f)};
+  predictions_.clear();
+  for (Stage& stage : stages_) {
+    estimate = stage.improve(image_, estimate, predictions_);
+    predictions_.insert(predictions_.end(), stage.predictions().begin(), stage.predictions().end());
+  }
 
-  const Estimate better = first_.improve(image_, estimate, {});
-  const Estimate best = second_.improve(image_, better, first_.predictions());
-  pixel = pixels_.code(pixel, best, second_.predictions().first<PixelCoder::kExperts>(), y % Stage::kMirrors);
+  const float added = interference_.predict(image_.x(), image_.y(), start);
+  estimate.center += added;
+  for (float& prediction : predictions_) prediction += added;
+  pixel = pixels_.code(pixel, estimate, std::span<const float>(predictions_).last<PixelCoder::kExperts>(),
+                       image_.y() % Stage::kMirrors);
 
   const auto value = static_cast<float>(pixel);
-  firstSpread_.learn(value - estimate.center);
-  first_.learn(value);
-  second_.learn(value);
-  image_.add(value);
+  interference_.learn(value - estimate.center, estimate.spread);
+  firstSpread_.learn(value - added - start);
+  for (Stage& stage : stages_) stage.learn(value - added);
+  if (image_.add(value - added)) image_.subtractAbove(interference_.finishRow());
   return pixel;
 }
 

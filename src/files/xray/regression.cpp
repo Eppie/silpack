@@ -9,6 +9,10 @@
 namespace silpack::xray {
 namespace {
 
+constexpr float kRate = 3e-6f;
+constexpr float kStartRate = 5e-5f;  // extra
+constexpr float kStartPixels = 333333.0f;
+
 /// to = (to + from) * factor
 void addAndScale(float* to, const float* from, std::size_t size, float factor) {
   const Float4 factors = Float4::all(factor);
@@ -45,7 +49,7 @@ LocalRegression::LocalRegression(std::size_t width, std::size_t terms, const Opt
       running_(equations_.size()),
       weights_(groups_ * equations_.width()) {}
 
-float LocalRegression::predict(std::size_t x) const {
+float LocalRegression::predict(std::size_t x) {
   const std::size_t size = equations_.width();
   const float* const terms = example(x);
   // The weights of a group are right for its center.
@@ -91,14 +95,18 @@ void LocalRegression::endRow() {
 }
 
 ClassRegression::ClassRegression(std::size_t width, std::size_t terms, const Options& options)
-    : Regression(width, terms), options_(options), classes_(width), all_(options.classes), members_(options.classes) {
+    : Regression(width, terms),
+      options_(options),
+      classes_(width),
+      all_(options.classes),
+      members_(options.classes) {
   for (Class& c : all_) {
     c.sums.resize(equations_.size());
     c.weights.resize(equations_.width());
   }
 }
 
-float ClassRegression::predict(std::size_t x) const {
+float ClassRegression::predict(std::size_t x) {
   return dotProduct(all_[classes_[x]].weights.data(), example(x), equations_.width());
 }
 
@@ -129,6 +137,31 @@ void ClassRegression::endRow() {
       c.newExamples = 0;
     }
   }
+}
+
+NetworkRegression::NetworkRegression(std::size_t width, std::size_t terms)
+    : Regression(width, terms), network_(equations_.width(), kHiddenUnits), memory_(kRemembered) {}
+
+float NetworkRegression::predict(std::size_t x) {
+  prediction_ = network_.predict(example(x));
+  return prediction_;
+}
+
+void NetworkRegression::learn(std::size_t x, float target, float importance) {
+  const float rate = kRate + kStartRate / (1.0f + static_cast<float>(examples_) / kStartPixels);
+  network_.learn(example(x), (target - prediction_) * importance, rate);
+
+  Example& oldest = memory_[examples_ % kRemembered];
+  oldest.terms.assign(example(x), example(x) + equations_.width());
+  oldest.target = target;
+  oldest.importance = importance;
+  ++examples_;
+
+  random_ = random_ * 1664525u + 1013904223u;
+  const std::uint64_t choices = std::min(examples_, kRemembered);
+  const Example& old = memory_[static_cast<std::size_t>(random_ * choices >> 32)];
+  const float error = old.target - network_.predict(old.terms.data());
+  network_.learn(old.terms.data(), error * old.importance, rate);
 }
 
 }  // namespace silpack::xray

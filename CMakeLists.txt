@@ -58,8 +58,12 @@ add_library(silpack_files
   src/files/sao/star_coder.cpp
   src/files/xray/equations.cpp
   src/files/xray/image_coder.cpp
+  src/files/xray/interference.cpp
+  src/files/xray/network.cpp
+  src/files/xray/phase_forecast.cpp
   src/files/xray/pixel_coder.cpp
   src/files/xray/regression.cpp
+  src/files/xray/row_wave.cpp
   src/files/xray/spread_model.cpp
   src/files/xray/stage.cpp
   src/files/xray/xray_format.cpp

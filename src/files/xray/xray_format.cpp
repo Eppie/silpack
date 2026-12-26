@@ -20,7 +20,9 @@ constexpr std::array<std::uint8_t, 4> kSignature = {0xD0, 0x01, 0x00, 0x10};
 constexpr std::size_t kWidthField = 4;
 constexpr std::size_t kHeightField = 6;
 
-std::size_t readField(ByteView header, std::size_t offset) { return header[offset] * 256u + header[offset + 1]; }
+std::size_t readField(ByteView header, std::size_t offset) {
+  return header[offset] * 256u + header[offset + 1];
+}
 
 int readPixel(ByteView input, std::size_t offset) { return input[offset] | input[offset + 1] << 8; }
 

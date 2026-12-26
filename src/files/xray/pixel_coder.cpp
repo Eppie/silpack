@@ -137,7 +137,8 @@ PixelCoder::PixelCoder(SymbolCoder& coder)
     float low = -8.0f, high = 8.0f;
     for (int k = 0; k < 30; ++k) {
       const float middle = (low + high) / 2;
-      (normal_.below(middle) < static_cast<float>(i) / static_cast<float>(cuts_.size()) ? low : high) = middle;
+      (normal_.below(middle) < static_cast<float>(i) / static_cast<float>(cuts_.size()) ? low : high) =
+          middle;
     }
     cuts_[i] = low;
   }
@@ -147,17 +148,20 @@ PixelCoder::PixelCoder(SymbolCoder& coder)
   start[kExperts] = 0.2f;
   start[kExperts + 1] = start[kExperts + 2] = 0.1f;
   for (std::size_t i = kShapes - 3; i < kShapes; ++i) start[i] = 0.4f / 3;
-  for (const std::size_t sets : {kSteps, kDepths * 32, kDepths * 32, kDepths * 32, kSteps * 8, kSteps * Stage::kMirrors}) {
+  for (const std::size_t sets :
+       {kSteps, kDepths * 32, kDepths * 32, kDepths * 32, kSteps * 8, kSteps * Stage::kMirrors}) {
     mixers_.emplace_back(start, sets);
   }
 }
 
-int PixelCoder::code(int pixel, Estimate estimate, std::span<const float, kExperts> others, std::size_t mirror) {
+int PixelCoder::code(int pixel, Estimate estimate, std::span<const float, kExperts> others,
+                     std::size_t mirror) {
   estimate_ = estimate;
   std::copy(others.begin(), others.end(), others_.begin());
   const float logSpread = 2.0f * naturalLog(estimate.spread) - 3.0f;
   float disagreement = 0.1f;
-  for (const float other : others) disagreement += (other - estimate.center) * (other - estimate.center) / kExperts;
+  for (const float other : others)
+    disagreement += (other - estimate.center) * (other - estimate.center) / kExperts;
   LearnedShape& shape0 = byBrightness_[level(estimate.center / 256.0f, kBrightnessLevels)];
   LearnedShape& shape1 = bySpread_[level(logSpread * 2.0f, kSpreadLevels)];
   LearnedShape& shape2 = byMirror_[mirror];
@@ -183,7 +187,8 @@ int PixelCoder::code(int pixel, Estimate estimate, std::span<const float, kExper
   for (int depth = 0; depth < kCuts; ++depth) {
     const std::size_t cut = (2 * node + 1) << (kCuts - 1 - depth) & (cuts_.size() - 1);
     const float threshold = std::ceil(estimate.center + estimate.spread * cuts_[cut]);
-    const bool answer = ask(static_cast<int>(std::clamp(threshold, 0.0f, 4096.0f)), node, static_cast<std::size_t>(depth));
+    const bool answer =
+        ask(static_cast<int>(std::clamp(threshold, 0.0f, 4096.0f)), node, static_cast<std::size_t>(depth));
     node = 2 * node + answer;
   }
   std::size_t question = 0;
@@ -207,7 +212,8 @@ void PixelCoder::findChances(float threshold) {
   const float scale = 1.0f / estimate_.spread;
   const float z = (threshold - 0.5f - estimate_.center) * scale;
   Range* range = ranges_.data();
-  for (const float other : others_) (range++)->belowThreshold = normal_.below((threshold - 0.5f - other) * scale);
+  for (const float other : others_)
+    (range++)->belowThreshold = normal_.below((threshold - 0.5f - other) * scale);
   (range++)->belowThreshold = normal_.below(z);
   (range++)->belowThreshold = logistic_.below(z);
   (range++)->belowThreshold = wide_.below(z);
@@ -233,8 +239,10 @@ bool PixelCoder::isAtLeast(int threshold, int pixel, std::size_t step, std::size
                                                  step * Stage::kMirrors + situations_[5]};
   for (std::size_t i = 0; i < kMixers; ++i) results_[i] = mixers_[i].mix(inputs_, sets[i]);
   const auto p = static_cast<double>(logistic(lastMixer_.mix(results_, step)));
-  const bool answer = coder_.codeBit(pixel >= threshold, static_cast<Probability>(
-      std::clamp(p, kMinProbability, 1.0 - kMinProbability) * 4294967296.0)) != 0;
+  const bool answer =
+      coder_.codeBit(pixel >= threshold,
+                     static_cast<Probability>(std::clamp(p, kMinProbability, 1.0 - kMinProbability) *
+                                              4294967296.0)) != 0;
 
   for (Mixer& mixer : mixers_) mixer.update(inputs_, answer, rate(mixer, kRate, kNewSetRate));
   lastMixer_.update(results_, answer, rate(lastMixer_, kLastRate, kNewLastRate));

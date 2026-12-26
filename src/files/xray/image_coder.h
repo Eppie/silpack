@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <vector>
 
 #include "core/symbols/symbol_coder.h"
 #include "files/xray/image.h"
+#include "files/xray/interference.h"
 #include "files/xray/pixel_coder.h"
 #include "files/xray/spread_model.h"
 #include "files/xray/stage.h"
@@ -19,10 +21,11 @@ class ImageCoder {
   int code(int pixel);
 
  private:
-  Image image_;
+  Interference interference_;
+  Image image_;  // without that
   SpreadModel firstSpread_;
-  Stage first_;
-  Stage second_;
+  std::vector<Stage> stages_;
+  std::vector<float> predictions_;  // of all experts in the stages so far
   PixelCoder pixels_;
 };
 

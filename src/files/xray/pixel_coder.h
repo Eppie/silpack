@@ -58,7 +58,7 @@ class PixelCoder {
 
   static constexpr std::size_t kShapes = kExperts + 8;
   static constexpr std::size_t kInputs = Mixer::kLanes;
-  static constexpr int kCuts = 6;           // how often the distribution is cut into halves
+  static constexpr int kCuts = 6;            // how often the distribution is cut into halves
   static constexpr std::size_t kSteps = 80;  // different cuts, or questions after that
   static constexpr std::size_t kDepths = 10;
   static constexpr std::size_t kMixers = 6;

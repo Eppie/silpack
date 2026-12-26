@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 namespace silpack::xray {
@@ -26,17 +27,31 @@ class Image {
   /// The sum of the pixels in a part of a row.
   float sum(std::ptrdiff_t up, std::ptrdiff_t first, std::ptrdiff_t end) const {
     if (isUnknown(up)) return last() * static_cast<float>(end - first + 1);
-    return sums_[index(up, end)] - sums_[index(up, first - 1)];
+    return static_cast<float>(sums_[index(up, end)] - sums_[index(up, first - 1)]);
   }
 
-  void add(float pixel) {
+  /// Adds a pixel. True if that was the last one of a row.
+  bool add(float pixel) {
     append(pixel);
-    if (++x_ < width_) return;
+    if (++x_ < width_) return false;
     for (std::ptrdiff_t i = 0; i < kMargin; ++i) append(pixel);
     const float first = pixels_[index(0, -width_)];
     x_ = 0;
     ++y_;
     startRow(first);
+    return true;
+  }
+
+  /// Subtracts these from the pixels of the row above.
+  void subtractAbove(std::span<const float> changes) {
+    const std::size_t start = index(1, -kMargin);
+    float* const row = &pixels_[start + kMargin];
+    for (std::size_t i = 0; i < changes.size(); ++i) row[i] -= changes[i];
+    std::fill_n(row - kMargin, kMargin, row[0]);
+    std::fill_n(row + changes.size(), kMargin, row[changes.size() - 1]);
+    double sum = 0.0;
+    for (std::size_t i = start; i < start + static_cast<std::size_t>(stride_); ++i)
+      sums_[i] = sum += pixels_[i];
   }
 
  private:
@@ -64,7 +79,7 @@ class Image {
   std::ptrdiff_t x_ = 0;
   std::ptrdiff_t y_ = 0;
   std::vector<float> pixels_;
-  std::vector<float> sums_;  // of the pixel and all to its left. These are whole numbers and stay exact
+  std::vector<double> sums_;  // of the pixel and all to its left
 };
 
 }  // namespace silpack::xray

@@ -1,31 +1,33 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 #include "files/xray/equations.h"
+#include "files/xray/network.h"
 
 namespace silpack::xray {
 
-// Predicts a number that comes with every pixel as a weighted sum of terms. The weights are
-// those that would have worked best before. They change only between rows, which makes it
-// cheap to find them.
+// Predicts a number that comes with every pixel from some terms. How the number depends on them is
+// learned from the pixels so far.
 class Regression {
  public:
   Regression(std::size_t width, std::size_t terms);
+  Regression(Regression&&) = default;
   virtual ~Regression() = default;
 
   std::size_t terms() const { return equations_.terms(); }
 
   /// Where to put the terms for the pixel in column x, before predict().
   float* termsAt(std::size_t x) { return &examples_[x * equations_.width()]; }
-  virtual float predict(std::size_t x) const = 0;
+  virtual float predict(std::size_t x) = 0;
 
   /// Tells what the number was. An example can be more or less important than others.
-  void learn(std::size_t x, float target, float importance);
+  virtual void learn(std::size_t x, float target, float importance);
 
  protected:
-  virtual void endRow() = 0;
+  virtual void endRow() {}
 
   const float* example(std::size_t x) const { return &examples_[x * equations_.width()]; }
 
@@ -37,7 +39,8 @@ class Regression {
   std::vector<float> examples_;  // of the current row
 };
 
-// Learns from the pixels nearby.
+// Predicts a weighted sum of the terms, with the weights that would have worked best for the
+// pixels nearby. They change only between rows, which makes it cheap to find them.
 class LocalRegression final : public Regression {
  public:
   struct Options {
@@ -47,7 +50,7 @@ class LocalRegression final : public Regression {
   };
 
   LocalRegression(std::size_t width, std::size_t terms, const Options& options);
-  float predict(std::size_t x) const override;
+  float predict(std::size_t x) override;
 
  private:
   // Weights are found for groups of columns. In between, they change gradually.
@@ -63,7 +66,7 @@ class LocalRegression final : public Regression {
   std::vector<float> weights_;  // by group
 };
 
-// Learns from all pixels of the same class.
+// The same, with the weights that would have worked best for all pixels of the same class.
 class ClassRegression final : public Regression {
  public:
   struct Options {
@@ -76,7 +79,7 @@ class ClassRegression final : public Regression {
 
   /// Call before predict().
   void setClass(std::size_t x, std::size_t number) { classes_[x] = number; }
-  float predict(std::size_t x) const override;
+  float predict(std::size_t x) override;
 
  private:
   static constexpr float kKept = 0.7f;  // of the examples when it is time to forget some
@@ -95,6 +98,32 @@ class ClassRegression final : public Regression {
   std::vector<std::size_t> classes_;  // by column
   std::vector<Class> all_;
   std::vector<std::vector<std::size_t>> members_;  // the columns of each class in this row
+};
+
+// Leaves it to a neural network to find out how the number depends on the terms. This finds
+// connections that are more complicated than a weighted sum.
+class NetworkRegression final : public Regression {
+ public:
+  NetworkRegression(std::size_t width, std::size_t terms);
+  float predict(std::size_t x) override;
+  void learn(std::size_t x, float target, float importance) override;
+
+ private:
+  static constexpr std::size_t kHiddenUnits = 32;
+  static constexpr std::size_t kRemembered = 100000;  // examples
+
+  struct Example {
+    std::vector<float> terms;
+    float target = 0.0f;
+    float importance = 0.0f;
+  };
+
+  Network network_;
+  float prediction_ = 0.0f;
+  // The network needs to see examples more than once. After each new one, it gets an old one.
+  std::vector<Example> memory_;
+  std::size_t examples_ = 0;
+  std::uint32_t random_ = 1;
 };
 
 }  // namespace silpack::xray

@@ -35,8 +35,9 @@ float SpreadModel::spread(std::size_t x, std::size_t y, float predicted, float d
 
   auto clue = clues_.begin();
   for (const LocalAverage& square : squares_) *clue++ = naturalLog(square.at(x, 333.0f, 0.3f)) - kUsualLog;
-  *clue++ = naturalLog((below.total + here.total + above.total) / (below.weight + here.weight + above.weight)) -
-            kUsualLog;
+  *clue++ =
+      naturalLog((below.total + here.total + above.total) / (below.weight + here.weight + above.weight)) -
+      kUsualLog;
   *clue++ = naturalLog(disagreement + 4.0f) - 2.0f;
   *clue++ = 1.0;
   *clue++ = naturalLog(surprises_[0].at(x, 1.0f, 2.0f));
@@ -67,7 +68,8 @@ void SpreadModel::learn(float error) {
   step = solve(step);
   for (std::size_t i = 0; i < kClues; ++i) {
     weights_[i] += step[i];
-    for (std::size_t j = 0; j <= i; ++j) products_[i][j] = products_[i][j] * kKept + clues_[i] * clues_[j] * 0.5;
+    for (std::size_t j = 0; j <= i; ++j)
+      products_[i][j] = products_[i][j] * kKept + clues_[i] * clues_[j] * 0.5;
   }
 
   const float limited = std::min(square, expectedSquare_ * 16.0f);

@@ -21,17 +21,21 @@ struct Estimate {
 
 // One way to correct an estimate.
 struct ExpertOptions {
+  // What to learn from: the pixels nearby, or all of similar brightness, or all.
+  enum class Kind { kLocal, kByClass, kNetwork };
+  Kind kind = Kind::kLocal;
+
   // What the correction is based on:
   std::size_t pixels = 12;  // this many of the nearest pixels
   std::size_t blocks = 21;  // the averages of this many blocks of pixels farther away
   std::size_t errors = 8;   // how far off the estimates of the last pixels were
   float limit = 5.0f;       // for all of these, relative to the spread
 
-  // Which examples to learn from:
-  bool isLocal = true;
-  LocalRegression::Options local{};  // from pixels nearby
-  std::size_t levels = 16;           // or else, from those of similar brightness
-  bool byMirror = false;             // and in rows that were scanned by the same mirror
+  LocalRegression::Options local{};
+
+  // For kByClass:
+  std::size_t levels = 16;  // of brightness
+  bool byMirror = false;    // learn only from rows that were scanned by the same mirror
   float memory = 100000.0f;
   float ridge = 300.0f;
 };
@@ -40,7 +44,8 @@ struct ExpertOptions {
 // each in its own way, and the stage blends their opinions.
 class Stage {
  public:
-  Stage(std::size_t width, std::span<const ExpertOptions> experts, std::size_t extraTerms, float maxCorrection);
+  Stage(std::size_t width, std::span<const ExpertOptions> experts, std::size_t extraTerms,
+        float maxCorrection);
 
   /// The extra terms are more numbers that the correction can be based on: other predictions of the
   /// same pixel.
@@ -79,6 +84,7 @@ class Stage {
   std::vector<float> pixelTerms_;
   std::vector<float> blockTerms_;
   std::vector<float> extraTerms_;
+  std::array<float, 3> situation_{};
   std::vector<float> predictions_;
   float average_ = 0.0f;
 
