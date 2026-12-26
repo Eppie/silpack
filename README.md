@@ -6,8 +6,8 @@ matters for design decisions.
 
 | File | Original | Compressed | Core alone |
 |---|---|---|---|
-| `xml` | 5,345,280 | 214,199 | 281,289 |
-| `nci` | 33,553,445 | 320,760 | 942,753 |
+| `xml` | 5,345,280 | 214,199 | 280,901 |
+| `nci` | 33,553,445 | 269,989 | 942,544 |
 
 These two have code of their own. Every other file goes through the shared core alone.
 
@@ -42,7 +42,7 @@ treatment.
 | `coding/` | The arithmetic coder, and the `Predictor` interface it relies on |
 | `input/` | What is known about the input so far: `History` for any file, `WordState` for text, `TarState` for tars. Also splits tars into files |
 | `contexts/` | The contexts, which decide what counts as "the same situation" |
-| `model/` | Learns from the contexts, and blends their predictions |
+| `model/` | Learns from the contexts, and blends their predictions. Most of the time goes here |
 | `symbols/` | An alternative to predicting bytes: codes small numbers, each with contexts chosen by the caller |
 | `file_format.h`, `file_model.h` | The interfaces that a file-specific half implements |
 
@@ -96,7 +96,9 @@ codes only what cannot be worked out:
   coded with its bonds to earlier ones. Hydrogens follow as a count per atom.
 - **`LayoutCoder`** codes the drawing. Each atom has a place relative to one it is bonded to,
   picked from a list of shapes that is learned along the way.
-- **The rest** is the order of the bonds, catalog numbers, SMILES and hash.
+- **`SmilesCoder`** codes the SMILES as a walk through the molecule: where it starts, and
+  which way it turns at each branch. The text follows from that.
+- **The rest** is the order of the bonds, catalog numbers, and a hash that looks random.
 
 A record that is not exactly what `writeRecord()` would produce is coded as text.
 
