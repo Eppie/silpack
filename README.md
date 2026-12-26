@@ -32,9 +32,9 @@ coding. The compressed file is the original size (4 bytes) followed by the coded
 | `mixing_predictor` | Context mixing: blends several predictors with trained weights |
 | `tar.h`, `transforms.h` | Declarations for the planned stages below |
 
-`makePredictor()` mixes sixteen contexts. Eight are the last 1, 2, 3, ... 8 bytes: short
+`makePredictor()` mixes nineteen contexts. Eight are the last 1, 2, 3, ... 8 bytes: short
 ones have seen a lot but are vague, long ones are precise but often have little to go on.
-The other eight read the XML through `XmlState`, a small parser:
+Eight more read the XML through `XmlState`, a small parser:
 
 | Context | Predicts from |
 |---|---|
@@ -47,6 +47,10 @@ The other eight read the XML through `XmlState`, a small parser:
 | `repeatRecent` | The field's latest value that fits what is written so far |
 | `repeatPlayer` | The same baseball player's statistics in the other stats file |
 
+The last three are `WordContext`s, for the text between tags: the current word so far,
+alone or with the one or two words before it. They skip over tags, so they still know the
+sentence at the start of a new line.
+
 The mixer converts each prediction to a logit, adds them up using one weight each, and
 converts back. After every bit it nudges the weights toward the inputs that were right.
 
@@ -54,7 +58,7 @@ To add a context, implement `Context` and add it to the list in `makePredictor()
 based on the XML, a function in `xml_context.cpp` is enough. Each context uses a 128 MB
 table.
 
-`docs/contexts.html` shows all sixteen contexts and the mix at real positions in `xml`.
+`docs/contexts.html` shows all nineteen contexts and the mix at real positions in `xml`.
 
 ## Planned stages
 

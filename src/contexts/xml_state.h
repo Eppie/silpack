@@ -47,6 +47,7 @@ class XmlState {
   // The current value. The rest is only meaningful when insideValue() is true.
 
   bool insideValue() const { return mode_ != Mode::kTag; }
+  bool insideText() const { return mode_ == Mode::kText; }
   bool insideAttribute() const { return mode_ == Mode::kAttribute; }
   std::uint64_t field() const { return field_; }
   /// The part of the value seen so far.

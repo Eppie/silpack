@@ -15,6 +15,7 @@ add_library(xmlpack_core
   src/codec.cpp
   src/mixing_predictor.cpp
   src/context_predictor.cpp
+  src/contexts/word_context.cpp
   src/contexts/xml_context.cpp
   src/contexts/xml_state.cpp
   src/predictor.cpp
