@@ -157,7 +157,7 @@ void MoleculeCoder::codeBondList(const Skeleton& skeleton, std::vector<Bond>& bo
         left, [&](const Bond& b) { return std::minmax(b.from, b.to) == std::minmax(bond.from, bond.to); });
     const bool closesRing = left.size() > 1 && left[1].to == left[0].to;
     rank = codeSmall(
-        bondRank_, static_cast<int>(std::min<std::ptrdiff_t>(found - left.begin(), 255)),
+        bondRank_, static_cast<int>(found - left.begin()),
         {u(rank), hashOf({u(rank), closesRing}), hashOf({u(rank), u(static_cast<int>(left.size()))})});
     const auto chosen = left.begin() + rank;
     flipped = codeSmall(

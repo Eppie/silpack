@@ -9,6 +9,7 @@
 #include "core/bytes.h"
 #include "core/codec.h"
 #include "files/all_formats.h"
+#include "files/nci/molecule.h"
 
 namespace {
 
@@ -28,6 +29,21 @@ Bytes randomBytes(std::size_t size) {
   return data;
 }
 
+/// An alcohol with the given number of hydrogens on its first atom, twice.
+Bytes molecules(int hydrogens, const std::string& smiles) {
+  using namespace silpack::nci;
+  Molecule molecule;
+  molecule.atoms = {{.element = 6, .x = 20000}, {.element = 8, .x = 28660, .y = 5000}};
+  molecule.bonds = {{0, 1, 1}};
+  for (int i = 0; i < hydrogens; ++i) {
+    molecule.atoms.push_back({.element = kHydrogen, .x = i * 1000, .y = -i});
+    molecule.bonds.push_back({0, i + 2, 1});
+  }
+  molecule.smiles = smiles;
+  const std::string text = writeRecord(molecule) + writeRecord(molecule);
+  return Bytes(text.begin(), text.end());
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -38,6 +54,13 @@ int main(int argc, char** argv) {
     ok &= roundTrips("all zeros", Bytes(100000, 0x00));
     ok &= roundTrips("all ones", Bytes(100000, 0xFF));
     ok &= roundTrips("random", randomBytes(100000));
+
+    Bytes cut = molecules(3, "CO");
+    cut.pop_back();
+    ok &= roundTrips("molecules", molecules(3, "CO"));
+    ok &= roundTrips("molecules without the last newline", cut);
+    ok &= roundTrips("molecules with too many hydrogens", molecules(9, "CO"));
+    ok &= roundTrips("molecules with a strange SMILES", molecules(3, "C\x80"));
   }
   for (int i = 1; i < argc; ++i) {
     std::ifstream file(argv[i], std::ios::binary);

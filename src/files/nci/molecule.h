@@ -67,8 +67,11 @@ inline constexpr int kHydrogen = 1;
 std::string writeRecord(const Molecule& molecule);
 
 /// Inverse of writeRecord(). Returns nothing if `record` is anything other than what
-/// writeRecord() would produce.
+/// writeRecord() would produce, or has values beyond the limits below or text that is not ASCII.
 std::optional<Molecule> readRecord(std::string_view record);
+
+inline constexpr int kMaxCharge = 7;
+inline constexpr int kMaxParity = 3;
 
 inline constexpr std::string_view kRecordEnd = "$$$$\n";
 

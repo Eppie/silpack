@@ -200,8 +200,17 @@ std::optional<Molecule> readRecord(std::string_view record) {
   }
 
   const auto validAtom = [&](int i) { return i >= 0 && i < atoms; };
+  const auto plainText = [](const std::string& text) {
+    return std::ranges::all_of(text, [](char c) { return c > 0; });  // this leaves out 128 and up, too
+  };
   const bool valid =
-      reader.ok() && std::ranges::all_of(molecule.atoms, [](const Atom& a) { return a.element > 0; }) &&
+      reader.ok() && plainText(molecule.comment) && plainText(molecule.casNumber) &&
+      plainText(molecule.smiles) &&
+      std::ranges::all_of(molecule.atoms,
+                          [](const Atom& a) {
+                            return a.element > 0 && a.charge >= 0 && a.charge <= kMaxCharge &&
+                                   a.parity >= 0 && a.parity <= kMaxParity;
+                          }) &&
       std::ranges::all_of(molecule.bonds, [&](const Bond& b) {
         return validAtom(b.from) && validAtom(b.to) && b.from != b.to && b.order >= 1 && b.order <= 3;
       });

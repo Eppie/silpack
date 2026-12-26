@@ -46,7 +46,14 @@ class Skeleton {
 // atoms, their bonds after all other bonds, and both in the order of the atoms they belong
 // to. Then it is enough to know how many hydrogens each atom has.
 
+/// Also says no to molecules beyond the limits below, or with two bonds between the same
+/// atoms, so that others do not have to deal with them.
 bool isRegular(const Molecule& molecule);
+
+inline constexpr int kMaxHeavyAtoms = 255;
+inline constexpr int kMaxHeavyBonds = 255;
+inline constexpr int kMaxLinks = 7;      // of an atom to earlier ones
+inline constexpr int kMaxHydrogens = 7;  // of an atom
 
 /// The number of atoms other than hydrogen. They come first in a regular molecule.
 int countHeavyAtoms(const Molecule& molecule);
