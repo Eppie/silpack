@@ -1,9 +1,9 @@
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <string>
 
 #include "core/hash.h"
+#include "core/model/logistic.h"
 #include "files/xml/contexts.h"
 
 namespace silpack::xml {
@@ -14,7 +14,11 @@ using std::uint64_t;
 
 /// A coarse logarithmic scale, so that similar amounts share statistics.
 uint64_t scale(double amount) {
-  return amount <= 0 ? 0 : 1 + static_cast<uint64_t>(std::max(0L, std::lround(std::log2(amount + 0.5) * 2)));
+  constexpr float kStepsPerE = 2 * 1.44269504f;  // two steps for each doubling
+  return amount <= 0
+             ? 0
+             : 1 + static_cast<uint64_t>(
+                       std::max(0.0f, naturalLog(static_cast<float>(amount) + 0.5f) * kStepsPerE) + 0.5f);
 }
 
 /// The value so far of one of a baseball player's fields, given something else about the

@@ -25,6 +25,7 @@ std::size_t roundUp(std::size_t n) { return (n + Mixer::kLanes - 1) / Mixer::kLa
 
 SymbolModel::SymbolModel(const Options& options)
     : bits_(options.bits),
+      trust_(options.contexts),
       inputs_(roundUp(options.contexts * ContextPredictor::kInputs + 1)),
       results_(Mixer::kLanes),
       lastMixer_(Mixer::kLanes, 256, 1.0f / 3),
@@ -38,7 +39,8 @@ SymbolModel::SymbolModel(const Options& options)
 void SymbolModel::begin(std::span<const std::uint64_t> contexts) {
   known_ = 0;
   for (std::size_t i = 0; i < contexts_.size(); ++i) {
-    contexts_[i].beginByte(hashOf({i, contexts[i]}));
+    contexts_[i].setContext(hashOf({i, contexts[i]}));
+    contexts_[i].beginByte();
     known_ += contexts_[i].seenBefore();
   }
   firstContext_ = hashOf({contexts[0]}) % kFirstContexts;
@@ -53,10 +55,12 @@ Probability SymbolModel::p1() const {
 
 void SymbolModel::predict() {
   float* next = inputs_.data();
-  for (ContextPredictor& context : contexts_) {
-    context.predict(partial_, next);
+  for (std::size_t i = 0; i < contexts_.size(); ++i) {
+    trust_[i] = contexts_[i].predict(partial_, next);
     next += ContextPredictor::kInputs;
   }
+  toLogits(std::span(inputs_).first(trust_.size() * ContextPredictor::kInputs));
+  for (std::size_t i = 0; i < trust_.size(); ++i) inputs_[i * ContextPredictor::kInputs] *= trust_[i];
   *next = kBias;
 
   const auto position = static_cast<std::size_t>(bitsSeen_);

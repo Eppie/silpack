@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include "core/model/logistic.h"
+
 namespace silpack {
 namespace {
 
@@ -9,6 +11,7 @@ constexpr int kTableBits = 22;
 constexpr std::size_t kLongestCompared = 400;
 constexpr std::size_t kLongEnoughToForgive = 32;  // bytes right since the last wrong guess
 constexpr int kMissLevels = 16;
+constexpr float kMinChance = 1e-5f;  // long matches are very reliable
 
 }  // namespace
 
@@ -16,7 +19,7 @@ MatchModel::MatchModel(std::size_t minLength, int maxMisses)
     : minLength_(minLength),
       maxMisses_(maxMisses),
       lastSeen_(std::size_t{1} << kTableBits),
-      reliability_(kLengthLevels * kMissLevels * 2, 1e-5f) {}
+      reliability_(kLengthLevels * kMissLevels * 2) {}
 
 void MatchModel::next(const Bytes& history) {
   if (position_ > 0) {
@@ -78,19 +81,19 @@ std::size_t MatchModel::lengthLevel() const {
 }
 
 void MatchModel::predict(std::uint32_t partialByte, bool active, float* inputs) {
-  situation_.reset();
+  situation_ = nullptr;
   inputs[0] = inputs[1] = 0.0f;
   const auto bit = expectedBit(partialByte);
   if (!active || !bit) return;
 
   const auto misses = static_cast<std::size_t>(std::min(misses_, kMissLevels - 1));
-  situation_ = (lengthLevel() * kMissLevels + misses) * 2 + static_cast<std::size_t>(*bit);
-  inputs[0] = reliability_.logitAt(*situation_);
-  inputs[1] = (reliability_.p1(*situation_) - 0.5f) * 2.0f;
+  situation_ = &reliability_[(lengthLevel() * kMissLevels + misses) * 2 + static_cast<std::size_t>(*bit)];
+  inputs[0] = logit(situation_->p1());
+  inputs[1] = (situation_->p1() - 0.5f) * 2.0f;
 }
 
 void MatchModel::update(int bit) {
-  if (situation_) reliability_.update(*situation_, bit);
+  if (situation_) situation_->update(bit, kMinChance);
 }
 
 }  // namespace silpack

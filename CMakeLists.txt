@@ -10,6 +10,11 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
   set(CMAKE_BUILD_TYPE Release)
 endif()
 
+# Lets the compiler inline across files, which makes a few percent of difference.
+include(CheckIPOSupported)
+check_ipo_supported(RESULT CAN_INLINE_ACROSS_FILES OUTPUT IGNORED LANGUAGES CXX)
+set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ${CAN_INLINE_ACROSS_FILES})
+
 # What every file shares.
 add_library(silpack_core
   src/core/codec.cpp

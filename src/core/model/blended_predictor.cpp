@@ -54,6 +54,7 @@ BlendedPredictor::BlendedPredictor(const FileFormat& format)
       contextPredictors_(makePredictors(contexts_)),
       matches_{MatchModel(5, 2), MatchModel(12, 2), MatchModel(24, 2)},
       plainTextMatches_(makePlainTextMatches(*model_)),
+      trust_(contexts_.size()),
       inputs_(inputCount(contexts_.size(), matches_.size() + plainTextMatches_.size())),
       firstLayer_(firstLayerAspects(), inputs_.size(), kFirstInitialWeight),
       secondLayer_(secondLayerAspects(), firstLayer_.results().size(),
@@ -137,7 +138,8 @@ void BlendedPredictor::endByte() {
 }
 
 void BlendedPredictor::beginByte() {
-  for (std::size_t i = 0; i < contexts_.size(); ++i) contextPredictors_[i].beginByte(contexts_[i].value());
+  for (std::size_t i = 0; i < contexts_.size(); ++i) contextPredictors_[i].setContext(contexts_[i].value());
+  for (ContextPredictor& context : contextPredictors_) context.beginByte();
   firstLayer_.beginByte();
   secondLayer_.beginByte();
 }
@@ -164,10 +166,12 @@ void BlendedPredictor::predict() {
 
 void BlendedPredictor::gatherInputs() {
   float* next = inputs_.data();
-  for (ContextPredictor& context : contextPredictors_) {
-    context.predict(at_.partialByte, next);
+  for (std::size_t i = 0; i < contextPredictors_.size(); ++i) {
+    trust_[i] = contextPredictors_[i].predict(at_.partialByte, next);
     next += ContextPredictor::kInputs;
   }
+  toLogits(std::span(inputs_).first(trust_.size() * ContextPredictor::kInputs));
+  for (std::size_t i = 0; i < trust_.size(); ++i) inputs_[i * ContextPredictor::kInputs] *= trust_[i];
   for (MatchModel& match : matches_) {
     match.predict(at_.partialByte, true, next);
     next += MatchModel::kInputs;

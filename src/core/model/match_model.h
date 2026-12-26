@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "core/bytes.h"
-#include "core/model/adaptive_map.h"
+#include "core/model/learned_chance.h"
 
 namespace silpack {
 
@@ -46,8 +46,8 @@ class MatchModel {
   std::size_t length_ = 0;
   int misses_ = 0;
   std::optional<std::uint8_t> expected_;
-  AdaptiveMap reliability_;
-  std::optional<std::size_t> situation_;
+  std::vector<LearnedChance> reliability_;  // by length and misses
+  LearnedChance* situation_ = nullptr;
 };
 
 }  // namespace silpack

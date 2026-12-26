@@ -6,8 +6,8 @@ matters for design decisions.
 
 | File | Original | Compressed | Core alone |
 |---|---|---|---|
-| `xml` | 5,345,280 | 214,369 | 281,289 |
-| `nci` | 33,553,445 | 321,160 | 942,753 |
+| `xml` | 5,345,280 | 214,199 | 281,289 |
+| `nci` | 33,553,445 | 320,760 | 942,753 |
 
 These two have code of their own. Every other file goes through the shared core alone.
 
@@ -21,7 +21,7 @@ build/silpack c ../xml xml.xpk      # compress
 build/silpack d xml.xpk xml.out     # decompress
 ```
 
-`xml` takes about two minutes and 8 GB of memory in each direction. `nci` takes 4 seconds.
+`xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds.
 
 ## How it works
 
@@ -103,8 +103,10 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
 ## Reproducibility
 
 The decompressor must compute exactly the same floating-point numbers as the compressor.
-The build turns off automatic fused multiply-add, and `Mixer` spells out its own. `log` and
-`exp` come from the system's math library, so use the same build for both directions.
+All of them come from additions, multiplications, divisions, square roots, and fused
+multiply-adds, which give the same result on every computer. `logistic.h` has a logarithm
+and an exponential made of these, because those of the standard library may differ between
+systems. The build keeps the compiler from fusing multiplications and additions by itself.
 
 ## Explainers
 

@@ -67,6 +67,7 @@ class BlendedPredictor final : public Predictor {
   std::vector<MatchModel> matches_;                  // over all bytes, from short to long
   std::vector<MatchModel> plainTextMatches_;         // over FileModel::plainText(), from long to short
 
+  std::vector<float> trust_;  // in each of the contexts' predictions
   std::vector<float> inputs_;
   MixerLayer firstLayer_;
   MixerLayer secondLayer_;

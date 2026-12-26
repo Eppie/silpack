@@ -6,8 +6,9 @@
 #include <cstdlib>
 #include <memory>
 #include <optional>
+#include <vector>
 
-#include "core/model/adaptive_map.h"
+#include "core/model/learned_chance.h"
 
 namespace silpack {
 
@@ -25,15 +26,19 @@ class ContextPredictor {
   /// There is room for 2^tableBits half bytes.
   explicit ContextPredictor(bool ignoresCase = false, int tableBits = kDefaultTableBits);
 
-  /// Starts a new byte. No context means no opinion.
-  void beginByte(std::optional<std::uint64_t> context);
+  /// Sets the context of the next byte, and asks for the memory that it needs. Doing this for
+  /// all predictors before beginning the byte lets the slow memory accesses overlap. No
+  /// context means no opinion.
+  void setContext(std::optional<std::uint64_t> context);
+  void beginByte();
 
   /// Whether this byte's context has occurred before.
   bool seenBefore() const { return firstHalf_ && firstHalf_->counters[0].count > 0; }
 
-  /// Writes kInputs mixer inputs for the next bit. `partialByte` holds the bits of the
-  /// byte so far after a leading 1.
-  void predict(std::uint32_t partialByte, float* inputs);
+  /// Writes kInputs probabilities for the next bit. As logits, they are inputs for a mixer,
+  /// after multiplying the first one by the number that this returns: how far to trust it.
+  /// `partialByte` holds the bits of the byte so far after a leading 1.
+  float predict(std::uint32_t partialByte, float* chances);
   void update(int bit);
 
   /// Call after the last bit of each byte.
@@ -43,38 +48,49 @@ class ContextPredictor {
   struct Counter {
     std::uint16_t p1 = 1 << 15;  // scaled by 2^16
     std::uint8_t count = 0;
-    std::uint8_t zeros = 0;  // recent zeros and ones, up to 15; each fades when the other occurs
-    std::uint8_t ones = 0;
-    std::uint8_t lastTwo = 1;  // the last two bits
+    std::uint8_t bitHistory = 0;  // a number that stands for the recent bits
   };
 
-  struct Slot {
-    std::uint32_t owner = 0;
+  // Two slots fill a cache line of 128 bytes, or one fills a line of 64.
+  struct alignas(64) Slot {
+    std::uint16_t owner = 0;
     std::uint8_t lastByte = 0;  // what followed last time
     std::uint8_t repeats = 0;   // how many times in a row; 0 means never seen
     std::array<Counter, 15> counters;
   };
 
-  Slot& findSlot(std::uint64_t key);
+  // Where to look for the statistics of a context.
+  struct Place {
+    std::size_t index = 0;
+    std::uint16_t owner = 0;
+  };
+  Place locate(std::uint64_t key) const;
+  Slot& findSlot(Place place);
+
+  /// The bits so far, with a small letter turned into a capital one if case does not matter.
+  std::uint32_t foldCase(std::uint32_t bits, std::uint32_t caseBit, std::uint32_t letterBit) const;
 
   bool ignoresCase_;
   int tableBits_;
   struct Free {
-    void operator()(Slot* slots) const { std::free(slots); }
+    void operator()(void* memory) const { std::free(memory); }
   };
-  std::unique_ptr<Slot[], Free> table_;
+  std::unique_ptr<void, Free> memory_;
+  Slot* table_;
   std::optional<std::uint64_t> context_;
+  Place next_;                     // of the half byte that comes next
+  std::uint32_t partialByte_ = 1;  // the bits so far, after a leading 1
   Slot* firstHalf_ = nullptr;
   Slot* slot_ = nullptr;
   Counter* counter_ = nullptr;
 
-  // What each kind of evidence turned out to be worth.
-  AdaptiveMap byBitHistory_;
-  AdaptiveMap byConfidence_;
-  AdaptiveMap byRepeats_;
-  std::optional<std::size_t> bitHistory_;
-  std::optional<std::size_t> confidence_;
-  std::optional<std::size_t> repeats_;
+  // What each kind of evidence turned out to be worth, and which of it is in use.
+  std::vector<LearnedChance> byBitHistory_;
+  std::vector<LearnedChance> byConfidence_;
+  std::vector<LearnedChance> byRepeats_;
+  LearnedChance* bitHistory_ = nullptr;
+  LearnedChance* confidence_ = nullptr;
+  LearnedChance* repeats_ = nullptr;
 };
 
 }  // namespace silpack

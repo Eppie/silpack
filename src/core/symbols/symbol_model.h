@@ -41,6 +41,7 @@ class SymbolModel {
 
   int bits_;
   std::vector<ContextPredictor> contexts_;
+  std::vector<float> trust_;
   std::vector<float> inputs_;
   std::vector<Mixer> mixers_;
   std::vector<float> results_;
