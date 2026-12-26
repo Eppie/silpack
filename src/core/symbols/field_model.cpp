@@ -18,10 +18,12 @@ constexpr float kLastRate = 0.0002f;
 constexpr float kBias = 0.4f;
 constexpr float kMinGuessChance = 1e-5f;
 constexpr float kMinRefined = 1e-6f;
+constexpr float kMinForecast = 1e-7f;
 constexpr float kMinProbability = 1.0f / (1 << 20);
 
 constexpr int kRefinerBits = 16;
 constexpr std::size_t kGuessInputs = 2;
+constexpr std::size_t kForecastInputs = 2;
 constexpr std::size_t kGuessPatterns = 32;  // which of the first five guesses there are
 
 std::size_t roundUp(std::size_t n) { return (n + Mixer::kLanes - 1) / Mixer::kLanes * Mixer::kLanes; }
@@ -45,8 +47,8 @@ void FieldModel::allocate(const Situation& situation) {
 
   constexpr std::size_t kBiasInputs = 1;
   const std::size_t fromCandidates = options_.scorer ? options_.scorer->inputs() : 0;
-  inputs_.resize(
-      roundUp(contexts * ContextPredictor::kInputs + guesses * kGuessInputs + fromCandidates + kBiasInputs));
+  inputs_.resize(roundUp(contexts * ContextPredictor::kInputs + guesses * kGuessInputs + fromCandidates +
+                         (options_.usesForecast ? kForecastInputs : 0) + kBiasInputs));
 
   // Two more sets: how many of the contexts have occurred before, and which guesses there are.
   options_.sets.push_back(contexts + 1);
@@ -61,7 +63,8 @@ void FieldModel::allocate(const Situation& situation) {
   secondMixers_.emplace_back(results_.size(), options_.sets[0] * 8, secondWeight);
 }
 
-void FieldModel::begin(const Situation& situation) {
+void FieldModel::begin(const Situation& situation, std::span<const float> forecast) {
+  forecast_ = forecast;
   if (mixers_.empty()) allocate(situation);
 
   const std::uint64_t* const contexts = situation.contexts.begin();
@@ -125,6 +128,10 @@ void FieldModel::predict() {
     scorer->predict(next);
     next += scorer->inputs();
   }
+  if (options_.usesForecast) {
+    readForecast(next);
+    next += kForecastInputs;
+  }
   *next = kBias;
 
   for (std::size_t i = 0; i < mixers_.size(); ++i) results_[i] = mixers_[i].mix(inputs_, bitSlot(sets_[i]));
@@ -144,6 +151,21 @@ void FieldModel::predict() {
         logit(std::clamp(refiners_[i].refine(blend, situations[i]), kMinRefined, 1.0f - kMinRefined));
   }
   p_ = std::clamp(logistic(lastMixer_.mix(opinions_, partial_)), kMinProbability, 1.0f - kMinProbability);
+}
+
+void FieldModel::readForecast(float* inputs) const {
+  inputs[0] = inputs[1] = 0.0f;
+  if (forecast_.empty()) return;
+  // The values that agree with the bits so far: first those with a 0 next, then those with a 1.
+  const std::size_t half = std::size_t{1} << (options_.bits - bitsSeen_ - 1);
+  const float* const values = &forecast_[(partial_ - (std::size_t{1} << bitsSeen_)) * 2 * half];
+  float zeros = kMinForecast, ones = kMinForecast;
+  for (std::size_t i = 0; i < half; ++i) {
+    zeros += values[i];
+    ones += values[half + i];
+  }
+  inputs[0] = naturalLog(ones / zeros);
+  inputs[1] = (ones / (ones + zeros) - 0.5f) * 2.0f;
 }
 
 void FieldModel::update(int bit) {

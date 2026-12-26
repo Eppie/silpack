@@ -32,6 +32,7 @@ add_library(silpack_core
   src/core/model/match_model.cpp
   src/core/model/mixer.cpp
   src/core/model/mixer_layer.cpp
+  src/core/model/sequence_network.cpp
   src/core/symbols/candidate_scorer.cpp
   src/core/symbols/field_model.cpp
   src/core/symbols/guided_model.cpp
@@ -58,6 +59,7 @@ add_library(silpack_files
   src/files/ooffice/call_coder.cpp
   src/files/ooffice/call_memory.cpp
   src/files/ooffice/code_coder.cpp
+  src/files/ooffice/code_forecaster.cpp
   src/files/ooffice/code_history.cpp
   src/files/ooffice/code_state.cpp
   src/files/ooffice/data_coder.cpp

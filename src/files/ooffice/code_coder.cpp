@@ -57,6 +57,8 @@ void CodeCoder::write(int offset, int size, std::int32_t value) {
 }
 
 void CodeCoder::codeSection(const PeImage::Section& section) {
+  if (!coder_.isDryRun() && !forecaster_) forecaster_ = std::make_unique<CodeForecaster>(state_);
+  coder_.setForecaster(forecaster_.get());
   section_ = section;
   position_ = section.start;
   tables_.clear();
@@ -80,6 +82,7 @@ void CodeCoder::codeSection(const PeImage::Section& section) {
       codeInstruction();
     }
   }
+  coder_.setForecaster(nullptr);
 }
 
 void CodeCoder::list(Kind kind) {

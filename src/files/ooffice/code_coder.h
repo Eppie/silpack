@@ -2,6 +2,7 @@
 
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <span>
 #include <unordered_set>
 #include <vector>
@@ -9,6 +10,7 @@
 #include "core/symbols/field_coder.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/ooffice/call_coder.h"
+#include "files/ooffice/code_forecaster.h"
 #include "files/ooffice/code_listing.h"
 #include "files/ooffice/code_state.h"
 #include "files/ooffice/jump_coder.h"
@@ -98,6 +100,7 @@ class CodeCoder {
 
   FieldCoder& coder_;
   CodeState state_;
+  std::unique_ptr<CodeForecaster> forecaster_;  // none for a dry run
   OpcodeCoder opcodes_{coder_, state_};
   OperandCoder operands_;
   JumpCoder jumps_{coder_, state_};

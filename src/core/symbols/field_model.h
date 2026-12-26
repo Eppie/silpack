@@ -50,6 +50,8 @@ class FieldModel {
     /// Whether the candidates apply, given the bits before them after a leading 1. Always, if
     /// null.
     bool (*usesCandidates)(std::uint32_t prefix) = nullptr;
+    /// Whether it is worth getting a forecast.
+    bool usesForecast = false;
   };
 
   explicit FieldModel(Options options);
@@ -57,7 +59,11 @@ class FieldModel {
   std::string_view name() const { return options_.name; }
   int bits() const { return options_.bits; }
 
-  void begin(const Situation& situation);
+  bool usesForecast() const { return options_.usesForecast; }
+
+  /// `forecast` is the probability of each value according to someone else, or empty. It must
+  /// stay as it is until the end of the symbol.
+  void begin(const Situation& situation, std::span<const float> forecast = {});
   /// For each bit of the symbol, highest first.
   Probability p1() const;
   void update(int bit);
@@ -65,6 +71,8 @@ class FieldModel {
  private:
   void allocate(const Situation& situation);
   void predict();
+  /// Writes the inputs that come from the forecast.
+  void readForecast(float* inputs) const;
   void end();
   std::size_t bitSlot(std::size_t set) const { return set * 256 + partial_; }
 
@@ -83,6 +91,7 @@ class FieldModel {
   Mixer lastMixer_;
   float p_ = 0.5f;
 
+  std::span<const float> forecast_;
   std::vector<Guess> guesses_;
   std::vector<LearnedChance*> usedGuesses_;
   std::vector<std::size_t> sets_;
