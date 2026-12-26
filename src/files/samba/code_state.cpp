@@ -1,0 +1,137 @@
+#include "files/samba/code_state.h"
+
+#include <algorithm>
+#include <string_view>
+
+#include "core/hash.h"
+
+namespace silpack::samba {
+namespace {
+
+bool isNameCharacter(char c) {
+  return (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || (c >= '0' && c <= '9') || c == '_';
+}
+bool isSpace(char c) { return c == ' ' || c == '\t' || c == '\n' || c == '\r' || c == '\f'; }
+/// Whether an operator can have more than one of these characters, such as -> or ==.
+bool canJoin(char c) { return std::string_view("+-*/%=<>!&|^#").find(c) != std::string_view::npos; }
+
+constexpr char kName = 'a';
+constexpr char kNumber = '0';
+constexpr std::size_t kMaxDepth = 64;
+
+}  // namespace
+
+void CodeState::next(const Bytes& bytes) {
+  const char c = static_cast<char>(bytes.back());
+  followPart(c);
+  follow(c);
+  followLine(c);
+  if (c == '\n') {
+    previousLineStart_ = lineStart_;
+    lineStart_ = bytes.size();
+  }
+  const std::size_t column = bytes.size() - lineStart_;
+  bool ended = false;
+  for (std::size_t i = 0; i < above_.size(); ++i) {
+    const std::size_t place = previousLineStart_ + column + i;
+    ended = ended || place >= lineStart_;
+    above_[i] = ended ? std::uint8_t{0} : bytes[place];
+  }
+  last_ = c;
+}
+
+void CodeState::followPart(char c) {
+  switch (part_) {
+    case Part::kCode:
+    case Part::kDirective:
+      if (last_ == '/' && c == '*') {
+        part_ = Part::kComment;
+        isBlock_ = true;
+      } else if (last_ == '/' && c == '/') {
+        part_ = Part::kComment;
+        isBlock_ = false;
+      } else if (c == '"' || (c == '\'' && !isNameCharacter(last_))) {
+        part_ = Part::kString;
+        quote_ = c;
+        isEscaped_ = false;
+      } else if (c == '#' && insideIndent_) {
+        part_ = Part::kDirective;
+      } else if (c == '\n' && last_ != '\\') {
+        part_ = Part::kCode;
+      }
+      break;
+    case Part::kString:
+      if (c == '\n' || (c == quote_ && !isEscaped_)) part_ = Part::kCode;
+      isEscaped_ = c == '\\' && !isEscaped_;
+      break;
+    case Part::kComment:
+      if (isBlock_ ? last_ == '*' && c == '/' : c == '\n') part_ = Part::kCode;
+      break;
+  }
+}
+
+void CodeState::finishToken() {
+  if (token_ == 0) return;
+  std::shift_right(tokens_.begin(), tokens_.end(), 1);
+  tokens_[0] = token_;
+  shape_ = shape_ << 8 | static_cast<std::uint8_t>(tokenKind_);
+  if (tokenKind_ == kName) latestName_ = token_;
+  if (firstToken_ == 0) firstToken_ = token_;
+  token_ = 0;
+  tokenLength_ = 0;
+  space_ = 1;
+}
+
+void CodeState::follow(char c) {
+  if (isSpace(c)) {
+    finishToken();
+    space_ = hashOf({space_, static_cast<std::uint8_t>(c)});
+    return;
+  }
+  const bool isName = isNameCharacter(c);
+  const bool goesOn = token_ != 0 && (isName ? tokenKind_ == kName || tokenKind_ == kNumber
+                                             : canJoin(c) && canJoin(last_) && tokenLength_ < 3);
+  if (!goesOn) {
+    finishToken();
+    tokenKind_ = !isName ? c : c >= '0' && c <= '9' ? kNumber : kName;
+  }
+  token_ = hashOf({token_, static_cast<std::uint8_t>(c)});
+  ++tokenLength_;
+
+  if (part_ == Part::kComment || part_ == Part::kString) return;
+  if (c == '(' || c == '[' || c == '{') {
+    if (brackets_.size() == kMaxDepth) brackets_.clear();
+    brackets_.push_back({c, shape_ % 256 == kName ? tokens_[0] : 0, 0});
+  } else if (c == ')' || c == ']' || c == '}') {
+    // One in the first column ends a function, whatever we may have missed.
+    if (c == '}' && insideIndent_ && indent_ == 0) brackets_.clear();
+    if (!brackets_.empty()) brackets_.pop_back();
+  } else if (c == ',' && !brackets_.empty()) {
+    ++brackets_.back().commas;
+  } else if (c == ';' && !brackets_.empty()) {
+    brackets_.back().commas = 0;
+  }
+}
+
+void CodeState::followLine(char c) {
+  if (c == '\n') {
+    previousLine_ = line_;
+    line_ = 0;
+    previousFirstToken_ = firstToken_;
+    firstToken_ = 0;
+    if (!insideIndent_) previousIndent_ = indent_;  // skip empty lines
+    indent_ = 0;
+    insideIndent_ = true;
+    endOfPreviousLine_ = lastVisible_;
+    return;
+  }
+  line_ = hashOf({line_, static_cast<std::uint8_t>(c)});
+  if (!isSpace(c)) {
+    insideIndent_ = false;
+    lastVisible_ = static_cast<std::uint8_t>(c);
+  } else if (insideIndent_) {
+    indent_ = c == '\t' ? (indent_ / 8 + 1) * 8 : indent_ + 1;
+  }
+}
+
+}  // namespace silpack::samba

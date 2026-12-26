@@ -1,0 +1,60 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <vector>
+
+#include "core/input/history.h"
+#include "core/input/word_state.h"
+#include "files/samba/code_state.h"
+#include "files/samba/letter_match.h"
+#include "files/samba/markup_state.h"
+#include "files/samba/pdf_page.h"
+#include "files/samba/section.h"
+
+namespace silpack::samba {
+
+// Everything that the contexts for `samba` may want to know about the text so far.
+class TextState {
+ public:
+  /// `history` must outlive this object.
+  TextState(const History& history, std::vector<Section> sections);
+
+  /// Takes in the byte that the history just took in.
+  void next(std::uint8_t byte);
+
+  const History& history() const { return history_; }
+  const CodeState& code() const { return code_; }
+  const MarkupState& markup() const { return markup_; }
+  const WordState& words() const { return words_; }
+  const LetterMatch& letters() const { return letters_; }
+  const PdfPage& page() const { return page_; }
+
+  /// The kind of text that the next byte belongs to.
+  TextKind kind() const { return kind_; }
+  /// Which section that is.
+  std::size_t section() const { return section_; }
+
+ private:
+  void enterSection();
+  /// Whether the next byte is something that people would read.
+  bool isText() const;
+  void feedLetters(std::uint8_t byte, bool wasText);
+
+  const History& history_;
+  std::vector<Section> sections_;
+  std::size_t section_ = 0;
+  std::size_t sectionStart_ = 0;
+  TextKind kind_ = TextKind::kPlain;
+
+  CodeState code_;
+  MarkupState markup_;
+  WordState words_;
+  LetterMatch letters_{12, 5};
+  PdfPage page_;
+
+  std::size_t commandLeft_ = 0;  // of a command in TeX or troff: letters that are not text
+  bool insideCommand_ = false;
+};
+
+}  // namespace silpack::samba

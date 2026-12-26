@@ -1,7 +1,9 @@
 #include "files/samba/package.h"
 
 #include <algorithm>
+#include <string>
 #include <string_view>
+#include <tuple>
 #include <utility>
 
 #include "core/input/tar.h"
@@ -11,30 +13,55 @@ namespace {
 
 void append(Bytes& bytes, ByteView more) { bytes.insert(bytes.end(), more.begin(), more.end()); }
 
-enum class Kind { kPlain, kPdf, kGif };
-
 struct File {
   ByteView header;
+  std::string_view name;
   std::size_t size = 0;   // of the content
   std::size_t place = 0;  // among all files in the tar
-  Kind kind = Kind::kPlain;
 };
 
-Kind kindOf(ByteView header) {
-  std::string_view name(reinterpret_cast<const char*>(header.data()), kTarNameLength);
-  name = name.substr(0, name.find('\0'));
-  return name.ends_with(".gif") ? Kind::kGif : name.ends_with(".pdf") ? Kind::kPdf : Kind::kPlain;
+bool contains(std::string_view text, std::string_view part) { return text.find(part) != std::string_view::npos; }
+
+bool isTable(const File& file) {
+  return contains(file.name, "/codepages/") || contains(file.name, "/unicode_map");
+}
+bool isPdf(const File& file) { return file.name.ends_with(".pdf"); }
+bool isGif(const File& file) { return file.name.ends_with(".gif"); }
+
+/// Where in the text a file belongs. The manuals come first. Those that are there in several
+/// versions have similar names, so they are sorted by name; the version that is easiest to
+/// learn from comes first.
+std::tuple<int, std::string> placeInText(const File& file) {
+  const TextKind kind = textKindOf(file.name);
+  if (contains(file.name, "/dbsgml/")) return {0, ""};
+  if (contains(file.name, "/using_samba/")) return {1, ""};
+  if (file.name.ends_with("/kurs.tex")) return {2, ""};
+  if (file.name.ends_with("/kurs.pdf")) return {3, ""};
+  if (isPdf(file)) return {5, ""};
+  if (kind == TextKind::kCode) return {contains(file.name, "/include/") ? 8 : 7, ""};
+  if (kind == TextKind::kScript && !contains(file.name, "/docs/")) return {6, ""};
+  std::string name(file.name.substr(file.name.rfind('/') + 1));
+  name.resize(std::min(name.find('.'), name.size()));
+  for (char& c : name) {
+    if (c >= 'A' && c <= 'Z') c = static_cast<char>(c | 0x20);
+  }
+  return {4, std::move(name)};
 }
 
-/// The files in the order in which their contents are in the text.
-std::vector<File> filesInTextOrder(ByteView headers) {
-  std::vector<File> files;
+struct FileLists {
+  std::vector<File> text, tables, gifs;
+};
+
+FileLists sortFiles(ByteView headers) {
+  FileLists lists;
   for (std::size_t place = 0; place * kTarBlock < headers.size(); ++place) {
     const ByteView header = headers.subspan(place * kTarBlock, kTarBlock);
-    files.push_back({header, tarContentSize(header), place, kindOf(header)});
+    const std::string_view field(reinterpret_cast<const char*>(header.data()), kTarNameLength);
+    const File file{header, field.substr(0, field.find('\0')), tarContentSize(header), place};
+    (isGif(file) ? lists.gifs : isTable(file) ? lists.tables : lists.text).push_back(file);
   }
-  std::ranges::stable_sort(files, {}, &File::kind);
-  return files;
+  std::ranges::stable_sort(lists.text, {}, placeInText);
+  return lists;
 }
 
 std::size_t blocksFor(std::size_t size) { return (size + kTarBlock - 1) / kTarBlock; }
@@ -48,86 +75,107 @@ std::optional<Package> unpack(ByteView tar) {
   if (!archive) return std::nullopt;
 
   Package package;
-  package.files = archive->members.size();
-  for (const TarMember& member : archive->members) append(package.text, member.bytes.first(kTarBlock));
-  const Bytes headers = package.text;
-  for (const File& file : filesInTextOrder(headers)) {
-    const ByteView content = archive->members[file.place].bytes.subspan(kTarBlock, file.size);
-    switch (file.kind) {
-      case Kind::kPlain: append(package.text, content); break;
-      case Kind::kPdf: {
-        const Pdf& pdf = package.pdfs.emplace_back(unpackPdf(content));
-        append(package.text, pdf.frame);
-        for (const PdfStream& stream : pdf.streams) append(package.text, stream.content);
-        break;
-      }
-      case Kind::kGif: {
-        auto gif = unpackGif(content);
-        if (!gif) return std::nullopt;
-        append(package.text, gif->frame);
-        package.gifs.push_back(std::move(*gif));
-        break;
-      }
+  for (const TarMember& member : archive->members) append(package.headers, member.bytes.first(kTarBlock));
+  const FileLists files = sortFiles(package.headers);
+  const auto contentOf = [&](const File& file) {
+    return archive->members[file.place].bytes.subspan(kTarBlock, file.size);
+  };
+  for (const File& file : files.text) {
+    if (!isPdf(file)) {
+      append(package.text, contentOf(file));
+      continue;
     }
+    const Pdf& pdf = package.pdfs.emplace_back(unpackPdf(contentOf(file)));
+    append(package.text, pdf.frame);
+    for (const PdfStream& stream : pdf.streams) append(package.text, stream.content);
   }
+  for (const File& file : files.tables) append(package.tables, contentOf(file));
+  for (const File& file : files.gifs) {
+    auto gif = unpackGif(contentOf(file));
+    if (!gif) return std::nullopt;
+    append(package.frames, gif->frame);
+    package.gifs.push_back(std::move(*gif));
+  }
+  planText(package);
   if (!std::ranges::equal(packUp(package, tar.size()), tar)) return std::nullopt;
   return package;
 }
 
 Bytes packUp(const Package& package, std::size_t size) {
-  const ByteView text = package.text;
-  const std::size_t headersSize = package.files * kTarBlock;
-  const std::vector<File> files = filesInTextOrder(text.first(headersSize));
-
-  std::vector<std::size_t> starts(package.files + 1);
-  for (const File& file : files) starts[file.place + 1] = (1 + blocksFor(file.size)) * kTarBlock;
-  for (std::size_t i = 0; i < package.files; ++i) starts[i + 1] += starts[i];
+  const std::size_t count = package.headers.size() / kTarBlock;
+  const FileLists files = sortFiles(package.headers);
+  std::vector<std::size_t> starts(count + 1);
+  for (const auto* list : {&files.text, &files.tables, &files.gifs}) {
+    for (const File& file : *list) starts[file.place + 1] = (1 + blocksFor(file.size)) * kTarBlock;
+  }
+  for (std::size_t i = 0; i < count; ++i) starts[i + 1] += starts[i];
 
   Bytes tar(size);  // zero wherever there is nothing else
-  const auto put = [&](std::size_t start, ByteView content) {
-    std::ranges::copy(content.first(std::min(content.size(), size - start)),
-                      tar.begin() + static_cast<std::ptrdiff_t>(start));
+  const auto put = [&](const File& file, ByteView content) {
+    const auto start = tar.begin() + static_cast<std::ptrdiff_t>(starts[file.place]);
+    std::ranges::copy(content.first(std::min(content.size(), file.size)), std::ranges::copy(file.header, start).out);
   };
-  std::size_t position = headersSize;
-  auto pdf = package.pdfs.begin();
-  auto gif = package.gifs.begin();
-  for (const File& file : files) {
-    put(starts[file.place], file.header);
-    const std::size_t start = starts[file.place] + kTarBlock;
-    switch (file.kind) {
-      case Kind::kPlain:
-        put(start, text.subspan(position, file.size));
-        position += file.size;
-        break;
-      case Kind::kPdf: put(start, packPdf(*pdf++)); break;
-      case Kind::kGif: put(start, packGif(*gif++)); break;
+  const auto putAll = [&](const std::vector<File>& list, ByteView contents) {
+    auto pdf = package.pdfs.begin();
+    for (const File& file : list) {
+      std::size_t used = file.size;
+      if (isPdf(file)) {
+        put(file, packPdf(*pdf));
+        used = pdf->frame.size();
+        for (const PdfStream& stream : pdf->streams) used += stream.content.size();
+        ++pdf;
+      } else {
+        put(file, contents.first(used));
+      }
+      contents = contents.subspan(used);
     }
-  }
+  };
+  putAll(files.text, package.text);
+  putAll(files.tables, package.tables);
+  for (std::size_t i = 0; i < files.gifs.size(); ++i) put(files.gifs[i], packGif(package.gifs[i]));
   return tar;
 }
 
-void readText(Package& package) {
-  const ByteView text = package.text;
-  std::size_t position = package.files * kTarBlock;
-  const auto take = [&](Bytes& part) {
-    const ByteView bytes = text.subspan(position, part.size());
-    std::ranges::copy(bytes, part.begin());
-    position += part.size();
+void planText(Package& package) {
+  const FileLists files = sortFiles(package.headers);
+  std::size_t end = 0;
+  const auto add = [&](std::size_t size, TextKind kind) {
+    end += size;
+    if (size > 0) package.sections.push_back({end, kind});
   };
   auto pdf = package.pdfs.begin();
-  for (const File& file : filesInTextOrder(text.first(position))) {
-    switch (file.kind) {
-      case Kind::kPlain: position += file.size; break;
-      case Kind::kPdf:
-        take(pdf->frame);
-        for (PdfStream& stream : pdf->streams) take(stream.content);
-        ++pdf;
-        break;
-      case Kind::kGif:
-        package.gifs.push_back(readGifFrame(text.subspan(position)).value());
-        position += package.gifs.back().frame.size();
-        break;
+  for (const File& file : files.text) {
+    if (!isPdf(file)) {
+      add(file.size, textKindOf(file.name));
+      continue;
     }
+    add(pdf->frame.size(), TextKind::kPdfFrame);
+    for (const PdfStream& stream : pdf->streams) add(stream.content.size(), TextKind::kPdfPage);
+    ++pdf;
+  }
+  package.text.resize(end);
+  std::size_t tables = 0;
+  for (const File& file : files.tables) tables += file.size;
+  package.tables.resize(tables);
+}
+
+void readFrames(Package& package) {
+  for (ByteView left = package.frames; !left.empty(); left = left.subspan(package.gifs.back().frame.size())) {
+    package.gifs.push_back(readGifFrame(left).value());
+  }
+}
+
+void readPdfs(Package& package) {
+  std::size_t section = 0;
+  const auto read = [&](Bytes& part) {
+    if (part.empty()) return;
+    const std::size_t start = package.sections[section++].end - part.size();
+    std::copy_n(package.text.begin() + static_cast<std::ptrdiff_t>(start), part.size(), part.begin());
+  };
+  for (Pdf& pdf : package.pdfs) {
+    while (package.sections[section].kind != TextKind::kPdfFrame) ++section;
+    read(pdf.frame);
+    for (PdfStream& stream : pdf.streams) read(stream.content);
   }
 }
 

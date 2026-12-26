@@ -53,12 +53,20 @@ add_library(silpack_files
   src/files/nci/smiles_coder.cpp
   src/files/osdb/osdb_format.cpp
   src/files/osdb/test_table.cpp
+  src/files/samba/code_state.cpp
   src/files/samba/deflate.cpp
   src/files/samba/gif.cpp
+  src/files/samba/letter_match.cpp
+  src/files/samba/markup_state.cpp
   src/files/samba/package.cpp
   src/files/samba/pdf.cpp
+  src/files/samba/pdf_page.cpp
   src/files/samba/picture_coder.cpp
   src/files/samba/samba_format.cpp
+  src/files/samba/section.cpp
+  src/files/samba/text_contexts.cpp
+  src/files/samba/text_model.cpp
+  src/files/samba/text_state.cpp
   src/files/sao/motion_model.cpp
   src/files/sao/sao_format.cpp
   src/files/sao/source_grid.cpp
