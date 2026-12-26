@@ -9,13 +9,14 @@
 #include "files/nci/layout_coder.h"
 #include "files/nci/molecule.h"
 #include "files/nci/skeleton.h"
+#include "files/nci/smiles_coder.h"
 
 namespace silpack::nci {
 
 // Codes molecules one after another, in either direction.
 class MoleculeCoder {
  public:
-  explicit MoleculeCoder(SymbolCoder& coder) : coder_(coder), layout_(coder) {}
+  explicit MoleculeCoder(SymbolCoder& coder) : coder_(coder), smiles_(coder), layout_(coder) {}
 
   /// Compressing: codes `molecule`. Decompressing: fills it in.
   void code(Molecule& molecule);
@@ -24,7 +25,7 @@ class MoleculeCoder {
   void codeCatalogNumbers(Molecule& molecule);
 
   // Regular molecules, piece by piece.
-  void codeSkeleton(Molecule& molecule);
+  Skeleton codeSkeleton(Molecule& molecule);
   void codeAtom(Skeleton& skeleton, const Skeleton& whole, int i);
   void codeBondList(const Skeleton& skeleton, std::vector<Bond>& bonds);
   void codeHydrogens(const Skeleton& skeleton, const std::vector<int>& parents, Molecule& molecule);
@@ -49,7 +50,8 @@ class MoleculeCoder {
   NumberModel count_;
   SymbolModel comment_{{.bits = 7, .contexts = 4}};
   SymbolModel cas_{{.bits = 7, .contexts = 4}};
-  SymbolModel smiles_{{.bits = 7, .contexts = 6, .tableBits = 20}};
+  SmilesCoder smiles_;
+  SymbolModel smilesText_{{.bits = 7, .contexts = 6, .tableBits = 20}};
 
   SymbolModel regular_{{.bits = 1, .contexts = 1}};
   SymbolModel links_{{.bits = 3, .contexts = 5}};

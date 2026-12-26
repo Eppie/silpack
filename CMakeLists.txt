@@ -49,6 +49,7 @@ add_library(silpack_files
   src/files/nci/molecule_coder.cpp
   src/files/nci/nci_format.cpp
   src/files/nci/skeleton.cpp
+  src/files/nci/smiles_coder.cpp
   src/files/xml/data_contexts.cpp
   src/files/xml/member_order.cpp
   src/files/xml/player_record.cpp

@@ -1,6 +1,7 @@
 #include "files/nci/molecule_coder.h"
 
 #include <algorithm>
+#include <optional>
 #include <utility>
 
 #include "core/hash.h"
@@ -18,15 +19,18 @@ int MoleculeCoder::codeSmall(SymbolModel& model, int value, std::initializer_lis
 
 void MoleculeCoder::code(Molecule& molecule) {
   codeCatalogNumbers(molecule);
+  std::optional<Skeleton> skeleton;
   if (codeSmall(regular_, isRegular(molecule), {0})) {
-    codeSkeleton(molecule);
+    skeleton = codeSkeleton(molecule);
   } else {
     codeAtoms(molecule);
     codeBonds(molecule);
   }
   codeZeroSigns(molecule);
   codeProperties(molecule);
-  codeText(molecule.smiles, smiles_);
+  if (!skeleton || !smiles_.code(*skeleton, countHydrogens(*skeleton, molecule), molecule.smiles)) {
+    codeText(molecule.smiles, smilesText_);
+  }
   codeHash(molecule);
   previous_ = molecule;
 }
@@ -42,7 +46,7 @@ void MoleculeCoder::codeCatalogNumbers(Molecule& molecule) {
   codeText(molecule.casNumber, cas_);
 }
 
-void MoleculeCoder::codeSkeleton(Molecule& molecule) {
+Skeleton MoleculeCoder::codeSkeleton(Molecule& molecule) {
   // What the compressor knows and the decompressor finds out.
   Skeleton whole;
   const int heavyAtoms = countHeavyAtoms(molecule);
@@ -74,6 +78,7 @@ void MoleculeCoder::codeSkeleton(Molecule& molecule) {
   }
   codeHydrogens(skeleton, hydrogenParents, molecule);
   layout_.code(skeleton, molecule);
+  return skeleton;
 }
 
 /// Adds atom `i` to `skeleton`, with its bonds to earlier atoms.

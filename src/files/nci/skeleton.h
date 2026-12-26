@@ -58,4 +58,7 @@ inline constexpr int kMaxHydrogens = 7;  // of an atom
 /// The number of atoms other than hydrogen. They come first in a regular molecule.
 int countHeavyAtoms(const Molecule& molecule);
 
+/// The number of hydrogens on each of the other atoms of a regular molecule.
+std::vector<int> countHydrogens(const Skeleton& skeleton, const Molecule& molecule);
+
 }  // namespace silpack::nci

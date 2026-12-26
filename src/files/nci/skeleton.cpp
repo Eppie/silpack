@@ -35,6 +35,14 @@ int countHeavyAtoms(const Molecule& molecule) {
       std::ranges::count_if(molecule.atoms, [](const Atom& a) { return a.element != kHydrogen; }));
 }
 
+std::vector<int> countHydrogens(const Skeleton& skeleton, const Molecule& molecule) {
+  std::vector<int> counts(static_cast<std::size_t>(skeleton.size()));
+  for (const Bond& bond : molecule.bonds) {
+    if (bond.to >= skeleton.size()) ++counts[static_cast<std::size_t>(bond.from)];
+  }
+  return counts;
+}
+
 bool isRegular(const Molecule& molecule) {
   const int heavyAtoms = countHeavyAtoms(molecule);
   const int atoms = static_cast<int>(molecule.atoms.size());
