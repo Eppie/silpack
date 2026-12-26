@@ -4,8 +4,12 @@ A lossless compressor for the Silesia corpus, written from scratch in C++20 with
 dependencies. One binary compresses any file, but only the size of the corpus files
 matters for design decisions.
 
-`xml` has a model of its own, which takes it from 5,345,280 to 214,369 bytes. Every other
-file goes through the shared core alone.
+| File | Original | Compressed | Core alone |
+|---|---|---|---|
+| `xml` | 5,345,280 | 214,369 | 281,289 |
+| `nci` | 33,553,445 | 321,160 | 942,753 |
+
+These two have code of their own. Every other file goes through the shared core alone.
 
 ## Build and run
 
@@ -17,7 +21,7 @@ build/silpack c ../xml xml.xpk      # compress
 build/silpack d xml.xpk xml.out     # decompress
 ```
 
-`xml` takes about two minutes and 8 GB of memory in each direction.
+`xml` takes about two minutes and 8 GB of memory in each direction. `nci` takes 4 seconds.
 
 ## How it works
 
@@ -39,6 +43,7 @@ treatment.
 | `input/` | What is known about the input so far: `History` for any file, `WordState` for text, `TarState` for tars. Also splits tars into files |
 | `contexts/` | The contexts, which decide what counts as "the same situation" |
 | `model/` | Learns from the contexts, and blends their predictions |
+| `symbols/` | An alternative to predicting bytes: codes small numbers, each with contexts chosen by the caller |
 | `file_format.h`, `file_model.h` | The interfaces that a file-specific half implements |
 
 A context boils everything known about the input down to one number. Positions with the same
@@ -64,6 +69,10 @@ number share statistics. Every file gets the contexts in `shared_contexts`. Thos
    this can start empty.
 4. Add the format to the end of the list in `src/files/all_formats.cpp`.
 
+A file that is better described by facts than by bytes can override `encode()` and
+`decode()` of `FileFormat` instead of steps 2 and 3, and code the facts with a
+`SymbolCoder`. `nci` does this.
+
 ### `xml`
 
 `xml` is a tar of 21 XML files. `XmlFormat` puts them in a different order: the W3C
@@ -77,13 +86,28 @@ and words, and knows some particular files:
   runs from the ERA and innings, and relates the other numbers to each other. The second
   file repeats most of the first.
 
+### `nci`
+
+`nci` is a list of 8,964 molecules: atoms with their positions in a drawing, bonds, and
+some catalog entries. `NciFormat` reads each record as a `Molecule` and `MoleculeCoder`
+codes only what cannot be worked out:
+
+- **`Skeleton`** has the atoms other than hydrogen, and how they are connected. Each atom is
+  coded with its bonds to earlier ones. Hydrogens follow as a count per atom.
+- **`LayoutCoder`** codes the drawing. Each atom has a place relative to one it is bonded to,
+  picked from a list of shapes that is learned along the way.
+- **The rest** is the order of the bonds, catalog numbers, SMILES and hash.
+
+A record that is not exactly what `writeRecord()` would produce is coded as text.
+
 ## Reproducibility
 
 The decompressor must compute exactly the same floating-point numbers as the compressor.
 The build turns off automatic fused multiply-add, and `Mixer` spells out its own. `log` and
 `exp` come from the system's math library, so use the same build for both directions.
 
-## Explainer
+## Explainers
 
-`docs/architecture.html` shows the whole design, with what each part predicted at real
-positions in `xml`.
+- `docs/architecture.html` shows the core and `xml`, with what each part predicted at real
+  positions in the file.
+- `docs/nci.html` shows how `nci` is compressed, and what each step was worth.
