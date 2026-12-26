@@ -75,7 +75,9 @@ int main(int argc, char** argv) {
   }
   for (int i = 1; i < argc; ++i) {
     std::ifstream file(argv[i], std::ios::binary);
-    ok &= file.good() && roundTrips(argv[i], Bytes(std::istreambuf_iterator<char>(file), {}));
+    const Bytes contents(std::istreambuf_iterator<char>(file), {});
+    if (contents.empty()) std::printf("FAIL  %s: missing, empty or a folder\n", argv[i]);
+    ok &= !contents.empty() && roundTrips(argv[i], contents);
   }
   return ok ? 0 : 1;
 }

@@ -34,6 +34,7 @@ add_library(silpack_core
   src/core/model/mixer_layer.cpp
   src/core/model/neural_net.cpp
   src/core/model/sequence_network.cpp
+  src/core/symbols/blended_symbol_model.cpp
   src/core/symbols/candidate_scorer.cpp
   src/core/symbols/field_model.cpp
   src/core/symbols/guided_model.cpp
@@ -52,6 +53,25 @@ target_compile_options(silpack_core PUBLIC
 # What is specific to particular files. The core must not depend on this.
 add_library(silpack_files
   src/files/all_formats.cpp
+  src/files/mozilla/charset_tables.cpp
+  src/files/mozilla/code_coder.cpp
+  src/files/mozilla/deflate.cpp
+  src/files/mozilla/gif.cpp
+  src/files/mozilla/guessed_number.cpp
+  src/files/mozilla/jump_hints.cpp
+  src/files/mozilla/library.cpp
+  src/files/mozilla/link_order.cpp
+  src/files/mozilla/manifest_coder.cpp
+  src/files/mozilla/mozilla_format.cpp
+  src/files/mozilla/name_model.cpp
+  src/files/mozilla/object_coder.cpp
+  src/files/mozilla/object_file.cpp
+  src/files/mozilla/package.cpp
+  src/files/mozilla/picture_coder.cpp
+  src/files/mozilla/record_coder.cpp
+  src/files/mozilla/relocation_coder.cpp
+  src/files/mozilla/text_model.cpp
+  src/files/mozilla/zip.cpp
   src/files/mr/dicom.cpp
   src/files/mr/error_shape.cpp
   src/files/mr/local_least_squares.cpp
@@ -152,5 +172,6 @@ add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")
 add_test(NAME osdb COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../osdb")
 add_test(NAME samba COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../samba")
 add_test(NAME sao COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../sao")
+add_test(NAME mozilla COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../mozilla")
 add_test(NAME ooffice COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../ooffice")
 add_test(NAME x-ray COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../x-ray")

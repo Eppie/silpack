@@ -8,6 +8,7 @@ matters for design decisions.
 |---|---|---|---|
 | `xml` | 5,345,280 | 214,146 | 280,901 |
 | `nci` | 33,553,445 | 270,016 | 942,544 |
+| `mozilla` | 51,220,480 | 4,846,232 | 11,208,073 |
 | `mr` | 9,970,564 | 1,271,475 | 2,087,333 |
 | `ooffice` | 6,152,192 | 1,039,278 | 1,839,235 |
 | `osdb` | 10,085,684 | 76 | 2,139,972 |
@@ -29,7 +30,8 @@ build/silpack d xml.xpk xml.out     # decompress
 
 `xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds,
 `sao` takes 6, and `osdb` less than one. `mr` takes about two minutes and 2 GB, `x-ray` 2 to 3
-minutes and 0.5 GB, `ooffice` 4 to 5 minutes and 16 GB, and `samba` 10 minutes and 26 GB.
+minutes and 0.5 GB, `ooffice` 4 to 5 minutes and 16 GB, `mozilla` 3 to 4 minutes and 15 GB, and
+`samba` 10 minutes and 26 GB.
 
 ## How it works
 
@@ -93,6 +95,25 @@ and words, and knows some particular files:
 - **`stats1.xml` and `stats2.xml`** are baseball statistics. `PlayerRecord` works out earned
   runs from the ERA and innings, and relates the other numbers to each other. The second
   file repeats most of the first.
+
+### `mozilla`
+
+`mozilla` is a tar of the Mozilla browser for Tru64 UNIX on the Alpha processor: programs and
+libraries, zip archives, pictures and text. `MozillaFormat` takes it apart, including the zips
+inside, and codes each kind of content in a stream of its own:
+
+- **`CodeCoder`** codes machine code one instruction at a time, field by field. It keeps track
+  of registers, jump targets, and which function or variable an address stands for.
+- **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names. The linker
+  sorted the relocations with an old, unstable quicksort. `findLinkOrder()` searches for the
+  order they had before, which is much easier to predict, and sorting again restores the file.
+- **`PictureCoder`** codes GIF pictures as pixels. `packGif()` repeats the choices of the
+  original encoder, so the same bytes come out.
+- **`CharsetCoder`** codes the tables that convert between character sets. Most come in pairs
+  that are inverse to each other, so the second one follows from the first.
+- **`NameModel` and `TextModel`** add contexts for the names of C++ symbols and for text.
+
+Anything that cannot be rebuilt exactly is coded as plain bytes.
 
 ### `mr`
 

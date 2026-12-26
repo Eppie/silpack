@@ -1,0 +1,489 @@
+#include "files/mozilla/object_coder.h"
+
+#include <algorithm>
+#include <array>
+#include <atomic>
+#include <future>
+#include <optional>
+#include <string_view>
+#include <unordered_map>
+#include <utility>
+
+#include "core/hash.h"
+#include "files/mozilla/alpha.h"
+#include "files/mozilla/guessed_number.h"
+#include "files/mozilla/jump_hints.h"
+#include "files/mozilla/link_order.h"
+#include "files/mozilla/record_coder.h"
+#include "files/mozilla/relocation_coder.h"
+
+namespace silpack::mozilla {
+namespace {
+
+using std::uint32_t;
+using std::uint64_t;
+
+constexpr std::size_t kMaxSections = 30;
+constexpr std::array<std::string_view, 6> kDataSections = {".data",  ".rdata", ".sdata",
+                                                           ".xdata", ".lit8",  ".lit4"};
+// Coded together with others, or derived from them.
+constexpr std::array<std::string_view, 9> kTables = {".dynstr", ".rconst", ".dynsym", ".rel.dyn", ".got",
+                                                     ".pdata",  ".hash",   ".msym",   ".text"};
+
+bool isData(const Section& section) {
+  return std::ranges::find(kDataSections, section.name) != kDataSections.end();
+}
+bool isTable(const Section& section) { return std::ranges::find(kTables, section.name) != kTables.end(); }
+
+std::span<std::uint8_t> partOf(Bytes& contents, const Section& section) {
+  return std::span(contents).subspan(section.offset, section.size);
+}
+
+// The table of symbols. Most of its values come in some order.
+class SymbolTableCoder {
+ public:
+  explicit SymbolTableCoder(SymbolCoder& coder) : coder_(coder) {}
+
+  void code(Bytes& contents, const ObjectLayout& layout) {
+    const Section& table = layout.section(".dynsym");
+    const ByteView text = sectionBytes(contents, layout, ".dynstr");
+    ends_.clear();
+    previous_ = {};
+    std::size_t next = 0;
+    for (std::size_t i = 0; i < table.size / Library::kSymbolSize; ++i) {
+      const std::size_t entry = table.offset + i * Library::kSymbolSize;
+      const auto codeField = [&](std::size_t offset, std::size_t size, GuessedNumber& model,
+                                 GuessedNumber::Guesses guesses, std::initializer_list<uint64_t> contexts) {
+        const uint64_t value =
+            model.code(coder_, readNumber(contents, entry + offset, size), size, guesses, contexts);
+        writeNumber(contents, entry + offset, size, value);
+        return value;
+      };
+      const std::size_t start = codeField(0, 4, starts_, {next}, {0});
+      const auto begin = text.begin() + static_cast<std::ptrdiff_t>(std::min(start, text.size()));
+      const std::string_view name(reinterpret_cast<const char*>(text.data()) + (begin - text.begin()),
+                                  static_cast<std::size_t>(std::find(begin, text.end(), 0) - begin));
+      next = start + name.size() + 1;
+      const auto follower = unusedNext_.find(unused_);
+      const uint64_t unused = codeField(
+          4, 4, unusedModel_,
+          {follower == unusedNext_.end() ? std::nullopt : std::optional<uint64_t>(follower->second), 0},
+          {unused_, i < 14});
+      unusedNext_[unused_] = static_cast<uint32_t>(unused);
+      unused_ = static_cast<uint32_t>(unused);
+      const uint64_t nameHash = hashText(name);
+      const uint64_t prefix = hashText(name.substr(0, 5));
+      Known& known = known_[nameHash];
+      Symbol symbol;
+      const uint64_t kinds =
+          codeField(20, 4, kinds_, {previous_.kind | previous_.section << 16, known.kinds, kindOf_[prefix]},
+                    {hashOf({previous_.kind, previous_.section, prefix}),
+                     hashOf({known.kinds.value_or(0), previous_.kind, previous_.section}),
+                     std::min<std::size_t>(i, 14), hashOf({prefix})});
+      kindOf_[prefix] = kinds;
+      symbol.kind = static_cast<uint32_t>(kinds & 0xFFFF);
+      symbol.section = static_cast<uint32_t>(kinds >> 16);
+      symbol.size =
+          static_cast<uint32_t>(codeField(16, 4, sizes_, {known.size, 0, previous_.size},
+                                          {kinds, hashOf({kinds, prefix}), hashOf({kinds, previous_.size})}));
+      if (!symbol.isProcedure()) {
+        uint64_t& last = ends_[hashOf({symbol.section, prefix})];
+        const uint64_t end = previous_.value + previous_.size;
+        const uint64_t address = i < 14 ? layout.section(name).address : 0;
+        const uint64_t value = readNumber(contents, entry + 8, 8);
+        const auto guess = values_.codeGuess(coder_, value,
+                                             {address == 0 ? std::nullopt : std::optional(address),
+                                              known.value, end, (end + 7) & ~uint64_t{7}, last, 0},
+                                             {kinds, hashOf({kinds, prefix}), hashOf({kinds, symbol.size}),
+                                              hashOf({kinds, previous_.kind, previous_.section})});
+        // Otherwise, it is a bit after the last one of the same kind.
+        symbol.value =
+            guess ? *guess
+                  : last + distances_.code(coder_, value - last, 8, {}, {kinds, hashOf({kinds, prefix})});
+        writeNumber(contents, entry + 8, 8, symbol.value);
+        last = symbol.value + symbol.size;
+        previous_.value = symbol.value;
+      }
+      known = {.kinds = kinds, .size = symbol.size, .value = symbol.value};
+      previous_.kind = symbol.kind;
+      previous_.section = symbol.section;
+      previous_.size = symbol.size;
+    }
+  }
+
+ private:
+  // About a name in an earlier library.
+  struct Known {
+    std::optional<uint64_t> kinds;
+    std::optional<uint64_t> size;
+    std::optional<uint64_t> value;
+  };
+
+  SymbolCoder& coder_;
+  GuessedNumber starts_{{.guesses = 1, .contexts = 1}};
+  GuessedNumber unusedModel_{{.guesses = 2, .contexts = 2}};
+  GuessedNumber kinds_{{.guesses = 3, .contexts = 4}};
+  GuessedNumber sizes_{{.guesses = 3, .contexts = 3}};
+  GuessedNumber values_{{.guesses = 6, .contexts = 4}};
+  GuessedNumber distances_{{.guesses = 1, .contexts = 2}};
+  std::unordered_map<uint64_t, Known> known_;
+  std::unordered_map<uint64_t, uint64_t> kindOf_;  // by the start of the name
+  std::unordered_map<uint64_t, uint64_t> ends_;
+  std::unordered_map<uint32_t, uint32_t> unusedNext_;
+  uint32_t unused_ = 0;
+  Symbol previous_;
+};
+
+// The table that says where procedures start, and where to find how they save registers.
+class ProcedureTableCoder {
+ public:
+  explicit ProcedureTableCoder(SymbolCoder& coder) : coder_(coder) {}
+
+  void code(Bytes& contents, const Library& library) {
+    const Section& table = library.layout.section(".pdata");
+    const Section& text = library.layout.section(".text");
+    uint64_t target = library.layout.section(".xdata").address - 8;
+    std::size_t next = 0;
+    for (std::size_t i = 0; i < table.size / Library::kProcedureSize; ++i) {
+      const std::size_t entry = table.offset + i * Library::kProcedureSize;
+      const uint64_t address = table.address + i * Library::kProcedureSize;
+      const std::optional<uint64_t> start =
+          next < library.procedures.size()
+              ? std::optional((library.procedures[next] - table.address) & 0xFFFFFFFF)
+              : std::nullopt;
+      const uint64_t begin =
+          starts_.code(coder_, readNumber(contents, entry, 4), 4, {start}, {start.has_value()});
+      writeNumber(contents, entry, 4, begin);
+      if (begin == start) ++next;
+
+      const uint64_t place = table.address + static_cast<uint64_t>(static_cast<std::int32_t>(begin));
+      const uint64_t shape = text.contains(place) ? shapeOf(contents, text.offset + (place - text.address),
+                                                            text.offset + text.size)
+                                                  : 0;
+      const auto pointerTo = [&](uint64_t goal) { return std::optional((goal - address - 4) & 0xFFFFFFFF); };
+      const uint64_t pointer = pointers_.code(
+          coder_, readNumber(contents, entry + 4, 4), 4,
+          {0, pointerTo(target + 8), pointerTo(target), pointerTo(target + 16)}, {shape, shape & 1});
+      writeNumber(contents, entry + 4, 4, pointer);
+      if (pointer != 0) target = address + 4 + static_cast<uint64_t>(static_cast<std::int32_t>(pointer));
+    }
+  }
+
+ private:
+  /// Says how a procedure sets up its stack.
+  static uint64_t shapeOf(ByteView contents, std::size_t offset, std::size_t end) {
+    constexpr std::size_t kInstructions = 8;
+    for (std::size_t i = 0; i < kInstructions && offset + 4 <= end; ++i, offset += 4) {
+      const auto word = static_cast<uint32_t>(readNumber(contents, offset, 4));
+      if (word >> 16 == (kLoadAddress << 10 | kStack << 5 | kStack)) return hashOf({word & 0xFFFF, i}) | 1;
+      if (word >> 26 == kJump) return hashOf({i}) & ~uint64_t{1};
+    }
+    return 2;
+  }
+
+  SymbolCoder& coder_;
+  GuessedNumber starts_{{.guesses = 1, .contexts = 1}};
+  GuessedNumber pointers_{{.guesses = 4, .contexts = 2}};
+};
+
+// The global offset table: addresses of everything that the code refers to in other libraries, or
+// that other libraries may replace.
+class OffsetTableCoder {
+ public:
+  explicit OffsetTableCoder(SymbolCoder& coder) : coder_(coder) {}
+
+  /// Tells about the symbols of a library. It takes all of them before the first table.
+  void addDefinitions(const Library& library) {
+    for (const Symbol& symbol : library.symbols) {
+      if (symbol.section != 0 && symbol.section != kCommon)
+        definitions_.try_emplace(symbol.name, symbol.value);
+    }
+  }
+
+  void code(Bytes& contents, const Library& library) {
+    const Section& table = library.layout.section(".got");
+    uint64_t last = 0;
+    for (std::size_t i = 0; i < table.size / 8; ++i) {
+      const std::size_t entry = table.offset + 8 * i;
+      const auto symbol = library.symbolOfSlot(i);
+      uint64_t value = readNumber(contents, entry, 8);
+      if (symbol) {
+        const Symbol& about = library.symbols[*symbol];
+        const auto before = find(values_, about.name);
+        const auto definition = find(definitions_, about.name);
+        const uint64_t state = hashOf({before.has_value(), before == about.value, definition.has_value(),
+                                       definition == about.value, before == definition});
+        value = named_.code(coder_, value, 8, {before, about.value, definition, 0},
+                            {hashOf({about.section, about.kind, state}), hashOf({state, wasOwn_}),
+                             hashOf({about.name, state})});
+        wasOwn_ = (wasOwn_ << 1 | static_cast<uint32_t>(value == about.value)) & 0xFF;
+        values_[about.name] = value;
+      } else {
+        const auto guess =
+            unnamed_.codeGuess(coder_, value, {last + 0x10000, last, 0}, {std::min<std::size_t>(i, 3)});
+        value = guess ? *guess : last + distances_.code(coder_, value - last, 8, {}, {i == 0});
+        last = value;
+      }
+      writeNumber(contents, entry, 8, value);
+    }
+  }
+
+ private:
+  SymbolCoder& coder_;
+  static constexpr uint32_t kCommon = 0xFFF2;  // for symbols that do not have a place yet
+
+  static std::optional<uint64_t> find(const std::unordered_map<uint32_t, uint64_t>& values, uint32_t name) {
+    const auto found = values.find(name);
+    return found == values.end() ? std::nullopt : std::optional(found->second);
+  }
+
+  GuessedNumber named_{{.guesses = 4, .contexts = 3}};
+  GuessedNumber unnamed_{{.guesses = 3, .contexts = 1}};
+  GuessedNumber distances_{{.guesses = 1, .contexts = 1}};
+  std::unordered_map<uint32_t, uint64_t> values_;       // by name, from earlier tables
+  std::unordered_map<uint32_t, uint64_t> definitions_;  // by name, from the first library with it
+  uint32_t wasOwn_ = 0;  // for the latest slots: whether the library itself has the symbol
+};
+
+/// Whether the table is in the order in which the linker leaves it.
+bool isSorted(std::span<const Relocation> relocations) {
+  return std::ranges::is_sorted(relocations, {}, &Relocation::symbol);
+}
+
+void writeRelocations(Bytes& contents, const ObjectLayout& layout, std::span<const Relocation> relocations) {
+  std::size_t entry = layout.section(".rel.dyn").offset;
+  for (const Relocation& relocation : relocations) {
+    writeNumber(contents, entry, 8, relocation.place);
+    writeNumber(contents, entry + 8, 4, relocation.symbol << 8 | (relocation.type & 0xFF));
+    writeNumber(contents, entry + 12, 4, relocation.unused);
+    entry += Library::kRelocationSize;
+  }
+}
+
+/// Calls `visit` with the offset of every byte in the data sections that is not part of a pointer.
+template <typename Visit>
+void visitRest(ByteView contents, const Library& library, Visit visit) {
+  std::vector<char> isPointer(contents.size());
+  for (const Relocation& relocation : library.readRelocations(contents)) {
+    if (const auto offset = library.layout.offsetOf(relocation.place, 8))
+      std::fill_n(isPointer.begin() + static_cast<std::ptrdiff_t>(*offset), 8, 1);
+  }
+  for (const Section& section : library.layout.sections()) {
+    if (!isData(section)) continue;
+    for (std::size_t i = section.offset; i < section.offset + section.size; ++i) {
+      if (!isPointer[i]) visit(i);
+    }
+  }
+}
+
+}  // namespace
+
+bool isObject(ByteView contents) {
+  if (contents.size() < ObjectLayout::kFixedHeaderSize || contents[0] != 0x83 || contents[1] != 0x01)
+    return false;
+  Library library;
+  const auto layout = ObjectLayout::read(contents);
+  if (!layout || layout->sections().size() > kMaxSections) return false;
+  library.layout = *layout;
+  const auto areZeros = [&](std::size_t begin, std::size_t end) {
+    return std::ranges::all_of(contents.subspan(begin, end - begin),
+                               [](std::uint8_t byte) { return byte == 0; });
+  };
+  std::size_t end = ObjectLayout::headerSize(contents);
+  for (const Section& section : layout->sections()) {
+    if (section.size == 0) continue;
+    if (section.offset < end || !areZeros(end, section.offset)) return false;
+    end = section.offset + section.size;
+  }
+  // Tables may be filled up with zeros at the end.
+  const auto isTableOf = [&](std::string_view name, std::size_t size) {
+    const Section& section = layout->section(name);
+    const std::size_t padding = section.size % size;
+    return areZeros(section.offset + section.size - padding, section.offset + section.size);
+  };
+  NameNumbers numbers;
+  return areZeros(end, contents.size()) && isTableOf(".text", 4) &&
+         isTableOf(".dynsym", Library::kSymbolSize) && isTableOf(".rel.dyn", Library::kRelocationSize) &&
+         isTableOf(".pdata", Library::kProcedureSize) && isTableOf(".got", 8) &&
+         library.readSymbols(contents, numbers);
+}
+
+ObjectCoder::ObjectCoder(const std::vector<File*>& files) {
+  for (const File* file : files) objects_.push_back({.contents = file->contents, .library = {}});
+}
+
+void ObjectCoder::readLibraries() {
+  NameNumbers numbers;
+  for (Object& object : objects_) {
+    object.library.layout = ObjectLayout::read(object.contents).value();
+    object.library.readSymbols(object.contents, numbers);
+    object.library.readProcedures(object.contents);
+  }
+}
+
+Bytes ObjectCoder::takeSections(const char* name) const {
+  Bytes all;
+  for (const Object& object : objects_) {
+    const ByteView part = sectionBytes(object.contents, object.library.layout, name);
+    all.insert(all.end(), part.begin(), part.end());
+  }
+  return all;
+}
+
+void ObjectCoder::codeSymbols(SymbolCoder& coder, ByteView names, ByteView constants) {
+  RecordCoder records(coder);
+  SymbolTableCoder symbols(coder);
+  NameNumbers numbers;
+  for (Object& object : objects_) {
+    records.code(std::span(object.contents).first(ObjectLayout::kFixedHeaderSize), 1);
+    const std::size_t headerSize = ObjectLayout::headerSize(object.contents);
+    records.code(std::span(object.contents)
+                     .subspan(ObjectLayout::kFixedHeaderSize, headerSize - ObjectLayout::kFixedHeaderSize),
+                 2);
+    ObjectLayout& layout = object.library.layout;
+    layout = ObjectLayout::read(object.contents).value();
+    const auto put = [&](ByteView& from, const char* name) {
+      const Section& section = layout.section(name);
+      std::ranges::copy(from.first(section.size), partOf(object.contents, section).begin());
+      from = from.subspan(section.size);
+    };
+    put(names, ".dynstr");
+    put(constants, ".rconst");
+    for (const Section& section : layout.sections()) {
+      if (section.size > 0 && !isData(section) && !isTable(section))
+        records.code(partOf(object.contents, section), hashText(section.name));
+    }
+    symbols.code(object.contents, layout);
+    object.library = {.layout = layout};
+    object.library.readSymbols(object.contents, numbers);
+  }
+}
+
+void ObjectCoder::codeInstructions(SymbolCoder& coder) {
+  CodeCoder instructions(coder);
+  NameNumbers numbers;
+  for (Object& object : objects_) {
+    Library& library = object.library;
+    CodeSection code = readCode(object.contents, library, numbers);
+    removeJumpHints(code);
+    instructions.code(code);
+    // The hints have to wait for the global offset table.
+    std::size_t offset = library.layout.section(".text").offset;
+    for (const uint32_t word : code.words) {
+      writeNumber(object.contents, offset, 4, word);
+      offset += 4;
+    }
+    library.procedures = std::move(code.procedures);
+    auto function = code.functions.begin();
+    for (Symbol& symbol : library.symbols) {
+      if (symbol.isProcedure()) symbol.value = (function++)->address;
+    }
+  }
+}
+
+// It takes a while to find out about the order of the relocations, so a few threads share the work.
+std::vector<std::vector<Relocation>> ObjectCoder::findOrders() const {
+  constexpr std::size_t kThreads = 3;
+  std::vector<std::vector<Relocation>> orders(objects_.size());
+  std::atomic<std::size_t> next = 0;
+  std::vector<std::future<void>> threads;
+  for (std::size_t t = 0; t < kThreads; ++t) {
+    threads.push_back(std::async(std::launch::async, [&] {
+      for (std::size_t i = next++; i < objects_.size(); i = next++) {
+        orders[i] = objects_[i].library.readRelocations(objects_[i].contents);
+        if (isSorted(orders[i])) orders[i] = findLinkOrder(orders[i]);
+      }
+    }));
+  }
+  for (auto& thread : threads) thread.get();
+  return orders;
+}
+
+void ObjectCoder::codePointers(SymbolCoder& coder) {
+  const std::vector<std::vector<Relocation>> orders = findOrders();
+  ProcedureTableCoder procedures(coder);
+  RelocationCoder relocationCoder(coder);
+  OffsetTableCoder offsets(coder);
+  RecordCoder records(coder);
+  GuessedNumber leftOver({.guesses = 1, .contexts = 1});
+  uint64_t lastLeftOver = 0;
+  // Only the code could tell where procedures are. Some others are left.
+  for (Object& object : objects_) {
+    const Section& table = object.library.layout.section(".dynsym");
+    for (std::size_t i = 0; i < object.library.symbols.size(); ++i) {
+      Symbol& symbol = object.library.symbols[i];
+      if (!symbol.isProcedure()) continue;
+      const std::size_t entry = table.offset + i * Library::kSymbolSize + 8;
+      if (!std::ranges::binary_search(object.library.procedures, symbol.value)) {
+        symbol.value =
+            leftOver.code(coder, readNumber(object.contents, entry, 8), 8, {lastLeftOver + 32}, {0});
+        lastLeftOver = symbol.value;
+      }
+      writeNumber(object.contents, entry, 8, symbol.value);
+    }
+    offsets.addDefinitions(object.library);
+  }
+  for (std::size_t i = 0; i < objects_.size(); ++i) {
+    Bytes& contents = objects_[i].contents;
+    const Library& library = objects_[i].library;
+    const ObjectLayout& layout = library.layout;
+    procedures.code(contents, library);
+
+    std::vector<Relocation> relocations = orders[i];
+    const bool sorts = coder.codeEvenly(isSorted(library.readRelocations(contents)), 1) != 0;
+    relocationCoder.code(relocations, library, sectionBytes(contents, layout, ".rconst"));
+    for (const Relocation& relocation : relocations) {
+      if (const auto offset = layout.offsetOf(relocation.place, 8))
+        writeNumber(contents, *offset, 8, relocation.value);
+    }
+    if (sorts) sortLikeLinker(relocations);
+    writeRelocations(contents, layout, relocations);
+
+    offsets.code(contents, library);
+
+    const auto codeDerived = [&](const char* name, const Bytes& expected) {
+      const auto part = partOf(contents, layout.section(name));
+      if (coder.codeEvenly(std::ranges::equal(part, expected), 1) != 0) {
+        std::ranges::copy(expected, part.begin());
+      } else {
+        records.code(part, hashText(name));
+      }
+    };
+    codeDerived(".hash", library.makeHashSection());
+    codeDerived(".msym", library.makeSymbolHashSection(sectionBytes(contents, layout, ".rel.dyn")));
+  }
+}
+
+Bytes ObjectCoder::takeRest() const {
+  Bytes rest;
+  for (const Object& object : objects_)
+    visitRest(object.contents, object.library,
+              [&](std::size_t offset) { rest.push_back(object.contents[offset]); });
+  return rest;
+}
+
+void ObjectCoder::putRest(ByteView rest) {
+  auto next = rest.begin();
+  for (Object& object : objects_) {
+    visitRest(object.contents, object.library, [&](std::size_t offset) {
+      if (next != rest.end()) object.contents[offset] = *next++;
+    });
+  }
+}
+
+void ObjectCoder::moveTo(const std::vector<File*>& files) {
+  NameNumbers numbers;
+  for (std::size_t i = 0; i < files.size(); ++i) {
+    // By now, all that calls depend on is known.
+    CodeSection code = readCode(objects_[i].contents, objects_[i].library, numbers);
+    restoreJumpHints(code);
+    std::size_t offset = objects_[i].library.layout.section(".text").offset;
+    for (const uint32_t word : code.words) {
+      writeNumber(objects_[i].contents, offset, 4, word);
+      offset += 4;
+    }
+    files[i]->contents = std::move(objects_[i].contents);
+  }
+}
+
+}  // namespace silpack::mozilla

@@ -2,6 +2,7 @@
 
 #include <array>
 
+#include "files/mozilla/mozilla_format.h"
 #include "files/mr/mr_format.h"
 #include "files/nci/nci_format.h"
 #include "files/ooffice/ooffice_format.h"
@@ -22,8 +23,9 @@ FormatList allFormats() {
   static const xray::XrayFormat kXray;
   static const mr::MrFormat kMr;
   static const ooffice::OofficeFormat kOoffice;
-  static const std::array<const FileFormat*, 8> kFormats = {&kXml,   &kNci,  &kSao, &kOsdb,
-                                                             &kSamba, &kXray, &kMr,  &kOoffice};
+  static const mozilla::MozillaFormat kMozilla;
+  static const std::array<const FileFormat*, 9> kFormats = {
+      &kXml, &kNci, &kSao, &kOsdb, &kSamba, &kXray, &kMr, &kOoffice, &kMozilla};
   return kFormats;
 }
 

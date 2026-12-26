@@ -1,0 +1,390 @@
+#include "files/mozilla/link_order.h"
+
+#include <algorithm>
+#include <cstddef>
+#include <map>
+#include <numeric>
+#include <random>
+#include <utility>
+
+namespace silpack::mozilla {
+namespace {
+
+/// Quicksort as in the seventh edition of UNIX: the middle element is the pivot, and everything
+/// equal to it gathers around it.
+template <typename T, typename Key>
+void quicksort(std::span<T> items, Key key) {
+  while (items.size() > 1) {
+    const auto rotate = [&](std::size_t a, std::size_t b, std::size_t c) {
+      const T first = items[a];
+      items[a] = items[c];
+      items[c] = items[b];
+      items[b] = first;
+    };
+    std::size_t low = items.size() / 2;  // items[low..high] are equal to the pivot
+    std::size_t high = low;
+    std::size_t left = 0;
+    std::size_t right = items.size() - 1;
+    bool goesLeft = true;
+    for (;;) {
+      if (goesLeft && left < low) {
+        if (key(items[left]) == key(items[low])) {
+          std::swap(items[left], items[--low]);
+          continue;
+        }
+        if (key(items[left]) < key(items[low])) {
+          ++left;
+          continue;
+        }
+      }
+      goesLeft = false;
+      if (right > high) {
+        if (key(items[high]) == key(items[right])) {
+          std::swap(items[++high], items[right]);
+        } else if (key(items[high]) < key(items[right])) {
+          --right;
+        } else if (left == low) {
+          rotate(left, ++high, right);
+          left = ++low;
+        } else {
+          std::swap(items[left++], items[right--]);
+          goesLeft = true;
+        }
+        continue;
+      }
+      if (left == low) break;
+      rotate(right, --low, left);
+      right = --high;
+      goesLeft = true;
+    }
+    quicksort(items.first(low), key);
+    items = items.subspan(high + 1);
+  }
+}
+
+/// How relocations move when they are sorted only depends on their symbols. So for any guess at the
+/// order before that, its symbols tell where each relocation came from. Guesses and results are
+/// numbers of relocations in `sorted`.
+std::vector<std::uint32_t> undoSort(std::span<const Relocation> sorted,
+                                    std::span<const std::uint32_t> guess) {
+  struct Item {
+    std::uint32_t symbol;
+    std::uint32_t origin;
+  };
+  std::vector<Item> items(guess.size());
+  for (std::uint32_t i = 0; i < items.size(); ++i) items[i] = {sorted[guess[i]].symbol, i};
+  quicksort(std::span(items), [](const Item& item) { return item.symbol; });
+  std::vector<std::uint32_t> order(items.size());
+  for (std::uint32_t i = 0; i < items.size(); ++i) order[items[i].origin] = i;
+  return order;
+}
+
+/// Counts the places that come after a later one of the same section.
+std::size_t countDescents(std::span<const Relocation> sorted, std::span<const std::uint32_t> order) {
+  std::map<std::uint32_t, std::uint64_t> last;
+  std::size_t descents = 0;
+  for (const std::uint32_t number : order) {
+    std::uint64_t& place = last[sorted[number].section];
+    descents += sorted[number].place < place;
+    place = sorted[number].place;
+  }
+  return descents;
+}
+
+// Looks for the order of the linker. Most places are in one section, and ascend there. What is
+// unknown is after how many of those each place of the other sections comes. Usually there are only
+// a few points where the linker went on to another section and back.
+class LinkOrderSearch {
+ public:
+  explicit LinkOrderSearch(std::span<const Relocation> sorted);
+
+  /// Returns the numbers of the relocations in `sorted`, in the best order found.
+  std::vector<std::uint32_t> run();
+
+ private:
+  struct Item {
+    std::uint32_t symbol;
+    std::uint32_t number;
+  };
+  // A place outside of the main section.
+  struct Other {
+    std::uint32_t number;
+    std::size_t position;  // how many of the main section come before it
+  };
+  // A change of some positions, so that it can be undone.
+  struct Move {
+    std::size_t begin = 0;
+    std::size_t end = 0;
+    std::size_t before = 0;
+  };
+
+  void guessPositions();
+  void findBorders();
+  std::vector<std::uint32_t> order() const;
+  /// How many relocations are in the right place after sorting.
+  std::size_t score();
+  bool moveSome(Move& move);
+  void undo(const Move& move);
+
+  bool sameChunk(std::size_t a, std::size_t b) const {
+    return others_[a].position == others_[b].position && sectionOf(a) == sectionOf(b);
+  }
+  std::uint32_t sectionOf(std::size_t other) const { return sorted_[others_[other].number].section; }
+  std::size_t random(std::size_t limit) { return random_() % limit; }
+
+  std::span<const Relocation> sorted_;
+  std::vector<std::uint32_t> main_;
+  std::vector<Other> others_;  // by section and place
+  static constexpr std::size_t kNoRank = ~std::size_t{0};
+  std::vector<std::size_t> rank_;     // of each relocation in the main section, or kNoRank
+  std::vector<std::size_t> borders_;  // positions where an input file may begin
+  std::vector<char> startsChunk_;     // for each of the others: whether a file may begin with it
+  std::vector<Item> items_;
+  bool usesNeighbors_ = false;  // whether moves may go by the neighbors in `sorted`
+  std::mt19937 random_{1};
+};
+
+LinkOrderSearch::LinkOrderSearch(std::span<const Relocation> sorted)
+    : sorted_(sorted), items_(sorted.size()) {
+  std::vector<std::uint32_t> numbers(sorted.size());
+  std::iota(numbers.begin(), numbers.end(), 0);
+  std::ranges::stable_sort(numbers, {},
+                           [&](std::uint32_t i) { return std::pair(sorted[i].section, sorted[i].place); });
+  std::map<std::uint32_t, std::size_t> counts;
+  for (const Relocation& relocation : sorted) ++counts[relocation.section];
+  const auto most = std::ranges::max_element(counts, {}, [](const auto& entry) { return entry.second; });
+  for (const std::uint32_t number : numbers) {
+    if (sorted[number].section == most->first) {
+      main_.push_back(number);
+    } else {
+      others_.push_back({number, 0});
+    }
+  }
+}
+
+// Input files with later code also have later data. So the pointers in the main section mostly
+// ascend, and a pointer from elsewhere fits in between.
+void LinkOrderSearch::guessPositions() {
+  // Pointers with the same upper half point to the same part of the library.
+  struct Pointer {
+    std::uint64_t value;
+    std::size_t position;
+  };
+  const auto part = [&](std::uint32_t number) { return sorted_[number].symbol; };
+  std::map<std::uint32_t, std::vector<Pointer>> ascending;
+  for (std::size_t i = 0; i < main_.size(); ++i)
+    ascending[part(main_[i])].push_back({sorted_[main_[i]].value, i});
+  for (auto& [symbol, pointers] : ascending) {
+    // Keeps the longest series that ascends.
+    std::vector<std::size_t> ends;
+    std::vector<std::size_t> previous(pointers.size());
+    for (std::size_t i = 0; i < pointers.size(); ++i) {
+      const auto end = std::ranges::upper_bound(ends, pointers[i].value, {},
+                                                [&](std::size_t e) { return pointers[e].value; });
+      previous[i] = end == ends.begin() ? i : *(end - 1);
+      if (end == ends.end()) {
+        ends.push_back(i);
+      } else {
+        *end = i;
+      }
+    }
+    std::vector<Pointer> kept;
+    for (std::size_t i = ends.back();; i = previous[i]) {
+      kept.push_back(pointers[i]);
+      if (previous[i] == i) break;
+    }
+    std::ranges::reverse(kept);
+    pointers = std::move(kept);
+  }
+
+  constexpr std::size_t kFewest = 3;
+  std::size_t limit = main_.size();
+  for (std::size_t i = others_.size(); i-- > 0;) {
+    if (i + 1 < others_.size() && sectionOf(i) != sectionOf(i + 1)) limit = main_.size();
+    const auto found = ascending.find(part(others_[i].number));
+    if (found != ascending.end() && found->second.size() >= kFewest) {
+      const auto next =
+          std::ranges::upper_bound(found->second, sorted_[others_[i].number].value, {}, &Pointer::value);
+      if (next != found->second.end()) limit = std::min(limit, next->position);
+    }
+    others_[i].position = *std::ranges::lower_bound(borders_, limit);
+  }
+}
+
+void LinkOrderSearch::findBorders() {
+  rank_.assign(sorted_.size(), kNoRank);
+  for (std::size_t i = 0; i < main_.size(); ++i) rank_[main_[i]] = i;
+  constexpr std::uint64_t kSmallestGap = 0x18;
+  constexpr std::size_t kStartupPlaces = 4;  // of the start-up code, which always comes first
+  borders_ = {0};
+  for (std::size_t i = 1; i < main_.size(); ++i) {
+    const std::uint64_t gap = sorted_[main_[i]].place - sorted_[main_[i - 1]].place;
+    if (i == kStartupPlaces || gap >= kSmallestGap) borders_.push_back(i);
+  }
+  borders_.push_back(main_.size());
+  startsChunk_.assign(others_.size(), 1);
+  for (std::size_t i = 1; i < others_.size(); ++i) {
+    startsChunk_[i] = sectionOf(i) != sectionOf(i - 1) ||
+                      sorted_[others_[i].number].place - sorted_[others_[i - 1].number].place > 8;
+  }
+}
+
+std::vector<std::uint32_t> LinkOrderSearch::order() const {
+  std::vector<std::size_t> numbers(others_.size());
+  std::iota(numbers.begin(), numbers.end(), 0);
+  std::ranges::stable_sort(numbers, {}, [&](std::size_t i) { return others_[i].position; });
+  std::vector<std::uint32_t> result;
+  result.reserve(sorted_.size());
+  std::size_t next = 0;
+  for (const std::size_t i : numbers) {
+    while (next < others_[i].position) result.push_back(main_[next++]);
+    result.push_back(others_[i].number);
+  }
+  result.insert(result.end(), main_.begin() + static_cast<std::ptrdiff_t>(next), main_.end());
+  return result;
+}
+
+std::size_t LinkOrderSearch::score() {
+  const auto numbers = order();
+  for (std::size_t i = 0; i < numbers.size(); ++i) items_[i] = {sorted_[numbers[i]].symbol, numbers[i]};
+  quicksort(std::span(items_), [](const Item& item) { return item.symbol; });
+  std::size_t right = 0;
+  for (std::size_t i = 0; i < items_.size(); ++i) right += items_[i].number == i;
+  return right;
+}
+
+/// Moves some neighbors to another position. Returns whether this changed anything.
+bool LinkOrderSearch::moveSome(Move& move) {
+  move = {};
+  std::size_t middle = random(others_.size());
+  std::size_t begin = middle;
+  std::size_t end = middle + 1;
+  while (begin > 0 && sameChunk(begin - 1, middle)) --begin;
+  while (end < others_.size() && sameChunk(end, middle)) ++end;
+  switch (random(4)) {
+    case 0:  // the second part of the chunk
+      while (middle > begin && !startsChunk_[middle]) --middle;
+      begin = middle;
+      break;
+    case 1:  // the first part
+      while (middle < end && !startsChunk_[middle]) ++middle;
+      end = std::max(middle, begin + 1);
+      break;
+    default: break;
+  }
+  const std::size_t position = others_[begin].position;
+  const bool hasPrevious = begin > 0 && sectionOf(begin - 1) == sectionOf(begin);
+  const bool hasNext = end < others_.size() && sectionOf(end) == sectionOf(begin);
+  const auto borderAt = [&](std::size_t p) {
+    return static_cast<std::ptrdiff_t>(std::ranges::lower_bound(borders_, p) - borders_.begin());
+  };
+  const std::ptrdiff_t lowest = hasPrevious ? borderAt(others_[begin - 1].position) : 0;
+  const std::ptrdiff_t highest = borderAt(hasNext ? others_[end].position : main_.size());
+  std::ptrdiff_t target = 0;
+  switch (random(usesNeighbors_ ? 12 : 8)) {
+    case 8:
+    case 9:
+    case 10:
+    case 11: {
+      // Places with the same symbol mostly keep their neighbors when they are sorted.
+      const std::size_t number = others_[begin + random(end - begin)].number;
+      const std::size_t distance = 1 + random(8);
+      const std::size_t neighbor = random(2) == 0 ? number + distance : number - distance;
+      if (neighbor >= sorted_.size() || rank_[neighbor] == kNoRank ||
+          sorted_[neighbor].symbol != sorted_[number].symbol)
+        return false;
+      target =
+          std::clamp(borderAt(rank_[neighbor]) - static_cast<std::ptrdiff_t>(random(2)), lowest, highest);
+      break;
+    }
+    case 0: target = lowest; break;
+    case 1: target = highest; break;
+    case 2:
+      target = lowest + static_cast<std::ptrdiff_t>(random(static_cast<std::size_t>(highest - lowest + 1)));
+      break;
+    default: {
+      const auto distance = static_cast<std::ptrdiff_t>(1 + random(std::size_t{1} << random(8)));
+      target = std::clamp(borderAt(position) + (random(2) == 0 ? distance : -distance), lowest, highest);
+    }
+  }
+  const std::size_t after = borders_[static_cast<std::size_t>(target)];
+  if (after == position) return false;
+  move = {begin, end, position};
+  for (std::size_t i = begin; i < end; ++i) others_[i].position = after;
+  return true;
+}
+
+void LinkOrderSearch::undo(const Move& move) {
+  for (std::size_t i = move.begin; i < move.end; ++i) others_[i].position = move.before;
+}
+
+std::vector<std::uint32_t> LinkOrderSearch::run() {
+  // Limits of the effort. The first one is in relocations to sort.
+  constexpr std::size_t kMaxWork = 4'000'000'000;
+  constexpr std::size_t kMaxFailures = 150'000;  // attempts since the best result
+  constexpr std::size_t kPatience = 600;         // attempts without success before a new start
+
+  findBorders();
+  guessPositions();
+  std::vector<Other> start = others_;
+  std::vector<Other> best = others_;
+  std::size_t bestScore = score();
+  // Guesses need not be entirely right, as long as undoing the sort makes them so.
+  std::vector<std::uint32_t> result = undoSort(sorted_, order());
+  std::size_t descents = countDescents(sorted_, result);
+  std::size_t attempts = 0;
+  std::size_t lastSuccess = 0;
+  while (!others_.empty() && descents > 0 && attempts * sorted_.size() < kMaxWork &&
+         attempts - lastSuccess < kMaxFailures) {
+    // Starts over from the best result or from the first guess, with a few random changes.
+    const bool fromBest = random(10) < 7;
+    usesNeighbors_ = random(2) == 0;
+    others_ = fromBest ? best : start;
+    Move move;
+    for (std::size_t kicks = fromBest ? 1 + random(3) : random(4); kicks > 0; --kicks) moveSome(move);
+    std::size_t current = score();
+    std::size_t chunks = 1;
+    for (std::size_t i = 1; i < others_.size(); ++i) chunks += !sameChunk(i - 1, i);
+    const std::size_t patience = kPatience * (1 + chunks / 8);
+    ++attempts;
+    for (std::size_t failures = 0; failures < patience && current < sorted_.size(); ++attempts) {
+      if (!moveSome(move)) {
+        ++failures;
+        continue;
+      }
+      const std::size_t now = score();
+      failures = now > current ? 0 : failures + 1;
+      if (now >= current) {
+        current = now;
+      } else {
+        undo(move);
+      }
+    }
+    if (current <= bestScore) continue;
+    bestScore = current;
+    lastSuccess = attempts;
+    best = others_;
+    std::vector<std::uint32_t> candidate = undoSort(sorted_, order());
+    if (const std::size_t count = countDescents(sorted_, candidate); count < descents) {
+      descents = count;
+      result = std::move(candidate);
+    }
+  }
+  return result;
+}
+
+}  // namespace
+
+void sortLikeLinker(std::span<Relocation> relocations) {
+  quicksort(relocations, [](const Relocation& relocation) { return relocation.symbol; });
+}
+
+std::vector<Relocation> findLinkOrder(std::span<const Relocation> sorted) {
+  if (sorted.empty()) return {};
+  std::vector<Relocation> result;
+  result.reserve(sorted.size());
+  for (const std::uint32_t number : LinkOrderSearch(sorted).run()) result.push_back(sorted[number]);
+  return result;
+}
+
+}  // namespace silpack::mozilla

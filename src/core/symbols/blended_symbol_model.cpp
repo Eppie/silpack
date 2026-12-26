@@ -1,0 +1,143 @@
+#include "core/symbols/blended_symbol_model.h"
+
+#include <algorithm>
+
+#include "core/hash.h"
+#include "core/model/logistic.h"
+
+namespace silpack {
+namespace {
+
+constexpr float kFirstRate = 0.0015f;
+constexpr float kNewSetBoost = 4.0f;    // extra rate for weights that had little training
+constexpr float kNewSetFade = 1000.0f;  // bits
+constexpr float kSecondRate = 0.002f;
+constexpr float kLastRate = 0.0002f;
+constexpr float kBias = 0.4f;
+constexpr float kMinProbability = 1.0f / (1 << 22);
+constexpr float kMinHintChance = 1.0f / (1 << 16);
+
+constexpr int kRefinerBits = 16;
+constexpr std::size_t kHintInputs = 2;
+
+std::size_t roundUp(std::size_t n) { return (n + Mixer::kLanes - 1) / Mixer::kLanes * Mixer::kLanes; }
+
+float boostedRate(const Mixer& mixer, float rate) {
+  return rate * (1.0f + kNewSetBoost / (1.0f + static_cast<float>(mixer.timesTrained()) / kNewSetFade));
+}
+
+}  // namespace
+
+BlendedSymbolModel::BlendedSymbolModel(const Options& options)
+    : bits_(options.bits),
+      trust_(options.contexts),
+      hints_(options.hints),
+      hintChances_(options.hints * Hint::kGroups * 8 * 2),
+      inputs_(roundUp(options.contexts * ContextPredictor::kInputs + options.hints * kHintInputs + 1)),
+      aspectValues_(options.aspects.size()),
+      results_(roundUp(options.aspects.size() + 2)),
+      refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
+      lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)) {
+  for (std::size_t i = 0; i < options.contexts; ++i) contexts_.emplace_back(false, options.tableBits);
+  const float firstWeight = 0.6f / static_cast<float>(options.contexts + 1);
+  mixers_.emplace_back(inputs_.size(), 256, firstWeight);
+  mixers_.emplace_back(inputs_.size(), (options.contexts + 1) * 8, firstWeight);
+  for (const std::size_t count : options.aspects)
+    mixers_.emplace_back(inputs_.size(), count * 8, firstWeight);
+  const float mainWeight = 1.0f / static_cast<float>(mixers_.size());
+  mainMixers_.emplace_back(results_.size(), 256, mainWeight);
+  mainMixers_.emplace_back(results_.size(), options.aspects.empty() ? 8 : options.aspects[0] * 8, mainWeight);
+}
+
+void BlendedSymbolModel::begin(std::span<const std::optional<std::uint64_t>> contexts,
+                               std::span<const Hint> hints, std::span<const std::size_t> aspects) {
+  for (std::size_t i = 0; i < contexts_.size(); ++i) {
+    contexts_[i].setContext(contexts[i] ? std::optional(hashOf({i, *contexts[i]})) : std::nullopt);
+  }
+  known_ = 0;
+  for (ContextPredictor& context : contexts_) {
+    context.beginByte();
+    known_ += context.seenBefore();
+  }
+  for (std::size_t i = 0; i < hints_.size(); ++i) hints_[i] = {hints[i].value, hints[i].group, nullptr};
+  std::copy(aspects.begin(), aspects.end(), aspectValues_.begin());
+  const std::uint64_t second = contexts_.size() > 1 ? contexts[1].value_or(0) : 0;
+  refinerSituations_ = {hashOf({contexts[0].value_or(0)}), hashOf({second}),
+                        aspects.empty() ? 0 : aspects[0]};
+  partial_ = 1;
+  bitsSeen_ = 0;
+  predict();
+}
+
+Probability BlendedSymbolModel::p1() const {
+  return static_cast<Probability>(static_cast<double>(p_) * 4294967296.0);
+}
+
+void BlendedSymbolModel::addHints(float* inputs) {
+  for (std::size_t i = 0; i < hints_.size(); ++i, inputs += kHintInputs) {
+    HintState& hint = hints_[i];
+    hint.chance = nullptr;
+    inputs[0] = inputs[1] = 0.0f;
+    if (!hint.value) continue;
+    const std::uint32_t whole = *hint.value | 1u << bits_;
+    if (whole >> (bits_ - bitsSeen_) != partial_) continue;  // it has turned out wrong
+    const std::size_t bit = whole >> (bits_ - bitsSeen_ - 1) & 1u;
+    const auto position = static_cast<std::size_t>(bitsSeen_);
+    hint.chance = &hintChances_[(((i * Hint::kGroups + hint.group) * 8 + position) * 2) + bit];
+    inputs[0] = logit(hint.chance->p1());
+    inputs[1] = (hint.chance->p1() - 0.5f) * 2.0f;
+  }
+}
+
+void BlendedSymbolModel::predict() {
+  float* next = inputs_.data();
+  for (std::size_t i = 0; i < contexts_.size(); ++i) {
+    trust_[i] = contexts_[i].predict(partial_, next);
+    next += ContextPredictor::kInputs;
+  }
+  toLogits(std::span(inputs_).first(trust_.size() * ContextPredictor::kInputs));
+  for (std::size_t i = 0; i < trust_.size(); ++i) inputs_[i * ContextPredictor::kInputs] *= trust_[i];
+  addHints(next);
+  next[hints_.size() * kHintInputs] = kBias;
+
+  const auto position = static_cast<std::size_t>(bitsSeen_);
+  results_[0] = mixers_[0].mix(inputs_, partial_);
+  results_[1] = mixers_[1].mix(inputs_, known_ * 8 + position);
+  for (std::size_t i = 0; i < aspectValues_.size(); ++i) {
+    results_[i + 2] = mixers_[i + 2].mix(inputs_, aspectValues_[i] * 8 + position);
+  }
+  const float blend =
+      0.5f *
+      (mainMixers_[0].mix(results_, partial_) +
+       mainMixers_[1].mix(results_, aspectValues_.empty() ? position : aspectValues_[0] * 8 + position));
+
+  opinions_[0] = blend;
+  for (std::size_t i = 0; i < kRefiners; ++i) {
+    const std::size_t slot = hashOf({refinerSituations_[i], partial_}) >> (64 - kRefinerBits);
+    const float refined = refiners_[i].refine(blend, slot);
+    opinions_[i + 1] = logit(std::clamp(refined, kMinProbability, 1.0f - kMinProbability));
+  }
+  p_ = std::clamp(logistic(lastMixer_.mix(opinions_, partial_)), kMinProbability, 1.0f - kMinProbability);
+}
+
+void BlendedSymbolModel::update(int bit) {
+  for (Mixer& mixer : mixers_) mixer.update(inputs_, bit, boostedRate(mixer, kFirstRate));
+  for (Mixer& mixer : mainMixers_) mixer.update(results_, bit, kSecondRate);
+  for (Refiner& refiner : refiners_) refiner.update(bit);
+  lastMixer_.update(opinions_, bit, kLastRate);
+  for (ContextPredictor& context : contexts_) context.update(bit);
+  for (HintState& hint : hints_) {
+    if (hint.chance) hint.chance->update(bit, kMinHintChance);
+  }
+
+  partial_ = partial_ << 1 | static_cast<std::uint32_t>(bit);
+  if (++bitsSeen_ < bits_) {
+    predict();
+    return;
+  }
+  // ContextPredictor expects whole bytes: the symbol makes up the top bits.
+  const auto byte = static_cast<std::uint8_t>(partial_ << (8 - bits_));
+  for (ContextPredictor& context : contexts_) context.endByte(byte);
+}
+
+}  // namespace silpack
