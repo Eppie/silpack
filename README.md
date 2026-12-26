@@ -11,6 +11,7 @@ matters for design decisions.
 | `osdb` | 10,085,684 | 76 | 2,139,972 |
 | `samba` | 21,606,400 | 1,543,533 | 2,825,991 |
 | `sao` | 7,251,944 | 1,817,625 | 4,326,252 |
+| `x-ray` | 8,474,240 | 3,396,052 | 3,604,154 |
 
 These have code of their own. Every other file goes through the shared core alone.
 
@@ -25,7 +26,8 @@ build/silpack d xml.xpk xml.out     # decompress
 ```
 
 `xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds,
-`sao` takes 6, and `osdb` less than one. `samba` takes about 10 minutes and 26 GB.
+`sao` takes 6, and `osdb` less than one. `samba` takes about 10 minutes and 26 GB,
+and `x-ray` 2 to 3 minutes and 0.5 GB.
 
 ## How it works
 
@@ -149,6 +151,21 @@ the same way when unpacking. The few places where the original program did somet
 - **`SourceGrid`** predicts the last digit of each position. Several older catalogs had one
   digit less, and the digit was filled in when the stars were moved to where they were in 1950.
 - **`MotionModel`** predicts how a star moves from its place in the sky, type and brightness.
+
+### `x-ray`
+
+`x-ray` is a scanned X-ray image with 12 bits per pixel, and most of what has to be stored is
+noise. `ImageCoder` predicts each pixel, and how far off that may be, from those before it:
+
+- **`Interference`** finds what the scanner added to the image: two faint waves that start anew
+  in each row, a steady tone, and a pattern of columns. No single pixel shows them, but over a
+  row they add up. Without them, the pixels are easier to predict.
+- **`Stage`** improves an estimate of the pixel. Its experts learn from pixels nearby, from
+  those of similar brightness, or with a small neural network, and it blends what they say. Four
+  stages follow each other, and each sees the predictions of the earlier ones.
+- **`SpreadModel`** predicts how strong the noise is, which depends on brightness.
+- **`PixelCoder`** turns this into yes-or-no questions of about equal surprise, and mixes several
+  distributions to predict the answers.
 
 ## Reproducibility
 

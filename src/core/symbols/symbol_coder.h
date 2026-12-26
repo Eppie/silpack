@@ -79,21 +79,23 @@ class SymbolCoder {
     return result;
   }
 
+  /// Codes a single bit, given the probability that it is 1.
+  virtual int codeBit(int bit, Probability p1) = 0;
+
  private:
   static constexpr Probability kEven = Probability{1} << 31;
-
-  virtual int codeBit(int bit, Probability p1) = 0;
 };
 
 class SymbolEncoder final : public SymbolCoder {
  public:
   explicit SymbolEncoder(ArithmeticEncoder& encoder) : encoder_(encoder) {}
 
- private:
   int codeBit(int bit, Probability p1) override {
     encoder_.encode(bit, p1);
     return bit;
   }
+
+ private:
   ArithmeticEncoder& encoder_;
 };
 
@@ -101,8 +103,9 @@ class SymbolDecoder final : public SymbolCoder {
  public:
   explicit SymbolDecoder(ArithmeticDecoder& decoder) : decoder_(decoder) {}
 
- private:
   int codeBit(int /*bit*/, Probability p1) override { return decoder_.decode(p1); }
+
+ private:
   ArithmeticDecoder& decoder_;
 };
 

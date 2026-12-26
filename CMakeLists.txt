@@ -78,6 +78,17 @@ add_library(silpack_files
   src/files/sao/source_grid.cpp
   src/files/sao/star.cpp
   src/files/sao/star_coder.cpp
+  src/files/xray/equations.cpp
+  src/files/xray/image_coder.cpp
+  src/files/xray/interference.cpp
+  src/files/xray/network.cpp
+  src/files/xray/phase_forecast.cpp
+  src/files/xray/pixel_coder.cpp
+  src/files/xray/regression.cpp
+  src/files/xray/row_wave.cpp
+  src/files/xray/spread_model.cpp
+  src/files/xray/stage.cpp
+  src/files/xray/xray_format.cpp
   src/files/xml/data_contexts.cpp
   src/files/xml/member_order.cpp
   src/files/xml/player_record.cpp
@@ -105,3 +116,4 @@ add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")
 add_test(NAME osdb COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../osdb")
 add_test(NAME samba COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../samba")
 add_test(NAME sao COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../sao")
+add_test(NAME x-ray COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../x-ray")
