@@ -6,23 +6,37 @@
 
 #include "core/file_model.h"
 #include "files/webster/entry_state.h"
+#include "files/webster/forecast.h"
+#include "files/webster/lexical_forecast.h"
+#include "files/webster/topic_forecast.h"
+#include "files/webster/word_roles.h"
 
 namespace silpack::webster {
 
 // What the shared model gets to know about the text of the dictionary.
 class DictionaryModel final : public FileModel {
  public:
-  explicit DictionaryModel(const History& history) : FileModel(history), state_(history) {}
+  explicit DictionaryModel(const History& history, ByteView source = {})
+      : FileModel(history), state_(history), bytes_(source), words_(source) {}
 
-  void next(std::uint8_t byte) override { state_.next(byte); }
+  void next(std::uint8_t byte) override;
+  std::size_t byteForecasts() const override { return 3; }
+  std::span<const float> byteForecast(std::size_t which) const override {
+    return which == 0 ? bytes_.chances() : which == 1 ? words_.chances() : topic_.chances();
+  }
 
   int tableBits() const override { return 22; }
   std::size_t tableWays() const override { return 16; }
   int tableBitsOf(std::string_view contextName) const override;
   // The text is long and much the same all through, so the mixers can settle down.
   LearningRates learningRates() const override {
-    return {.first = 0.0015f, .firstLate = 0.0002f, .firstHalfway = 1500000.0f, .second = 0.0015f, .refiner = 0.01f,
-            .firstSetLate = 0.25f, .firstSetHalfway = 100000.0f};
+    return {.first = 0.0015f,
+            .firstLate = 0.0002f,
+            .firstHalfway = 1500000.0f,
+            .second = 0.0015f,
+            .firstSetLate = 0.25f,
+            .firstSetHalfway = 100000.0f,
+            .refiner = 0.01f};
   }
   std::vector<Context> contexts() const override;
   std::vector<Context> refinerContexts() const override;
@@ -34,6 +48,10 @@ class DictionaryModel final : public FileModel {
 
  private:
   EntryState state_;
+  TopicForecast topic_;
+  WordRoles roles_;
+  Forecast<SpellingForecast> bytes_;
+  Forecast<LexicalForecast> words_;
 };
 
 }  // namespace silpack::webster

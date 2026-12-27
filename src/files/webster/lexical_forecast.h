@@ -1,0 +1,41 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include "core/model/prefix_network.h"
+#include "files/webster/entry_state.h"
+#include "files/webster/word_roles.h"
+
+namespace silpack::webster {
+
+// A recurrent word model that forecasts the spelling of an entire word, letter by letter.
+// It keeps the same state through the word, with different output weights for each prefix.
+// E.g. after "th" it learns to choose among "e", "a", "i", " " and so on. This gives it
+// a vocabulary that grows online, without evaluating every known word at each step.
+class LexicalForecast {
+ public:
+  void next(std::uint8_t byte, const EntryState& state);
+  std::span<const float> chances() const { return network_.chances(); }
+
+ private:
+  void advance(std::uint8_t byte, const EntryState& state);
+
+  static constexpr std::uint32_t kPlace = 256;
+  static constexpr std::uint32_t kWord = kPlace + EntryState::kPlaces;
+  static constexpr std::uint32_t kEnding = kWord + 32768;
+  static constexpr std::uint32_t kStem = kEnding + 4096;
+  static constexpr std::uint32_t kSubject = kStem + 4096;
+  static constexpr std::uint32_t kPart = kSubject + 1024;
+  static constexpr std::uint32_t kRole = kPart + 256;
+  static constexpr std::uint32_t kTokens = kRole + WordRoles::kRoles;
+
+  PrefixNetwork network_{
+      {.tokens = kTokens, .cells = 256, .horizon = 96, .rate = 0.002f, .outputRate = 0.03f}};
+  WordRoles roles_;
+  std::uint64_t word_ = 0;
+  std::size_t length_ = 0;
+};
+
+}  // namespace silpack::webster

@@ -32,8 +32,43 @@ constexpr std::array<std::string_view, 9> kManyValues = {
 
 }  // namespace
 
+void DictionaryModel::next(std::uint8_t byte) {
+  const bool wasWord = state_.words().length() > 0;
+  state_.next(byte);
+  if (wasWord && state_.words().length() == 0) roles_.add(state_.words());
+  topic_.next(byte, state_);
+  bytes_.next(byte, state_);
+  words_.next(byte, state_);
+}
+
+void SpellingForecast::next(std::uint8_t byte, const EntryState& state) {
+  const auto& words = state.words();
+  // Help the network copy names and etymologies. While reading a new headword we expect it
+  // to begin like the one before. Elsewhere words often echo the headword or a foreign word.
+  std::array<std::uint32_t, 5> hints{};
+  std::size_t n = 0;
+  hints[n++] = static_cast<std::uint32_t>(state.place());
+  if (state.element() == Element::kHeadword) {
+    if (state.isLikePreviousHeadword())
+      hints[n++] = kHead + SpellingGuide::letterAt(state.previousHeadword(), state.headwordLength());
+  } else {
+    if ((state.likeHeadword().record() & 3) != 0)
+      hints[n++] = kHead + SpellingGuide::letterAt(state.headword(), state.likeHeadword().position());
+    if (state.insideBrackets() && (state.likeForeignWord().record() & 3) != 0)
+      hints[n++] =
+          kForeign + SpellingGuide::letterAt(state.foreignWord(), state.likeForeignWord().position());
+  }
+  if (isTag(byte)) hints[n++] = kPart + static_cast<std::uint32_t>(state.partOfSpeech() >> 56);
+  if (wasWord_ && words.length() == 0)
+    hints[n++] = kWord + static_cast<std::uint32_t>(words.previous(1) >> 51);
+  bytes_.next(byte, std::span(hints).first(n));
+  wasWord_ = words.length() > 0;
+}
+
 int DictionaryModel::tableBitsOf(std::string_view contextName) const {
-  if (std::ranges::find(kFewValues, contextName) != kFewValues.end()) return tableBits() - 2;
+  if (contextName.starts_with("role")) return tableBits() - 1;
+  if (contextName == "forecast and place" || contextName == "related word") return 17;
+  if (std::ranges::find(kFewValues, contextName) != kFewValues.end()) return tableBits() - 4;
   if (std::ranges::find(kSomeValues, contextName) != kSomeValues.end()) return tableBits() - 1;
   if (contextName.starts_with("word + ") || std::ranges::find(kManyValues, contextName) != kManyValues.end())
     return tableBits() + 1;
@@ -44,12 +79,28 @@ std::vector<Context> DictionaryModel::contexts() const {
   std::vector<Context> contexts;
   bindContexts(englishContexts(), state_.words(), contexts);
   bindContexts(entryContexts(), state_, contexts);
+  contexts.push_back({"forecast and place",
+                      [this] { return hashOf({bytes_.favorite(), bytes_.confidence(), state_.place()}); }});
+  contexts.push_back(
+      {"related word", [this] { return hashOf({topic_.favorite(), topic_.support(), state_.place()}); }});
+  const auto& w = state_.words();
+  contexts.push_back(
+      {"roles of two words", [this, &w] { return hashOf({roles_.recent(2), w.current(), 1}); }, true});
+  contexts.push_back(
+      {"roles of three words", [this, &w] { return hashOf({roles_.recent(3), w.current(), 2}); }, true});
+  contexts.push_back({"role and earlier word",
+                      [this, &w] { return hashOf({roles_.role(1), w.previous(2), w.current(), 3}); }, true});
+  contexts.push_back({"role and later word",
+                      [this, &w] { return hashOf({roles_.role(2), w.previous(1), w.current(), 4}); }, true});
   return contexts;
 }
 
 std::vector<Context> DictionaryModel::refinerContexts() const {
   const EnglishWords& words = state_.words();
   return {
+      {"related word", [this] { return hashOf({topic_.favorite(), topic_.support()}); }},
+      {"favorite of the word network", [this] { return hashOf({words_.favorite(), words_.confidence()}); }},
+      {"favorite of the byte network", [this] { return hashOf({bytes_.favorite(), bytes_.confidence()}); }},
       {"word so far, word before", [&] { return hashOf({words.current(), words.previous(1)}); }},
       {"place, last byte", [&] { return hashOf({state_.place(), state_.history().lastBytes() & 0xFF}); }},
   };
@@ -59,6 +110,7 @@ std::vector<Aspect> DictionaryModel::aspects() const {
   using Detail = Aspect::Detail;
   const EnglishWords& words = state_.words();
   return {
+      {"role of the last word", WordRoles::kRoles, [this] { return roles_.role(1); }},
       {"place", EntryState::kPlaces, [&] { return state_.place(); }},
       {"element, bits so far", kElements + 1, [&] { return static_cast<std::size_t>(state_.element()); },
        Detail::kBitsSoFar},
@@ -96,9 +148,14 @@ std::vector<Aspect> DictionaryModel::aspects() const {
 
 std::vector<Aspect> DictionaryModel::mainAspects() const {
   return {
+      {"confidence of the word network", 8, [this] { return words_.confidence(); },
+       Aspect::Detail::kBitsSoFar},
+      {"confidence of the byte network", 8, [this] { return bytes_.confidence(); },
+       Aspect::Detail::kBitsSoFar},
       {"element, bits so far", kElements + 1, [&] { return static_cast<std::size_t>(state_.element()); },
        Aspect::Detail::kBitsSoFar},
       {"length of the word", 16, [&] { return std::min<std::size_t>(state_.words().length(), 15); }},
+      {"role of the last word", WordRoles::kRoles, [this] { return roles_.role(1); }},
       {"place", EntryState::kPlaces, [&] { return state_.place(); }},
       {"word so far", 4096, [&] { return toBits(state_.words().current(), 12); }, Aspect::Detail::kNone},
   };

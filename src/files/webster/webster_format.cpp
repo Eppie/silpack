@@ -15,6 +15,18 @@ namespace {
 
 constexpr int kSizeBits = 32;
 
+class EncodingFormat final : public FileFormat {
+ public:
+  explicit EncodingFormat(ByteView source) : source_(source) {}
+  void write(ArithmeticEncoder& encoder) const { encodeBytes(source_, encoder); }
+  std::unique_ptr<FileModel> makeModel(const History& history) const override {
+    return std::make_unique<DictionaryModel>(history, source_);
+  }
+
+ private:
+  ByteView source_;
+};
+
 }  // namespace
 
 bool WebsterFormat::matches(ByteView input) const {
@@ -32,7 +44,7 @@ void WebsterFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   const Bytes text = removeSyllableMarks(marked);
   SymbolEncoder coder(encoder);
   coder.codeEvenly(static_cast<std::uint32_t>(text.size()), kSizeBits);
-  encodeBytes(text, encoder);
+  EncodingFormat(text).write(encoder);
   codeSyllableMarks(coder, text, marked);
   codeLineBreaks(coder, joined, input);
 }
