@@ -7,19 +7,19 @@ file is needed to decode an archive.
 
 | File | Original bytes | Compressed bytes | Encode s | Encode B/s | Decode s | Decode B/s |
 |---|---:|---:|---:|---:|---:|---:|
-| `dickens` | 10,192,446 | 1,795,979 | 468.390 | 21,761 | 370.292 | 27,525 |
-| `mozilla` | 51,220,480 | 4,149,488 | 446.730 | 114,656 | 566.371 | 90,436 |
-| `mr` | 9,970,564 | 1,187,388 | 472.520 | 21,101 | 496.792 | 20,070 |
-| `nci` | 33,553,445 | 221,794 | 21.473 | 1,562,560 | 22.851 | 1,468,383 |
-| `ooffice` | 6,152,192 | 1,028,432 | 236.440 | 26,020 | 216.489 | 28,418 |
+| `dickens` | 10,192,446 | 1,789,784 | 544.146 | 18,731 | 489.397 | 20,827 |
+| `mozilla` | 51,220,480 | 4,075,532 | 436.860 | 117,247 | 469.405 | 109,118 |
+| `mr` | 9,970,564 | 1,180,669 | 427.928 | 23,300 | 466.650 | 21,366 |
+| `nci` | 33,553,445 | 219,095 | 46.958 | 714,545 | 44.916 | 747,028 |
+| `ooffice` | 6,152,192 | 1,021,847 | 275.043 | 22,368 | 267.597 | 22,990 |
 | `osdb` | 10,085,684 | 76 | 0.444 | 22,736,310 | 0.061 | 164,092,584 |
-| `reymont` | 6,627,202 | 518,137 | 85.831 | 77,212 | 84.600 | 78,336 |
-| `samba` | 21,606,400 | 1,495,713 | 465.400 | 46,425 | 344.876 | 62,650 |
-| `sao` | 7,251,944 | 1,808,944 | 8.485 | 854,713 | 8.712 | 832,367 |
+| `reymont` | 6,627,202 | 515,981 | 259.678 | 25,521 | 281.801 | 23,517 |
+| `samba` | 21,606,400 | 1,474,282 | 557.881 | 38,729 | 507.896 | 42,541 |
+| `sao` | 7,251,944 | 1,807,223 | 15.671 | 462,766 | 17.002 | 426,531 |
 | `webster` | 41,458,703 | 4,180,301 | 437.000 | 94,871 | 485.560 | 85,383 |
-| `x-ray` | 8,474,240 | 3,394,720 | 140.162 | 60,460 | 140.467 | 60,329 |
-| `xml` | 5,345,280 | 212,628 | 119.435 | 44,755 | 131.591 | 40,620 |
-| **Total** | **211,938,580** | **19,993,600** | | | | |
+| `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
+| `xml` | 5,345,280 | 212,025 | 200.982 | 26,596 | 277.416 | 19,268 |
+| **Total** | **211,938,580** | **19,871,378** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
@@ -35,18 +35,18 @@ The last column is the original measurement with only the shared core enabled.
 
 | File | Earlier bytes | Saved bytes | Core alone, bytes |
 |---|---:|---:|---:|
-| `dickens` | 1,868,739 | 72,760 | 2,020,854 |
-| `mozilla` | 4,775,063 | 625,575 | 11,208,073 |
-| `mr` | 1,219,311 | 31,923 | 2,087,333 |
-| `nci` | 270,016 | 48,222 | 942,544 |
-| `ooffice` | 1,039,278 | 10,846 | 1,839,235 |
+| `dickens` | 1,868,739 | 78,955 | 2,020,854 |
+| `mozilla` | 4,775,063 | 699,531 | 11,208,073 |
+| `mr` | 1,219,311 | 38,642 | 2,087,333 |
+| `nci` | 270,016 | 50,921 | 942,544 |
+| `ooffice` | 1,039,278 | 17,431 | 1,839,235 |
 | `osdb` | 76 | 0 | 2,139,972 |
-| `reymont` | 533,231 | 15,094 | 825,270 |
-| `samba` | 1,502,164 | 6,451 | 2,825,991 |
-| `sao` | 1,817,625 | 8,681 | 4,326,252 |
+| `reymont` | 533,231 | 17,250 | 825,270 |
+| `samba` | 1,502,164 | 27,882 | 2,825,991 |
+| `sao` | 1,817,625 | 10,402 | 4,326,252 |
 | `webster` | 4,267,254 | 86,953 | 5,275,554 |
-| `x-ray` | 3,396,052 | 1,332 | 3,604,154 |
-| `xml` | 214,146 | 1,518 | 280,901 |
+| `x-ray` | 3,396,052 | 1,489 | 3,604,154 |
+| `xml` | 214,146 | 2,121 | 280,901 |
 
 </details>
 
@@ -128,6 +128,8 @@ much probability each side of a bit has among the bytes still possible. `Sequenc
 learns these forecasts with gated recurrent units. For Reymont, `TextForecast` gives the
 network the current word, the previous word and information about the surrounding text.
 Both directions start with the same parameters and train on the symbols as they go.
+`ReviewNetwork` revisits short passages of the decoded prefix between training windows.
+The network keeps separate state for those passages and shares the learned weights.
 
 ### Adding a file
 
@@ -150,6 +152,8 @@ instead of steps 2 and 3, and code the contents with a `SymbolCoder`. All but `x
 specifications, then the plays, then the rest. `XmlModel` adds contexts for tags, values
 and words, and knows some particular files:
 
+- **Specifications and plays** share a spelling model. It revisits earlier passages and
+  uses the surrounding element and previous word as clues to the next character.
 - **`tpc.xml`** is sample data from the TPC database benchmark. Its random-looking text came
   from a simple random number generator. `TpcData` runs the same generator from the same
   seeds, so the contents are known in advance and the file costs about 1 KB.
@@ -170,7 +174,11 @@ and words, and knows some particular files:
 
 `EnglishModel` adds contexts for the result: the latest words and their classes, sentences and
 quotations. `WordForecast` predicts which member of a word class to expect and what comes
-between words. `ByteNetwork` also learns directly from the rewritten text.
+between words. Its larger network revisits early passages while it learns the vocabulary.
+`WordCache` learns which words tend to occur near each other and which ones are names.
+At the start of a word, `ValueHistory` uses recent words, their classes and quotation
+marks to adjust the chances of each class. `ByteNetwork` learns directly from the
+rewritten text, including every space.
 
 ### `mozilla`
 
@@ -182,6 +190,8 @@ inside, and codes each kind of content in a stream of its own:
   of registers, jump targets, and which function or variable an address stands for. Recurrent
   predictions for Alpha instructions use the preceding operations, register uses and offsets.
   The models learn from a single instruction stream across all programs and libraries.
+  Recent instruction fields and register use help correct the network's predictions
+  as each bit of a field becomes known.
   A separate model learns which slots in the global offset table an instruction can refer to.
 - **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names. The linker
   sorted the relocations with an old, unstable quicksort. `findLinkOrder()` searches for the
@@ -191,6 +201,9 @@ inside, and codes each kind of content in a stream of its own:
   finds most of the random-looking ids among the constants of the programs.
 - **`PictureCoder`** codes GIF pictures as pixels. `packGif()` repeats the choices of the
   original encoder, so the same bytes come out.
+- **PNG images** with reproducible Deflate streams are unpacked and unfiltered.
+  Storing the row filters separately lets similar icons share pixel patterns.
+  Other images stay in their original form.
 - **`CharsetCoder`** uses the reverse mapping to reconstruct character conversion tables.
   Missing entries in one Chinese character grid predict its extension.
   Character frequencies are stored as the order of characters by rank, using an earlier
@@ -223,8 +236,9 @@ the header. `SliceCoder` codes the pixels one by one:
   so far, in the background. Almost half of the scan is noise, where weighted sums are not
   enough.
 - **`NoiseNetwork`** learns the distribution of background pixels from synthetic scans.
-  The encoder and decoder simulate the same scanner locally, using 6,500 training
-  examples before coding any slices.
+  The encoder and decoder simulate the same scanner locally. Each of the 14,500
+  training steps processes nine tiles in parallel and combines their gradients
+  in a fixed order before updating the network.
 - **`SplitModel`** blends all of these. A pixel is coded by splitting the range of possible
   values in two, again and again, where the network finds both sides about equally likely.
 
@@ -239,12 +253,14 @@ codes only what cannot be worked out:
   predict the next link. Hydrogens follow as a count per atom.
 - **`LayoutCoder`** codes the drawing. Each atom has a place relative to one it is bonded to,
   picked from a list of shapes that is learned along the way. Common bond angles and
-  recurring grid lines help predict how each coordinate was rounded.
+  recurring grid lines help predict how each coordinate was rounded. Separate networks
+  follow the shapes and orientations for heavy atoms and for hydrogen atoms.
 - **`SmilesCoder`** codes the SMILES as a walk through the molecule: where it starts, and
   which way it turns at each branch. The text follows from that.
 - **Atom and bond prediction** uses a recurrent network with separate outputs for how
   many earlier atoms a new atom connects to, their distances in the list, the element and
-  the bond orders. It learns from the sequence of all four kinds of field.
+  the bond orders. It learns from the sequence of all four kinds of field. A second
+  network tracks the elements and available bonds of nearby atoms.
 - **Disconnected parts** can each have their own list of atoms followed by hydrogens.
   When the bonds stay within those parts, each uses the same code as a complete molecule.
   Charge and radical property lines usually follow from the charge codes on the atoms.
@@ -270,7 +286,8 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
 - **Jumps, stack variables and object fields** are picked in the same way from the places that
   make sense.
 - **`CodeForecaster`** is a small neural network that reads the code as one long sequence and
-  learns as it goes. The other models take its forecast into account.
+  learns as it goes. `ValueHistory` compares the forecast with recently seen values for
+  each context. It scores whole values before the model predicts individual bits.
 - **Data** comes first, without its pointers. Those follow after the code, when the functions
   are known.
 - **The relocation table** lists where the addresses are, which is known by then, so only
@@ -299,7 +316,9 @@ file apart into the text, its layout, and the rest:
 
 - **Text** is one paragraph after another, without line breaks, hyphens at line ends, or numbers.
   It is most of what has to be stored. `TextModel` learns from Polish word endings, dialogue
-  and repeated words, including words that have appeared only recently.
+  and repeated words, including words that have appeared only recently. A second
+  character network revisits earlier passages to learn spelling without word hints.
+  `ValueHistory` adjusts that forecast using the stems and endings of the last five words.
 - **`LayoutCoder`** codes how many lines each page has and where they end, going by how far the
   spaces in a line would have to stretch. It learns which pairs of letters are moved closer
   together or further apart.
@@ -322,7 +341,12 @@ do not depend on each other, and they are coded at the same time:
   file is: `CodeState` follows the tokens, brackets and lines of source code, `MarkupState`
   the tags, and `LetterMatch` finds the same words again in a manual with different markup.
   The matching also recognizes strings written directly after PDF commands.
-  `PdfPage` predicts how far apart the words on a page are, from the widths of their letters.
+  `PdfPage` predicts how far apart the words on a page are from the widths of their letters.
+  It stores small rounding corrections where it can reconstruct the PDF command exactly.
+  For source code, `NameForecast` uses previous names and the parts separated by underscores
+  to predict how an identifier is spelled.
+- **Generated headers** often repeat the full list of public functions in a source file.
+  When that list matches exactly, the decoder rebuilds it from the earlier C file.
 - **Code pages** are lists of characters with their names. The names are looked up in the list
   of all characters that comes with Samba. `CodePageCoder` picks each character from those not
   used yet, by where it is relative to the last one, in Unicode and in other code pages.
@@ -344,6 +368,8 @@ the same way when unpacking. The few places where the original program did somet
   computed from, such as 0.01 seconds of arc, and back into exactly the same bits.
 - **`SourceGrid`** predicts the last digit of each position. Several older catalogs had one
   digit less, and the digit was filled in when the stars were moved to where they were in 1950.
+  For one strip of sky, undoing precession to 1900 and accounting for both stages of
+  rounding reveals the earlier grid.
 - **Positions** use the local density of stars and the area of the sky at each declination.
   For close pairs, the first star helps predict the separation and spectrum of the second.
 - **`MotionModel`** uses location, spectrum and brightness to predict both components of
@@ -395,7 +421,8 @@ noise. `ImageCoder` predicts each pixel, and how far off that may be, from those
   when to widen or narrow its error distribution.
 - **`SpreadModel`** predicts how strong the noise is, which depends on brightness.
 - **`PixelCoder`** turns this into yes-or-no questions of about equal surprise, and mixes several
-  distributions to predict the answers.
+  distributions to predict the answers. It starts with most of the weight on the
+  calibrated distribution and adapts slowly to avoid following random noise.
 
 ## Reproducibility
 
