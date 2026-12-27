@@ -17,9 +17,9 @@ file is needed to decode an archive.
 | `samba` | 21,606,400 | 1,445,069 | 457.381 | 47,239 | 453.690 | 47,624 |
 | `sao` | 7,251,944 | 1,806,541 | 11.215 | 646,653 | 11.432 | 634,365 |
 | `webster` | 41,458,703 | 4,108,980 | 530.237 | 78,189 | 495.215 | 83,719 |
-| `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
+| `x-ray` | 8,474,240 | 3,394,302 | 148.776 | 56,960 | 150.334 | 56,369 |
 | `xml` | 5,345,280 | 210,513 | 249.994 | 21,382 | 214.417 | 24,929 |
-| **Total** | **211,938,580** | **19,573,124** | | | | |
+| **Total** | **211,938,580** | **19,572,863** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
@@ -47,7 +47,7 @@ The last column is the original measurement with only the shared core enabled.
 | `samba` | 1,502,164 | 57,095 | 2,825,991 |
 | `sao` | 1,817,625 | 11,084 | 4,326,252 |
 | `webster` | 4,267,254 | 158,274 | 5,275,554 |
-| `x-ray` | 3,396,052 | 1,489 | 3,604,154 |
+| `x-ray` | 3,396,052 | 1,750 | 3,604,154 |
 | `xml` | 214,146 | 3,633 | 280,901 |
 
 </details>
@@ -498,7 +498,9 @@ noise. `ImageCoder` predicts each pixel, and how far off that may be, from those
   those of similar brightness, or with a small neural network, and it blends what they say. Four
   stages follow each other, and each sees the predictions of the earlier ones.
 - **`Calibration`** learns from recently decoded pixels when to shift the prediction and
-  when to widen or narrow its error distribution.
+  when to widen or narrow its error distribution. The model predicts with an
+  average of its weights over roughly 100 batches, reducing the effect of random
+  noise on the next prediction.
 - **`SpreadModel`** predicts how strong the noise is, which depends on brightness.
 - **`PixelCoder`** turns this into yes-or-no questions of about equal surprise, and mixes several
   distributions to predict the answers. It starts with most of the weight on the

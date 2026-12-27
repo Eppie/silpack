@@ -559,6 +559,22 @@ Bytes disconnectedRecords() {
   return Bytes(text.begin(), text.end());
 }
 
+// Exercise the first update of the pixel model and several later batches.
+Bytes radiograph() {
+  constexpr int width = 64;
+  constexpr int height = 48;
+  Bytes data = {0xD0, 0x01, 0x00, 0x10, 0, width, 0, height};
+  data.resize(240);
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      const int value = (x * 59 + y * 7 + (x * y) % 19) & 4095;
+      data.push_back(static_cast<std::uint8_t>(value));
+      data.push_back(static_cast<std::uint8_t>(value >> 8));
+    }
+  }
+  return data;
+}
+
 Bytes closeStars() {
   using namespace silpack::sao;
   Bytes data(kStarSize);
@@ -1077,6 +1093,7 @@ int main(int argc, char** argv) {
     const Bytes table = silpack::osdb::makeTable(recipe);
     ok &= roundTrips("database table", table);
     ok &= roundTrips("part of a database table", Bytes(table.begin(), table.begin() + 100001));
+    ok &= roundTrips("X-ray calibration across batches", radiograph());
     ok &= roundTrips("close double stars with signed zero motions", closeStars());
   }
   for (int i = 1; i < argc; ++i) {
