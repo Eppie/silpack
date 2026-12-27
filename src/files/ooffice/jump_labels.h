@@ -20,7 +20,7 @@ class JumpLabels {
   };
   using Map = std::map<std::uint32_t, Label>;
 
-  // Until a short branch is resolved, its target is an instruction index in a
+  // Until a forward branch is resolved, its target is an instruction index in a
   // separate range above the image. Several branches can share the same target.
   static constexpr std::uint32_t kForward = 0x40000000;
   std::uint32_t nextInstruction() const { return current_ + 1; }
@@ -56,13 +56,13 @@ class JumpLabels {
   Map::const_iterator from(std::uint32_t position) const { return labels_.lower_bound(position); }
   Map::const_iterator end() const { return labels_.end(); }
 
-  /// Form of the jump to the nearest pending short-branch target.
+  /// Form of the jump to the nearest pending branch target.
   std::uint64_t branch() const {
     const auto next = labels_.upper_bound(current_);
     return next == labels_.end() ? 0 : next->second.source;
   }
   /// Distance to the nearest label in bytes for ordinary targets and in instructions
-  /// for forward short branches. This is a prediction feature, capped at kFar.
+  /// for forward branches. This is a prediction feature, capped at kFar.
   std::uint32_t distance(std::uint32_t position) const {
     const auto next = labels_.upper_bound(position);
     const auto future = labels_.upper_bound(current_);

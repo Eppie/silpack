@@ -12,7 +12,7 @@ using namespace x86;
 using std::uint64_t;
 using Kind = CodeListing::Item::Kind;
 
-constexpr std::uint32_t kAlignment = 16;     // of functions
+constexpr std::uint32_t kAlignment = 16;  // of functions
 constexpr std::uint8_t kNop = 0x90;
 constexpr std::uint8_t kBreakpoint = 0xCC;
 constexpr int kAbsolute = 0x25;                  // ModRM of jmp [address]
@@ -348,7 +348,7 @@ void CodeCoder::resolveBranches() {
   const auto current = state_.labels.advance(ordinal, position_);
   if (state_.lastJump == current) state_.lastJump = position_;
   if (lastCondition_ == current) lastCondition_ = position_;
-  shortBranches_.resolve(current, position_, image_);
+  forwardBranches_.resolve(current, position_, image_);
 }
 
 void CodeCoder::codeTarget() {
@@ -375,18 +375,28 @@ void CodeCoder::codeTarget() {
     referToFunction(x.destination, {position_ + static_cast<std::uint32_t>(at), true});
     return;
   }
-  if (size == 1 && countsInstructions()) {
-    // Positive short jumps usually span complete instructions. Other positive offsets
-    // use an escape and the original byte. Keep zero and backward distances in bytes.
-    const auto count =
-        facts_ && distance > 0 ? ShortBranches::instructionCount(facts_->listing, next, target) : distance;
+  if ((size == 1 || size == 4) && countsInstructions()) {
+    // A common unit lets short and long jumps share a label. Keep zero and
+    // backward distances in bytes. A forward jump over data, into the middle
+    // of an instruction, or spanning exactly 127 instructions uses an escape.
+    auto count = distance;
+    if (facts_ && distance > 0) {
+      count = target < section_.end ? ForwardBranches::instructionCount(facts_->listing, next, target)
+                                    : ForwardBranches::kByteDistance;
+    }
     x.immediate = jumps_.codeDistance(count, size, next);
-    if (x.immediate == ShortBranches::kByteDistance) {
-      x.immediate = static_cast<std::int32_t>(coder_.code(literal_, static_cast<std::uint32_t>(distance),
-                                                          {.contexts = {0}, .guesses = {}, .sets = {0}}));
+    if (x.immediate == ForwardBranches::kByteDistance) {
+      std::uint32_t raw = 0;
+      for (int i = size - 1; i >= 0; --i) {
+        const auto byte = (static_cast<std::uint32_t>(distance) >> (8 * i)) & 255u;
+        raw = raw * 256 +
+              coder_.code(literal_, byte,
+                          {.contexts = {static_cast<std::uint64_t>(i)}, .guesses = {}, .sets = {0}});
+      }
+      x.immediate = static_cast<std::int32_t>(raw);
     } else if (x.immediate > 0) {
       x.destination = state_.labels.nextInstruction() + static_cast<std::uint32_t>(x.immediate);
-      shortBranches_.remember(x.destination, next);
+      forwardBranches_.remember(x.destination, next, static_cast<unsigned>(size));
       return;
     }
   } else {

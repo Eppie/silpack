@@ -9,15 +9,16 @@
 
 namespace silpack::ooffice {
 
-// A short forward jump can name the instruction it reaches before its byte
+// A forward jump can name the instruction it reaches before its byte
 // address is known. Only the encoder has the listing. Both sides fill in the
 // displacement byte when they reach that instruction.
-class ShortBranches {
+class ForwardBranches {
  public:
-  static constexpr std::int32_t kByteDistance = 127;  // escape, followed by the original byte
+  static constexpr std::int32_t kByteDistance = 127;  // escape, followed by the original displacement
 
   static std::int32_t instructionCount(const CodeListing& listing, std::uint32_t next, std::uint32_t target) {
     using Kind = CodeListing::Item::Kind;
+    if (target <= next) return kByteDistance;
     const auto& items = listing.items;
     const auto first = std::lower_bound(items.begin(), items.end(), next, [](const auto& entry, auto pos) {
       return entry.instruction.position < pos;
@@ -30,18 +31,25 @@ class ShortBranches {
     return kByteDistance;
   }
 
-  void remember(std::uint32_t instruction, std::uint32_t next) { pending_.emplace(instruction, next); }
+  void remember(std::uint32_t instruction, std::uint32_t next, unsigned width) {
+    pending_.emplace(instruction, Patch{next, width});
+  }
 
   void resolve(std::uint32_t instruction, std::uint32_t position, std::span<std::uint8_t> image) {
     while (!pending_.empty() && pending_.begin()->first == instruction) {
-      const auto next = pending_.begin()->second;
-      image[next - 1] = static_cast<std::uint8_t>(position - next);
+      const auto [next, width] = pending_.begin()->second;
+      for (unsigned i = 0; i < width; ++i)
+        image[next - width + i] = static_cast<std::uint8_t>((position - next) >> (8 * i));
       pending_.erase(pending_.begin());
     }
   }
 
  private:
-  std::multimap<std::uint32_t, std::uint32_t> pending_;
+  struct Patch {
+    std::uint32_t next;
+    unsigned width;
+  };
+  std::multimap<std::uint32_t, Patch> pending_;
 };
 
 }  // namespace silpack::ooffice

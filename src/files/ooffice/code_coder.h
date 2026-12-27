@@ -13,11 +13,11 @@
 #include "files/ooffice/code_forecaster.h"
 #include "files/ooffice/code_listing.h"
 #include "files/ooffice/code_state.h"
+#include "files/ooffice/forward_branches.h"
 #include "files/ooffice/jump_coder.h"
 #include "files/ooffice/opcode_coder.h"
 #include "files/ooffice/operand_coder.h"
 #include "files/ooffice/pe_image.h"
-#include "files/ooffice/short_branches.h"
 #include "files/ooffice/stack_analysis.h"
 #include "files/ooffice/table_coder.h"
 
@@ -120,7 +120,7 @@ class CodeCoder {
   FieldModel whichTable_;
   FieldModel byte_;
   FieldModel literal_{{.name = "unaligned branch", .sets = {1}}};
-  ShortBranches shortBranches_;
+  ForwardBranches forwardBranches_;
 
   PeImage::Section section_;
   std::uint32_t position_ = 0;

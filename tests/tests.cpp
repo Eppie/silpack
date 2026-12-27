@@ -35,8 +35,8 @@
 #include "files/mozilla/relocation_coder.h"
 #include "files/mr/scanner.h"
 #include "files/nci/molecule.h"
+#include "files/ooffice/forward_branches.h"
 #include "files/ooffice/jump_labels.h"
-#include "files/ooffice/short_branches.h"
 #include "files/osdb/test_table.h"
 #include "files/samba/header_list.h"
 #include "files/samba/package.h"
@@ -47,7 +47,7 @@ namespace {
 
 using silpack::Bytes;
 
-bool shortBranches() {
+bool forwardBranches() {
   using namespace silpack::ooffice;
   using Kind = CodeListing::Item::Kind;
   CodeListing listing;
@@ -56,9 +56,9 @@ bool shortBranches() {
     item.instruction.position = pos;
   }
   const auto count = [&](std::uint32_t start, std::uint32_t target) {
-    return ShortBranches::instructionCount(listing, start, target);
+    return ForwardBranches::instructionCount(listing, start, target);
   };
-  constexpr auto literal = ShortBranches::kByteDistance;
+  constexpr auto literal = ForwardBranches::kByteDistance;
   if (count(2, 12) != 3 || count(7, 12) != 1 || count(2, 11) != literal || count(4, 12) != literal ||
       count(2, 16) != literal)
     return false;
@@ -67,18 +67,20 @@ bool shortBranches() {
     if (count(2, 7) != literal || count(2, 12) != literal) return false;
   }
 
-  // Two sources share a target and a third jumps past it.
-  ShortBranches jumps;
-  Bytes image(16, 0);
-  jumps.remember(4, 5);
-  jumps.remember(3, 2);
-  jumps.remember(3, 7);
+  // Two short jumps share a target. A four-byte offset points farther ahead.
+  // The high bytes must be overwritten even where they are zero.
+  ForwardBranches jumps;
+  Bytes image(288, 0xFF);
+  jumps.remember(100, 13, 4);
+  jumps.remember(3, 2, 1);
+  jumps.remember(3, 7, 1);
   jumps.resolve(2, 7, image);
-  if (image != Bytes(16, 0)) return false;
+  if (image != Bytes(288, 0xFF)) return false;
   jumps.resolve(3, 12, image);
-  if (image[1] != 10 || image[6] != 5 || image[4] != 0) return false;
-  jumps.resolve(4, 15, image);
-  return image[4] == 10;
+  if (image[1] != 10 || image[6] != 5 || image[9] != 0xFF) return false;
+  jumps.resolve(100, 280, image);
+  return image[9] == 11 && image[10] == 1 && image[11] == 0 && image[12] == 0 &&
+         image[8] == 0xFF && image[13] == 0xFF;
 }
 
 bool forwardLabels() {
@@ -656,7 +658,7 @@ int main(int argc, char** argv) {
     check(sharedMixers(), "shared mixer weights in different worker orders");
     check(sharedWeights(), "weight averaging in different worker orders");
 
-    check(shortBranches(), "short jumps over instructions, tables, padding and partial instructions");
+    check(forwardBranches(), "forward jumps over instructions, tables, padding and partial instructions");
     check(forwardLabels(), "short and long jumps to the same instruction");
     check(dickensWords(), "literal and recurring words with punctuation and escapes");
     check(fieldCorrections(), "learned symbol corrections");

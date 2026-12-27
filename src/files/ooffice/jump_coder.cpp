@@ -68,10 +68,9 @@ void JumpCoder::describeTargets(int size, std::uint32_t next) {
 
   // Ahead: where other jumps go.
   std::uint32_t rank = 0;
-  const auto base = size == 1 ? state_.labels.nextInstruction() : next;
+  const auto base = state_.labels.nextInstruction();
   for (auto i = state_.labels.from(base); i != state_.labels.end() && rank <= kMostLabels; ++i, ++rank) {
     const auto& [position, label] = *i;
-    if (size == 4 && position >= JumpLabels::kForward) break;
     if (size == 1 && position - base > kLongestShortJump) break;
     const uint64_t isLast = position == state_.lastJump, r = atMost(rank, 6),
                    distance = coarse(position - base);
@@ -129,7 +128,7 @@ void JumpCoder::describeTargets(int size, std::uint32_t next) {
 
 std::int32_t JumpCoder::codeDistance(std::int32_t distance, int size, std::uint32_t next) {
   describeTargets(size, next);
-  findNearest(size == 1 ? state_.labels.nextInstruction() : next);
+  findNearest(state_.labels.nextInstruction());
   return size == 1 ? codeShort(distance) : codeLong(distance);
 }
 
