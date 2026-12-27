@@ -113,6 +113,118 @@ std::size_t counterIndex(std::uint32_t partialByte) {
 
 }  // namespace
 
+// A rarely seen context needs very little space. After just one observation
+// its 15 counters have only 18 possible states: one per nibble, plus two for
+// upper-case folding. Repeated contexts have a full set of counters, allocated
+// on demand. A block is always read into an ordinary Slot for training.
+struct ContextPredictor::SharedTable {
+  struct Record {
+    std::uint16_t owner;
+    std::uint8_t lastByte, repeats;
+    std::uint32_t code;
+
+    std::uint32_t count() const { return code >> 24; }
+    std::size_t index() const { return code & 0xFFFFFFu; }
+  };
+  static_assert(sizeof(Record) == 8);
+  static constexpr std::size_t kPage = 4096;
+
+  SharedTable(int bits, std::size_t choices)
+      : tableBits(bits),
+        ways(choices),
+        table(static_cast<Record*>(std::calloc(std::size_t{1} << bits, sizeof(Record)))) {
+    if (!table) throw std::bad_alloc();
+    for (std::size_t code = 0; code < singletons.size(); ++code) {
+      const bool folded = code >= 16;
+      const auto nibble = folded ? code - 10 : code;
+      std::size_t path = 1;
+      for (int shift = 3; shift >= 0; --shift) {
+        const auto bit = nibble >> shift & 1;
+        // With case folding the last bit of 011x uses the counter for 010x.
+        auto& c = singletons[code].counters[(folded && shift == 0 ? 10 : path) - 1];
+        const float p = 0.5f + (static_cast<float>(bit) - 0.5f) * kRates[0];
+        c = {static_cast<std::uint16_t>(p * 65536.0f), 1, kBitHistories.next[0][bit]};
+        path = path * 2 + bit;
+      }
+    }
+  }
+
+  static std::uint32_t singleCode(const Slot& row) {
+    const auto& c = row.counters;
+    const auto bit = [&](std::uint32_t at) { return static_cast<std::uint32_t>(c[at].p1) >> 15; };
+    const auto one = bit(0);
+    const auto two = one * 2 + bit(1 + one);
+    const auto three = two * 2 + bit(3 + two);
+    return c[7 + three].count ? three * 2 + bit(7 + three) : 16 + bit(9);
+  }
+
+  bool lookup(Place place, Slot& result) const {
+    for (std::size_t i = 0; i < ways; ++i) {
+      const auto& item = table[place.index ^ i];
+      if (item.owner != place.owner) continue;
+      if (item.count() == 1) {
+        result = singletons[item.index()];
+        result.owner = item.owner;
+        result.lastByte = item.lastByte;
+        result.repeats = item.repeats;
+      } else
+        result = dense(item.index());
+      return true;
+    }
+    return false;
+  }
+
+  void store(std::size_t index, const Slot& row) {
+    auto* dest = &table[index];
+    for (std::size_t i = 0; i < ways; ++i) {
+      auto& item = table[index ^ i];
+      if (item.owner == row.owner) {
+        if (item.count() > row.counters[0].count) return;
+        dest = &item;
+        break;
+      }
+      if (item.count() < dest->count()) dest = &item;
+    }
+    const std::uint32_t count = row.counters[0].count;
+    const auto old = static_cast<std::uint32_t>(dest->index());
+    std::uint32_t id;
+    if (count == 1) {
+      if (dest->count() > 1) vacant.push_back(old);
+      id = singleCode(row);
+    } else {
+      if (dest->count() > 1)
+        id = old;
+      else if (!vacant.empty()) {
+        id = vacant.back();
+        vacant.pop_back();
+      } else {
+        id = used++;
+        if (id % kPage == 0) pages.push_back(std::make_unique<Slot[]>(kPage));
+      }
+      dense(id) = row;
+    }
+    *dest = {row.owner, row.lastByte, row.repeats, (count << 24) | id};
+  }
+  Slot& dense(std::size_t i) const { return pages[i / kPage][i % kPage]; }
+
+  int tableBits;
+  std::size_t ways;
+  std::unique_ptr<Record[], Free> table;
+  std::array<Slot, 18> singletons{};
+  std::vector<std::unique_ptr<Slot[]>> pages;
+  std::vector<std::uint32_t> vacant;
+  std::uint32_t used = 0;
+  std::unique_ptr<void, Free> prefixMemory_;
+  Slot* prefix_ = nullptr;
+};
+
+std::shared_ptr<ContextPredictor::SharedTable> ContextPredictor::sharedTable(int bits, std::size_t ways) {
+  // A record has 24 bits for its index into the pool of full slots.
+  if (bits < 1 || bits > 24 || ways > (std::size_t{1} << bits) || !std::has_single_bit(ways))
+    throw std::invalid_argument("invalid shared context table size");
+  return std::make_shared<SharedTable>(bits, ways);
+}
+
 ContextPredictor::ContextPredictor(bool ignoresCase, int tableBits, std::size_t ways)
     : ignoresCase_(ignoresCase),
       tableBits_(tableBits),
@@ -158,15 +270,14 @@ ContextPredictor::Place ContextPredictor::locate(std::uint64_t key) const {
   key ^= key >> 31;
   key *= 0xD6E8FEB86659FD93;
   const auto owner = static_cast<std::uint16_t>(key);
-  return {(key >> 40) & ((std::uint64_t{1} << (shared_ ? shared_->tableBits_ : tableBits_)) - 1),
+  return {(key >> 40) & ((std::uint64_t{1} << (shared_ ? shared_->tableBits : tableBits_)) - 1),
           owner == 0 ? std::uint16_t{1} : owner};
 }
 
 void ContextPredictor::prefetch(Place place) const {
   if (shared_) {
     __builtin_prefetch(&block_[place.index & (kBlockSlots - 1)], 1);
-    __builtin_prefetch(&shared_->table_[place.index], 0);
-    __builtin_prefetch(&shared_->table_[place.index ^ 2], 0);
+    __builtin_prefetch(&shared_->table[place.index], 0);
     place.index &= (std::size_t{1} << tableBits_) - 1;
   }
   // Two slots share a cache line of 128 bytes.
@@ -204,10 +315,7 @@ ContextPredictor::Slot& ContextPredictor::findSharedSlot(Place place) {
   }
   updates_.push_back({static_cast<std::uint32_t>(place.index),
                       static_cast<std::uint32_t>(victim - block_.data()), place.owner});
-  for (std::size_t i = 0; i < shared_->ways_; ++i) {
-    const Slot& other = shared_->table_[place.index ^ i];
-    if (other.owner == place.owner) return *victim = other;
-  }
+  if (shared_->lookup(place, *victim)) return *victim;
   const std::size_t original = place.index & ((std::size_t{1} << tableBits_) - 1);
   for (std::size_t i = 0; i < ways_; ++i) {
     const Slot& other = table_[original ^ i];
@@ -234,16 +342,13 @@ void ContextPredictor::publish() {
   for (std::size_t i = 0; i < updates_.size(); ++i) {
     if (i + 32 < updates_.size()) {
       const auto& ahead = updates_[i + 32];
-      shared_->prefetch({ahead.index, ahead.owner});
+      __builtin_prefetch(&shared_->table[ahead.index], 1);
       __builtin_prefetch(&block_[ahead.slot], 1);
     }
     const auto& item = updates_[i];
     Slot& row = block_[item.slot];
     if (row.owner != item.owner) continue;
-    if (row.counters[0].count) {
-      auto& dest = shared_->findSlot({item.index, item.owner});
-      if (dest.counters[0].count <= row.counters[0].count) dest = row;
-    }
+    if (row.counters[0].count) shared_->store(item.index, row);
     if (&row != firstHalf_) row.owner = 0;
   }
   updates_.clear();

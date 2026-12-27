@@ -44,6 +44,8 @@ class Mixer {
   std::uint32_t timesTrained() const { return timesTrained_[set_]; }
 
  private:
+  friend class MixerLayer;
+
   struct Free {
     void operator()(float* memory) const { std::free(memory); }
   };

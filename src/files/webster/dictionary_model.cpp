@@ -36,6 +36,8 @@ void DictionaryModel::next(std::uint8_t byte) {
   const bool wasWord = state_.words().length() > 0;
   state_.next(byte);
   if (wasWord && state_.words().length() == 0) roles_.add(state_.words());
+  grammar_.next(byte, state_, roles_);
+  heads_.next(byte, state_);
   topic_.next(byte, state_);
   bytes_.next(byte, state_);
   words_.next(byte, state_);
@@ -45,7 +47,7 @@ void SpellingForecast::next(std::uint8_t byte, const EntryState& state) {
   const auto& words = state.words();
   // Help the network copy names and etymologies. While reading a new headword we expect it
   // to begin like the one before. Elsewhere words often echo the headword or a foreign word.
-  std::array<std::uint32_t, 5> hints{};
+  std::array<std::uint32_t, 8> hints{};
   std::size_t n = 0;
   hints[n++] = static_cast<std::uint32_t>(state.place());
   if (state.element() == Element::kHeadword) {
@@ -61,6 +63,14 @@ void SpellingForecast::next(std::uint8_t byte, const EntryState& state) {
   if (isTag(byte)) hints[n++] = kPart + static_cast<std::uint32_t>(state.partOfSpeech() >> 56);
   if (wasWord_ && words.length() == 0)
     hints[n++] = kWord + static_cast<std::uint32_t>(words.previous(1) >> 51);
+  // Short groups of letters and previous continuations help with unfamiliar words.
+  const auto tail = state.history().lastBytes();
+  hints[n++] = kPair + static_cast<std::uint32_t>(hashOf({tail & 0xFFFF}) >> 53);
+  hints[n++] = kTriple + static_cast<std::uint32_t>(hashOf({tail & 0xFFFFFF}) >> 52);
+  if (words.length() && words.recentLetter()) {
+    const auto age = std::min<std::size_t>(words.recentDistance() / 3, 3);
+    hints[n++] = kContinuation + words.recentLetter() + 256 * static_cast<std::uint32_t>(age);
+  }
   bytes_.next(byte, std::span(hints).first(n));
   wasWord_ = words.length() > 0;
 }

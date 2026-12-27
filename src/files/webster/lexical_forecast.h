@@ -33,7 +33,7 @@ class LexicalForecast {
   static constexpr std::uint32_t kTokens = kRole + WordRoles::kRoles;
 
   PrefixNetwork network_{
-      {.tokens = kTokens, .cells = 192, .horizon = 96, .rate = 0.002f, .outputRate = 0.03f}};
+      {.tokens = kTokens, .cells = 192, .horizon = 96, .rate = 0.003f, .outputRate = 0.03f}};
   WordRoles roles_;
   std::uint64_t word_ = 0;
   std::size_t length_ = 0;

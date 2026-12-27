@@ -21,6 +21,7 @@
 #include "core/model/byte_network.h"
 #include "core/model/context_predictor.h"
 #include "core/model/match_model.h"
+#include "core/model/mixer_layer.h"
 #include "core/model/review_network.h"
 #include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
@@ -100,7 +101,7 @@ bool sharedMatches() {
 bool sharedCounters() {
   using silpack::ContextPredictor;
   ContextPredictor first(false, 10), second(false, 10);
-  auto common = std::make_shared<ContextPredictor>(false, 12);
+  auto common = ContextPredictor::sharedTable(12);
   first.share(common);
   second.share(common);
   const auto begin = [](ContextPredictor& model, std::uint64_t key) {
@@ -196,6 +197,85 @@ bool fieldHistory() {
   return true;
 }
 
+// Each possible byte starts a separate context. Publish the counters after one
+// observation and after several, including when the upper nibble folds case.
+bool packedCounters() {
+  using silpack::ContextPredictor;
+  for (bool fold : {false, true}) {
+    const auto common = ContextPredictor::sharedTable(16, 4);
+    ContextPredictor reference(fold, 16, 4);
+    for (int pass = 0; pass < 4; ++pass) {
+      ContextPredictor worker(fold, 16, 4);
+      worker.share(common);
+      for (std::uint32_t key = 0; key < 256; ++key) {
+        const auto byte = static_cast<std::uint8_t>(key ^ (pass == 2 ? 32u : 0u));
+        for (auto* model : {&reference, &worker}) {
+          model->setContext(key);
+          model->beginByte();
+        }
+        std::uint32_t partial = 1;
+        for (int bit = 7; bit >= 0; --bit) {
+          float a[ContextPredictor::kInputs], b[ContextPredictor::kInputs];
+          // The counter and its trust are shared. The learned calibration of
+          // the other three probabilities is local to each worker.
+          if (reference.predict(partial, a) != worker.predict(partial, b) || a[0] != b[0]) return false;
+          int value = (byte >> bit) & 1;
+          reference.update(value);
+          worker.update(value);
+          partial = partial * 2 + static_cast<std::uint32_t>(value);
+        }
+        reference.endByte(byte);
+        worker.endByte(byte);
+      }
+      worker.setContext(std::nullopt);
+      worker.beginByte();
+      worker.publish();
+    }
+  }
+  return true;
+}
+
+// Exercise both sets trained by several participants and sets used by just
+// one. Publishing slices in reverse order must reproduce a serial merge.
+bool sharedMixers() {
+  using silpack::Aspect;
+  using silpack::MixerLayer;
+  std::size_t set = 0;
+  const std::vector<Aspect> aspects{{"test", 23, [&] { return set; }, Aspect::Detail::kNone}};
+  const auto make = [&] { return MixerLayer(aspects, 16, 0.02f); };
+  auto a = make(), b = make(), c = make(), d = make(), e = make(), f = make();
+  std::array<MixerLayer*, 3> serial{&a, &b, &c}, split{&d, &e, &f};
+  MixerLayer::share(serial);
+  MixerLayer::share(split);
+  std::array<float, 16> inputs{};
+  inputs.fill(0.2f);
+  const silpack::BitPosition at{};
+  for (std::size_t step = 0; step < 10; ++step) {
+    for (set = 0; set < 23; ++set) {
+      for (std::size_t i = 0; i <= set % 3; ++i) {
+        const auto participant = (i + step) % 3;
+        for (auto* layer : {serial[participant], split[participant]}) {
+          layer->beginByte();
+          layer->mix(inputs, at);
+          layer->update(inputs, static_cast<int>((step + i) % 2), 0.003f);
+        }
+      }
+    }
+    for (auto* layer : serial) layer->publish(0, 1);
+    for (std::size_t i = 4; i > 0; --i)
+      for (auto* layer : split) layer->publish(i - 1, 4);
+    for (set = 0; set < 23; ++set) {
+      a.beginByte();
+      const float expected = a.mix(inputs, at)[0];
+      for (auto* layer : {&b, &c, &d, &e, &f}) {
+        layer->beginByte();
+        if (layer->mix(inputs, at)[0] != expected) return false;
+      }
+    }
+  }
+  return true;
+}
+
 bool sharedWeights() {
   using silpack::ByteNetwork;
   using silpack::SequenceNetwork;
@@ -214,6 +294,11 @@ bool sharedWeights() {
       SequenceNetwork::synchronize(serial);
       // Reversing the slices must give the same predictions as a single pass.
       for (std::size_t j = 3; j > 0; --j) SequenceNetwork::synchronize(split, j - 1, 3);
+      // For later blocks, an input row is shared only by streams that trained it.
+      if (i == 6) {
+        for (auto* network : serial) network->prepareSharing();
+        for (auto* network : split) network->prepareSharing();
+      }
     }
   }
   return true;
@@ -484,6 +569,8 @@ int main(int argc, char** argv) {
     check(sharedCounters(), "shared counters with a pending byte");
     check(replay(), "repeatable review of past training windows");
     check(fieldHistory(), "whole-value history at multiple field widths");
+    check(packedCounters(), "compact upper and lower nibble histories");
+    check(sharedMixers(), "shared mixer weights in different worker orders");
     check(sharedWeights(), "weight averaging in different worker orders");
 
     check(fieldCorrections(), "learned symbol corrections");

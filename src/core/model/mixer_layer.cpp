@@ -1,5 +1,6 @@
 #include "core/model/mixer_layer.h"
 
+#include <algorithm>
 #include <utility>
 
 namespace silpack {
@@ -42,6 +43,53 @@ MixerLayer::MixerLayer(std::vector<Aspect> aspects, std::size_t inputs, float in
       results_((aspects_.size() + Mixer::kLanes - 1) / Mixer::kLanes * Mixer::kLanes) {
   for (const Aspect& aspect : aspects_) {
     mixers_.emplace_back(inputs, aspect.count * detailCount(aspect.detail), initialWeight);
+  }
+}
+
+void MixerLayer::share(std::span<MixerLayer*> layers) {
+  if (layers.size() < 2) return;
+  auto& first = *layers.front();
+  first.peers_.assign(layers.begin(), layers.end());
+  first.previousCounts_.clear();
+  for (const auto& mixer : first.mixers_) first.previousCounts_.push_back(mixer.timesTrained_);
+}
+
+void MixerLayer::publish(std::size_t worker, std::size_t workers) {
+  if (peers_.empty() || mixers_.empty()) return;
+  std::vector<float> mean(mixers_.front().inputs_);
+  for (std::size_t i = 0; i < mixers_.size(); ++i) {
+    // Each worker owns a disjoint range of sets. Average only layers that have
+    // trained that set since the last block: most words occur in just one section.
+    auto& before = previousCounts_[i];
+    const std::size_t n = mixers_[i].inputs_;
+    const std::size_t end = before.size() * (worker + 1) / workers;
+    for (std::size_t set = before.size() * worker / workers; set < end; ++set) {
+      std::size_t count = 0;
+      std::uint32_t most = before[set];
+      for (auto* peer : peers_) {
+        auto& m = peer->mixers_[i];
+        if (m.timesTrained_[set] == before[set]) continue;
+        most = std::max(most, m.timesTrained_[set]);
+        const float* weights = &m.weights_[set * n];
+        if (++count == 1) {
+          std::copy_n(weights, n, mean.data());
+        } else {
+          for (std::size_t j = 0; j < n; ++j) mean[j] += weights[j];
+        }
+      }
+      if (!count) continue;
+      if (count > 1) {
+        const float scale = 1.0f / static_cast<float>(count);
+        for (float& value : mean) value *= scale;
+      }
+      for (auto* peer : peers_) {
+        auto& m = peer->mixers_[i];
+        std::copy_n(mean.data(), n, &m.weights_[set * n]);
+        m.isReady_[set] = 1;
+        m.timesTrained_[set] = most;
+      }
+      before[set] = most;
+    }
   }
 }
 

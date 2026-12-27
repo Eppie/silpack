@@ -43,6 +43,12 @@ class SequenceNetwork {
   /// Learns that the item at `chosen` among those of the last forecastAmong() came.
   void learnAmong(std::size_t chosen);
 
+  /// Only tokens or items active in a section should contribute to that row.
+  /// Call this after the common prefix, before any private updates.
+  void prepareSharing(std::size_t commonItems = 0) {
+    sharedTokens_.resize(fromTokens_.values.size() / (3 * cells_));
+    sharedItems_.resize(commonItems);
+  }
   /// Average learned weights of networks with the same shape and token numbering.
   /// Pause all predictions and training until every worker finishes its slice.
   static void synchronize(std::span<SequenceNetwork*> networks, std::size_t worker = 0,
@@ -90,6 +96,8 @@ class SequenceNetwork {
   void goBack(const Step& step, std::vector<float>& error);
   void train(Parameters& parameters, std::size_t start, std::size_t count);
 
+  std::vector<std::uint8_t> sharedTokens_;
+  std::vector<std::uint8_t> sharedItems_;
   std::size_t cells_;
   float rate_;
   float outputRate_;

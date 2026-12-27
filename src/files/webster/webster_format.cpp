@@ -24,7 +24,7 @@ namespace {
 constexpr int kSizeBits = 32;
 constexpr std::size_t kMaxParts = 9;
 constexpr std::size_t kBlock = 8192;
-constexpr std::size_t kPrefix = 2000000;
+constexpr std::size_t kPrefix = 2350000;
 
 std::size_t partsFor(std::size_t size) { return std::min(kMaxParts, 1 + size / 640000); }
 
@@ -127,7 +127,8 @@ class Sections {
       if (!i) BlendedPredictor::share(predictors_);
       if (!finishedBlock()) return;
 
-      const auto commonItems = std::min<std::size_t>(16384, dictionary.lexical().itemCount());
+      dictionary.spelling().prepareSharing();
+      dictionary.lexical().prepareSharing(dictionary.lexical().itemCount());
       const auto remaining = text_.size() - prefix_;
       const auto first = prefix_ + remaining * i / count_;
       const auto end = prefix_ + remaining * (i + 1) / count_;
@@ -138,7 +139,7 @@ class Sections {
           // Each worker publishes a disjoint set of contexts, visiting the
           // sections in file order. Each imports new words to its own list.
           SequenceNetwork::synchronize(spelling_, i, count_);
-          SequenceNetwork::synchronize(lexical_, i, count_, commonItems);
+          SequenceNetwork::synchronize(lexical_, i, count_);
           for (auto* other : predictors_) other->publish(i, count_);
           for (auto* other : dictionaries_)
             if (other != &dictionary) dictionary.import(*other);

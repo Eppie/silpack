@@ -30,6 +30,11 @@ class MixerLayer {
  public:
   MixerLayer(std::vector<Aspect> aspects, std::size_t inputs, float initialWeight);
 
+  /// A group of identical layers can share training between blocks. The first
+  /// holds the list of participants, which must outlive all calls to publish().
+  static void share(std::span<MixerLayer*> layers);
+  void publish(std::size_t worker, std::size_t workers);
+
   std::size_t size() const { return mixers_.size(); }
 
   /// Call at the start of each byte, once everything that the aspects look at is current.
@@ -47,6 +52,8 @@ class MixerLayer {
   std::span<const float> results() const { return results_; }
 
  private:
+  std::vector<MixerLayer*> peers_;
+  std::vector<std::vector<std::uint32_t>> previousCounts_;
   std::vector<Aspect> aspects_;
   std::vector<std::size_t> values_;
   std::vector<Mixer> mixers_;
