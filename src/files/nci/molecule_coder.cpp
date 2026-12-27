@@ -149,8 +149,29 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
   };
   const auto shortChain = chain(3), middle = chain(6), longChain = chain(11), full = chain(i);
   const auto remaining = u(std::min(left, 5));
-  links.resize(static_cast<std::size_t>(codeSmall(
-      links_, static_cast<int>(links.size()),
+  const auto field = [&](Field which, BlendedSymbolModel& model, int value,
+                         std::initializer_list<std::optional<std::uint64_t>> contexts) {
+    const auto first = contexts.begin()->value();
+    const auto second = (contexts.begin() + 1)->value();
+    // Four groups of 256 tokens identify the last field and value. Other groups give
+    // the field to predict, position in the molecule and the local bond pattern.
+    const auto tokens = std::array<std::uint32_t, 6>{lastField_,
+                                                     1024 + static_cast<std::uint32_t>(which),
+                                                     1030 + static_cast<std::uint32_t>(std::min(i, 30)),
+                                                     1062 + static_cast<std::uint32_t>(std::min(left, 30)),
+                                                     1100 + static_cast<std::uint32_t>(first & 511),
+                                                     1700 + static_cast<std::uint32_t>(kind(i - 1) & 1023)};
+    chain_.advance(tokens);
+    const std::array forecasts = {chain_.forecast(fields_[which])};
+    const std::array<std::size_t, 3> aspects = {first & 63, second & 31, remaining};
+    model.begin(contexts, {}, aspects, forecasts);
+    const auto actual = coder_.codeWith(model, static_cast<std::uint32_t>(value));
+    chain_.learn(actual);
+    lastField_ = static_cast<std::uint32_t>(which * 256 + actual);
+    return static_cast<int>(actual);
+  };
+  links.resize(static_cast<std::size_t>(field(
+      kLinkCount, links_, static_cast<int>(links.size()),
       {kind(i - 1), hashOf({kind(i - 1), kind(i - 2)}), hashOf({kind(i - 1), kind(i - 2), kind(i - 3)}),
        hashOf({kind(i - 1), kind(i - 5), kind(i - 6)}), u(std::min(i, 3)), shortChain, middle, longChain,
        full, hashOf({full, u(left)}), hashOf({remaining, shortChain}), hashOf({kind(i - 1), remaining}),
@@ -163,14 +184,14 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
     const std::uint64_t ring5 = first >= 4 ? u(skeleton.distance(first, i - 5, 9)) : 0;
     const std::uint64_t ring6 = first >= 5 ? u(skeleton.distance(first, i - 6, 9)) : 0;
     const std::uint64_t place = hashOf({u(count), u(static_cast<int>(links.size()))});
-    const int back = codeSmall(
-        linkBack_, before - link.atom,
-        {place, hashOf({place, kind(i - 1)}), hashOf({place, kind(i - 1), kind(i - 2)}),
-         hashOf({place, ring5, ring6, u(i - before)}), hashOf({place, kind(i - 5), kind(i - 6), ring6}),
-         hashOf({place, shortChain}), hashOf({place, middle}), hashOf({place, longChain}),
-         hashOf({place, full, u(left)}), hashOf({remaining, place, shortChain}),
-         hashOf({kind(i - 1), kind(i - 2), kind(i - 3), kind(i - 4), kind(i - 5), place}),
-         hashOf({ring5, ring6, place})});
+    const int back =
+        field(kDistance, linkBack_, before - link.atom,
+              {place, hashOf({place, kind(i - 1)}), hashOf({place, kind(i - 1), kind(i - 2)}),
+               hashOf({place, ring5, ring6, u(i - before)}), hashOf({place, kind(i - 5), kind(i - 6), ring6}),
+               hashOf({place, shortChain}), hashOf({place, middle}), hashOf({place, longChain}),
+               hashOf({place, full, u(left)}), hashOf({remaining, place, shortChain}),
+               hashOf({kind(i - 1), kind(i - 2), kind(i - 3), kind(i - 4), kind(i - 5), place}),
+               hashOf({ring5, ring6, place})});
     link.atom = before - back;
     before = link.atom;
     ++count;
@@ -181,23 +202,23 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
   Atom atom = i < whole.size() ? whole.atom(i) : Atom{};
   const auto back = hashOf({u(i - parent), u(i - other), u(count)});
   atom.element =
-      codeSmall(linkedElement_, atom.element,
-                {elementOf(parent), hashOf({kind(parent), u(count)}),
-                 hashOf({kind(parent), elementOf(i - 1), elementOf(i - 2)}),
-                 hashOf({kind(parent), elementOf(other), u(parent - other)}),
-                 hashOf({elementOf(i - 1), elementOf(i - 2), elementOf(i - 3), u(i - parent)}),
-                 hashOf({kind(parent), kind(i - 1), kind(i - 2), kind(i - 3)}), hashOf({back, shortChain}),
-                 hashOf({back, middle}), hashOf({back, longChain}), hashOf({back, full}),
-                 hashOf({back, full, u(left)}), hashOf({back, shortChain, remaining}),
-                 hashOf({remaining, kind(parent), back}), hashOf({u(left), kind(parent), kind(other)}),
-                 hashOf({elementOf(parent), kind(i - 1), kind(i - 2), remaining})});
+      field(kElement, linkedElement_, atom.element,
+            {elementOf(parent), hashOf({kind(parent), u(count)}),
+             hashOf({kind(parent), elementOf(i - 1), elementOf(i - 2)}),
+             hashOf({kind(parent), elementOf(other), u(parent - other)}),
+             hashOf({elementOf(i - 1), elementOf(i - 2), elementOf(i - 3), u(i - parent)}),
+             hashOf({kind(parent), kind(i - 1), kind(i - 2), kind(i - 3)}), hashOf({back, shortChain}),
+             hashOf({back, middle}), hashOf({back, longChain}), hashOf({back, full}),
+             hashOf({back, full, u(left)}), hashOf({back, shortChain, remaining}),
+             hashOf({remaining, kind(parent), back}), hashOf({u(left), kind(parent), kind(other)}),
+             hashOf({elementOf(parent), kind(i - 1), kind(i - 2), remaining})});
   skeleton.addAtom(atom);
   for (auto& link : links) {
     const std::uint64_t ends = hashOf({kind(link.atom), kind(i)});
     int lastOrder = 0;  // of the bond before this one in the chain
     for (const auto& neighbor : skeleton.neighbors(link.atom)) lastOrder = neighbor.order;
-    link.order = codeSmall(
-        linkOrder_, link.order,
+    link.order = field(
+        kOrder, linkOrder_, link.order,
         {ends, hashOf({ends, u(lastOrder)}), hashOf({ends, u(count), u(i - link.atom)}),
          hashOf({ends, kind(link.atom - 1), kind(link.atom - 2)}), hashOf({ends, kind(i - 1), kind(i - 5)}),
          hashOf({elementOf(link.atom), elementOf(i)}), hashOf({back, ends, shortChain}),

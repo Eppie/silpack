@@ -1,9 +1,14 @@
 #pragma once
 
+#include <array>
+#include <cstddef>
+#include <cstdint>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
+#include "core/model/sequence_network.h"
+#include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
@@ -56,10 +61,23 @@ class MoleculeCoder {
   SymbolModel smilesText_{{.bits = 7, .contexts = 6, .tableBits = 20, .guides = 2}};
 
   SymbolModel regular_{{.bits = 1, .contexts = 1}};
-  SymbolModel links_{{.bits = 3, .contexts = 13, .guides = 2}};
-  SymbolModel linkBack_{{.bits = 8, .contexts = 12, .guides = 2}};
-  SymbolModel linkedElement_{{.bits = 7, .contexts = 15, .tableBits = 18, .guides = 2}};
-  SymbolModel linkOrder_{{.bits = 2, .contexts = 12, .tableBits = 18, .guides = 2}};
+
+  // Read the graph one field at a time. Each type of field has a different set of
+  // possible answers, but the recurrent state follows the whole chain.
+  enum Field : std::size_t { kLinkCount, kDistance, kElement, kOrder };
+  SequenceNetwork chain_{{.tokens = 3072, .cells = 96, .horizon = 48, .rate = 0.002f, .outputRate = 0.04f}};
+  std::array<std::size_t, 4> fields_{chain_.addOutput(8), chain_.addOutput(256), chain_.addOutput(128),
+                                     chain_.addOutput(4)};
+  std::uint32_t lastField_ = 0;
+
+  BlendedSymbolModel links_{
+      {.bits = 3, .contexts = 13, .aspects = {64, 32, 32}, .tableBits = 17, .forecasts = 1}};
+  BlendedSymbolModel linkBack_{
+      {.bits = 8, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 17, .forecasts = 1}};
+  BlendedSymbolModel linkedElement_{
+      {.bits = 7, .contexts = 15, .aspects = {64, 32, 32}, .tableBits = 17, .forecasts = 1}};
+  BlendedSymbolModel linkOrder_{
+      {.bits = 2, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 17, .forecasts = 1}};
   SymbolModel linkedCharge_{{.bits = 3, .contexts = 3, .guides = 2}};
   SymbolModel linkedParity_{{.bits = 2, .contexts = 3, .guides = 2}};
   SymbolModel bondRank_{{.bits = 8, .contexts = 3, .guides = 2}};
