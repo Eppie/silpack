@@ -521,8 +521,9 @@ void LayoutCoder::codeHydrogens(const Skeleton& skeleton, Molecule& molecule) {
     const Point predicted = center + codeShape(hydrogen_, placement, clues, freeDirection(center, neighbors),
                                                positionOf(atom) - actualCenter, actualDirection, others);
     const int uses = hydrogen_.shapes[z(placement.shape)].uses;
-    atom.x = codeError(hydrogen_, predicted.x, atom.x, uses, lastErrorX, predicted.x);
-    atom.y = codeError(hydrogen_, predicted.y, atom.y, uses, lastErrorY, predicted.y);
+    const Point alternative = actualCenter + (predicted - center);
+    atom.x = codeError(hydrogen_, predicted.x, atom.x, uses, lastErrorX, alternative.x);
+    atom.y = codeError(hydrogen_, predicted.y, atom.y, uses, lastErrorY, alternative.y);
     learn(hydrogen_, placement, positionOf(atom) - actualCenter, actualDirection);
     beforeLast = last;
     last = placement;
