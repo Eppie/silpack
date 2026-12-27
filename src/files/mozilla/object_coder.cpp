@@ -374,7 +374,8 @@ Bytes ObjectCoder::takeSections(const char* name) const {
   return all;
 }
 
-void ObjectCoder::codeSymbols(SymbolCoder& coder, ByteView names) {
+void ObjectCoder::codeSymbols(SymbolCoder& coder, const ReadNames& readNames,
+                              std::span<std::promise<void>> ready) {
   RecordCoder records(coder);
   SymbolTableCoder symbols(coder);
   NameNumbers numbers;
@@ -386,9 +387,7 @@ void ObjectCoder::codeSymbols(SymbolCoder& coder, ByteView names) {
                  2);
     ObjectLayout& layout = object.library.layout;
     layout = ObjectLayout::read(object.contents).value();
-    const Section& namesHere = layout.section(".dynstr");
-    std::ranges::copy(names.first(namesHere.size), partOf(object.contents, namesHere).begin());
-    names = names.subspan(namesHere.size);
+    if (readNames) readNames(partOf(object.contents, layout.section(".dynstr")));
     for (const Section& section : layout.sections()) {
       if (section.size > 0 && !isData(section) && !isTable(section))
         records.code(partOf(object.contents, section), hashText(section.name));
@@ -396,6 +395,10 @@ void ObjectCoder::codeSymbols(SymbolCoder& coder, ByteView names) {
     symbols.code(object.contents, layout);
     object.library = {.layout = layout};
     object.library.readSymbols(object.contents, numbers);
+    if (!ready.empty()) {
+      ready.front().set_value();
+      ready = ready.subspan(1);
+    }
   }
 }
 
@@ -407,10 +410,14 @@ void ObjectCoder::putConstants(ByteView constants) {
   }
 }
 
-void ObjectCoder::codeInstructions(SymbolCoder& coder) {
+void ObjectCoder::codeInstructions(SymbolCoder& coder, std::span<std::future<void>> symbols) {
   CodeCoder instructions(coder);
   NameNumbers numbers;
   for (Object& object : objects_) {
+    if (!symbols.empty()) {
+      symbols.front().get();
+      symbols = symbols.subspan(1);
+    }
     Library& library = object.library;
     CodeSection code = readCode(object.contents, library, numbers);
     removeJumpHints(code);

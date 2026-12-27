@@ -34,8 +34,9 @@ class BlendedSymbolModel {
     std::size_t hints = 0;     // the same for hints
     /// For each aspect: how many values it can have. The first ones should be the most telling.
     std::vector<std::size_t> aspects;
-    int tableBits = 20;         // room for the statistics of each context
-    std::size_t forecasts = 0;  // additional distributions over the possible values
+    int tableBits = 20;            // room for the statistics of each context
+    std::size_t forecasts = 0;     // additional distributions over the possible values
+    bool correctForecast = false;  // add a learned correction based on the prefix and extra contexts
   };
 
   explicit BlendedSymbolModel(const Options& options);
@@ -47,7 +48,8 @@ class BlendedSymbolModel {
   /// Each forecast is empty or gives the probability of each value. All spans of
   /// forecasts must be valid until the last bit has been coded.
   void begin(std::span<const std::optional<std::uint64_t>> contexts, std::span<const Hint> hints,
-             std::span<const std::size_t> aspects, std::span<const std::span<const float>> forecasts = {});
+             std::span<const std::size_t> aspects, std::span<const std::span<const float>> forecasts = {},
+             std::span<const std::uint64_t> extra = {});
   /// For each bit of the symbol, highest first.
   Probability p1() const;
   void update(int bit);
@@ -63,7 +65,16 @@ class BlendedSymbolModel {
   };
 
   void predict();
+  void correct(const float* forecasts, float* inputs);
   void addHints(float* inputs);
+
+  struct Correction {
+    float offset = 0, squares = 0;
+  };
+  std::vector<Correction> corrections_;
+  std::vector<Correction*> active_;
+  std::vector<std::uint64_t> clues_;
+  float corrected_ = 0.5f;
 
   int bits_;
   std::vector<ContextPredictor> contexts_;
