@@ -136,6 +136,10 @@ bool dickensWords() {
   // One common word, two words to classify, a double occurrence, and a single one.
   const auto groups = classifyWords({0, 1, 2, 3, 4, 0, 1, 2, 3, 0, 1, 2, 0}, 5, 4, 1);
   if (groups[0] != 4 || groups[1] >= 2 || groups[2] >= 2 || groups[3] != 2 || groups[4] != 3) return false;
+  // In this sequence words 1 and 3 have identical predecessors. The
+  // other two form the second pair. Both pairs should share a prefix.
+  const auto paired = classifyWords({0, 1, 2, 3, 0, 3, 2, 1, 0, 1, 2, 3, 0, 3, 2, 1}, 4, 4, 4);
+  if ((paired[1] ^ paired[3]) != 1 || (paired[0] ^ paired[2]) != 1) return false;
   // More recurring words than can have codes of their own.
   Bytes text;
   for (int pass = 0; pass < 3; ++pass) {

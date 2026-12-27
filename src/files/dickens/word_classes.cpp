@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 #include <numeric>
+#include <tuple>
 #include <utility>
 
 namespace silpack::dickens {
@@ -17,6 +18,61 @@ constexpr std::size_t kRare = 2;
 
 // x log x, the building block of the likelihood of the text under a model of class pairs.
 double xlogx(double x) { return x > 0 ? x * std::log(x) : 0.0; }
+
+// Assign common prefixes to classes that follow the same words. One round
+// pairs leaves, the next pairs those pairs, and so on. Only the encoder
+// needs this order. The decoder learns the resulting codes on first use.
+void orderClasses(std::vector<std::uint8_t>& classes, const std::vector<double>& pairs,
+                  const std::vector<double>& counts, std::size_t first, std::size_t limit) {
+  if (limit - first < 2) return;
+  struct Block {
+    std::vector<std::size_t> members;
+    std::vector<double> incoming;
+    double total;
+  };
+  std::vector<Block> blocks;
+  for (std::size_t i = first; i < limit; ++i) {
+    Block b{{i}, {}, counts[i]};
+    for (std::size_t j = 0; j < counts.size(); ++j) b.incoming.push_back(pairs[j * counts.size() + i]);
+    blocks.push_back(std::move(b));
+  }
+  const auto mergeCost = [](double a, double b) { return xlogx(a + b) - xlogx(a) - xlogx(b); };
+  while (blocks.size() > 1) {
+    // Price each merge by the increase in log loss per occurrence.
+    std::vector<std::tuple<double, std::size_t, std::size_t>> costs;
+    for (std::size_t i = 0; i < blocks.size(); ++i) {
+      for (std::size_t j = i + 1; j < blocks.size(); ++j) {
+        const auto &x = blocks[i], &y = blocks[j];
+        double loss = mergeCost(x.total, y.total);
+        for (std::size_t k = 0; k < counts.size(); ++k) loss -= mergeCost(x.incoming[k], y.incoming[k]);
+        costs.emplace_back(loss / std::max(x.total + y.total, 1.0), i, j);
+      }
+    }
+    std::sort(costs.begin(), costs.end());
+    std::vector<Block> next;
+    std::vector<bool> paired(blocks.size());
+    for (const auto& [cost, i, j] : costs) {
+      if (paired[i] || paired[j]) continue;
+      paired[i] = paired[j] = true;
+      if (blocks[i].total < blocks[j].total) std::swap(blocks[i], blocks[j]);
+      Block& x = blocks[i];
+      const Block& y = blocks[j];
+      x.members.insert(x.members.end(), y.members.begin(), y.members.end());
+      for (std::size_t k = 0; k < counts.size(); ++k) x.incoming[k] += y.incoming[k];
+      x.total += y.total;
+      next.push_back(std::move(x));
+    }
+    for (std::size_t i = 0; i < blocks.size(); ++i)
+      if (!paired[i]) next.push_back(std::move(blocks[i]));
+    blocks = std::move(next);
+  }
+  std::vector<std::uint8_t> number(limit);
+  std::size_t position = first;
+  for (auto i : blocks.front().members) number[i] = static_cast<std::uint8_t>(position++);
+  for (auto& c : classes) {
+    if (c >= first && c < limit) c = number[c];
+  }
+}
 
 }  // namespace
 
@@ -118,6 +174,9 @@ std::vector<std::uint8_t> classifyWords(const std::vector<std::uint32_t>& words,
       move(best, 1.0);
     }
   }
+  // Keep literal and twice-used words at their reserved codes.
+  orderClasses(classOf, pairCounts, classCounts, 0, learned);
+  orderClasses(classOf, pairCounts, classCounts, classes, all);
   return classOf;
 }
 
