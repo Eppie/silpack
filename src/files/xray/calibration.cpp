@@ -1,6 +1,7 @@
 #include "files/xray/calibration.h"
 
 #include <algorithm>
+#include <cmath>
 #include <span>
 
 #include "core/model/logistic.h"
@@ -16,9 +17,26 @@ constexpr std::array<Neighbor, 22> kNeighbors = {{
     {1, 0},  {2, 0}, {3, 0},  {4, 0}, {8, 0},  {12, 0}, {20, 0}, {0, 1},  {1, 1}, {-1, 1}, {2, 1},
     {-2, 1}, {4, 1}, {-4, 1}, {8, 1}, {-8, 1}, {0, 2},  {1, 2},  {-1, 2}, {0, 3}, {0, 4},  {0, 8},
 }};
-constexpr std::size_t kInputs = 8 + Stage::kMirrors + 3 * kNeighbors.size();
-constexpr std::size_t kHidden = 64;
-constexpr float kLearningRate = 0.002f;
+constexpr std::size_t kInputs = 10 + Stage::kMirrors + 3 * kNeighbors.size();
+constexpr std::size_t kHidden = 128;
+constexpr float kLearningRate = 0.001f;
+
+Mixture mixtureOf(std::span<const float> output) {
+  // Different starting points let each part specialize as the network learns.
+  constexpr Mixture kInitial = {{{0.2f, -0.9f, 1.0f}, {0.5f, 0.0f, 0.9f}, {0.3f, 0.6f, 0.75f}}};
+  Mixture result;
+  float total = 0;
+  for (std::size_t i = 0; i < result.size(); ++i) {
+    auto& part = result[i];
+    const auto v = output.subspan(i * 3, 3);
+    part.weight = kInitial[i].weight * exponential(std::clamp(v[0], -10.0f, 10.0f));
+    total += part.weight;
+    part.shift = kInitial[i].shift + std::clamp(v[1], -2.0f, 2.0f);
+    part.width = kInitial[i].width * exponential(std::clamp(v[2], -1.5f, 2.0f));
+  }
+  for (auto& part : result) part.weight /= total;
+  return result;
+}
 
 }  // namespace
 
@@ -39,6 +57,8 @@ Estimate Calibration::predict(std::size_t x, std::size_t y, Estimate estimate, f
   *input++ = (center - 1900) / 900;
   *input++ = std::clamp(center - 3400, 0.0f, 300.0f) / 150;
   *input++ = std::clamp(center - 3630, -30.0f, 60.0f) / 30;
+  *input++ = std::clamp(center - 3700, -40.0f, 40.0f) / 20;
+  *input++ = std::clamp(center - 3730, -20.0f, 20.0f) / 10;
   *input++ = 2 * naturalLog(spread / 20);
   *input++ = (start - center) * scale;
   *input++ = interference * scale * 4;
@@ -58,10 +78,15 @@ Estimate Calibration::predict(std::size_t x, std::size_t y, Estimate estimate, f
     *input++ = 4 * naturalLog(previous.spread * scale);
   }
   for (float& value : next_.inputs()) value = std::clamp(value, -4.0f, 4.0f);
-  network_.predict(next_);
-  const float shift = std::clamp(next_.outputs()[0], -1.0f, 1.0f);
-  const float logVariance = std::clamp(next_.outputs()[1], -2.0f, 4.0f);
-  return {center + shift * spread, spread * exponential(logVariance * 0.5f)};
+  network_.run(next_);
+  mixture_ = mixtureOf(next_.outputs());
+  float shift = 0, variance = 0;
+  for (const auto& part : mixture_) shift += part.weight * part.shift;
+  for (const auto& part : mixture_) {
+    const float delta = part.shift - shift;
+    variance += part.weight * (part.width * part.width + delta * delta);
+  }
+  return {center + shift * spread, spread * std::sqrt(variance)};
 }
 
 void Calibration::learn(float pixel) {
@@ -74,17 +99,28 @@ void Calibration::learn(float pixel) {
   network_.run(batch_);
   std::ranges::fill(batch_.slopes(), 0.0f);
   for (std::size_t i = 0; i < kBatch; ++i) {
-    // Derivatives of the negative log likelihood of a normal distribution, by its
-    // mean and the logarithm of its variance.
     const std::size_t at = i * network_.outputs();
-    const float offset = batch_.outputs()[at] - errors_[i];
-    const float precision = exponential(-std::clamp(batch_.outputs()[at + 1], -2.0f, 4.0f));
-    batch_.slopes()[at] = std::clamp(offset * precision, -4.0f, 4.0f);
-    batch_.slopes()[at + 1] = std::max(0.5f * (1 - offset * offset * precision), -8.0f);
+    const auto mixture = mixtureOf(batch_.outputs().subspan(at));
+    std::array<float, mixture.size()> z;
+    std::array<float, mixture.size()> likelihood;
+    float total = 0;
+    for (std::size_t k = 0; k < mixture.size(); ++k) {
+      const auto& part = mixture[k];
+      z[k] = (part.shift - errors_[i]) / part.width;
+      likelihood[k] = part.weight * exponential(std::max(-60.0f, -0.5f * z[k] * z[k])) / part.width;
+      total += likelihood[k];
+    }
+    // Derivatives of the negative log likelihood by log weight, shift and
+    // log width. A component learns in proportion to its share of the density.
+    for (std::size_t k = 0; k < mixture.size(); ++k) {
+      const float share = likelihood[k] / total;
+      batch_.slopes()[at + k * 3] = mixture[k].weight - share;
+      batch_.slopes()[at + k * 3 + 1] = std::clamp(share * z[k] / mixture[k].width, -4.0f, 4.0f);
+      batch_.slopes()[at + k * 3 + 2] = std::max(share * (1 - z[k] * z[k]), -8.0f);
+    }
   }
   network_.findGradients(batch_);
   network_.learn(std::span(&batch_, 1), kLearningRate, workers_);
-  network_.publish();
 }
 
 }  // namespace silpack::xray
