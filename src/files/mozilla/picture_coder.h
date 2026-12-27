@@ -10,6 +10,7 @@
 
 #include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/mozilla/field_match.h"
 #include "files/mozilla/field_scores.h"
 #include "files/mozilla/gif.h"
 
@@ -24,11 +25,14 @@ class PictureCoder {
   void code(GifFrame& frame);
 
  private:
+  void codePixels(GifFrame& frame);
+
   using Colors = std::vector<std::uint32_t>;  // of a whole picture
 
   SymbolCoder& coder_;
   BlendedSymbolModel model_;
-  FieldScores<256, 24> scores_;
+  FieldScores<256, 56> scores_;
+  FieldMatch<256> match_;
   // The latest picture of each size.
   std::map<std::pair<std::size_t, std::size_t>, Colors> latest_;
   // What came after the same surroundings before, in any picture.
