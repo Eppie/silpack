@@ -54,10 +54,40 @@ void TextModel::next(std::uint8_t byte) {
   review_.learn(byte);
   const std::array<std::uint32_t, 1> tokens{byte};
   review_.advance(tokens);
+  recall(byte);
   const WordState& words = words_;
   advance(byte, words,
           hashOf({static_cast<std::uint8_t>(words.punctuation()),
                   std::min<std::size_t>(words.letters().size(), 15), dialogue_}));
+}
+
+// Compare the spelling forecast with actual continuations of similar
+// prefixes. Endings group words by grammatical role, stems by meaning.
+void TextModel::recall(std::uint8_t byte) {
+  if (!clues_.empty()) historyModel_.update(byte);
+  clues_.clear();
+  const auto note = [&](std::uint64_t clue) { clues_.push_back(hashOf({clue, clues_.size()})); };
+  const auto prefix = forms_.current();
+  const auto tail = history_.lastBytes();
+  for (std::size_t n = 1; n <= 7; ++n) note(tail & ((std::uint64_t{1} << (8 * n)) - 1));
+  note(tail);
+  note(prefix);
+  note(hashOf({prefix, dialogue_}));
+  note(hashOf({prefix, forms_.punctuation()}));
+  note(hashOf({prefix, forms_.previous(1), forms_.previous(2)}));
+  note(hashOf({prefix, forms_.ending(1), forms_.ending(2)}));
+  note(hashOf({prefix, ending_, penultimateEnding_}));
+  note(hashOf({prefix, ending_}));
+  note(hashOf({prefix, penultimateEnding_}));
+  for (std::size_t i = 1; i <= 5; ++i) {
+    note(hashOf({prefix, forms_.previous(i)}));
+    note(hashOf({prefix, forms_.stem(i)}));
+    note(hashOf({prefix, forms_.ending(i)}));
+    note(hashOf({prefix, forms_.ending(i), ending_}));
+    note(hashOf({tail & 65535, forms_.ending(i)}));
+    note(hashOf({tail & 16777215, forms_.previous(i)}));
+  }
+  historyModel_.begin(clues_, review_.chances());
 }
 
 void TextModel::readWord(std::uint8_t byte) {

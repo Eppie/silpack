@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/input/english_words.h"
+#include "core/symbols/value_history.h"
 #include "core/input/word_state.h"
 #include "core/model/prefix_network.h"
 #include "core/model/review_network.h"
@@ -23,8 +24,9 @@ class TextModel final : public TextForecast {
   void next(std::uint8_t byte) override;
   std::vector<Context> refinerContexts() const override;
 
-  std::size_t byteForecasts() const override { return 4; }
+  std::size_t byteForecasts() const override { return 5; }
   std::span<const float> byteForecast(std::size_t which) const override {
+    if (which == 4) return historyModel_.chances().empty() ? review_.chances() : historyModel_.chances();
     if (which == 3) return review_.chances();
     if (which == 2) return recent_.chances();
     return which == 0 ? TextForecast::byteForecast(0) : spellings_.chances();
@@ -50,6 +52,9 @@ class TextModel final : public TextForecast {
   static constexpr std::uint32_t kTokens = kTail + 2048;
 
   ReviewNetwork<1> review_{{.tokens = 256, .cells = 144, .horizon = 96, .outputRate = 0.04f}, 3};
+  ValueHistory historyModel_;
+  std::vector<std::uint64_t> clues_;
+  void recall(std::uint8_t byte);
   WordState words_;
   EnglishWords forms_;
   RecentWords recent_;
