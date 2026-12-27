@@ -71,6 +71,8 @@ void CodeState::endInstruction(int popped) {
   const bool jumpsWithin = isRelative(x.opcode) && !isCall(x.opcode) && !x.isTailCall;
   std::uint64_t immediate = static_cast<std::uint64_t>(x.immediate);
   if (isRelative(x.opcode) || x.holdsFunction) immediate = x.destination - (jumpsWithin ? x.position : 0);
+  if (jumpsWithin && x.destination >= JumpLabels::kForward)
+    immediate = static_cast<std::uint64_t>(x.immediate) + static_cast<std::uint64_t>(x.length());
   x.full = hashOf({x.form, static_cast<std::uint64_t>(x.sib),
                    static_cast<std::uint64_t>(x.isInFrame ? x.frameOffset : x.displacement), immediate});
 

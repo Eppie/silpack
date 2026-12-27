@@ -33,6 +33,7 @@
 #include "files/mozilla/relocation_coder.h"
 #include "files/mr/scanner.h"
 #include "files/nci/molecule.h"
+#include "files/ooffice/jump_labels.h"
 #include "files/osdb/test_table.h"
 #include "files/samba/header_list.h"
 #include "files/samba/package.h"
@@ -42,6 +43,26 @@
 namespace {
 
 using silpack::Bytes;
+
+bool forwardLabels() {
+  using namespace silpack::ooffice;
+  Machine machine;
+  CodeInstruction branch;
+  branch.form = 72;
+  JumpLabels labels;
+  labels.advance(30, 100);
+  const auto target = labels.nextInstruction() + 2;
+  labels.add(target, machine, branch, 30);
+  labels.add(110, machine, branch, 30);
+  labels.advance(31, 102);
+  if (labels.distance(102) != 2 || labels.branch() != branch.form) return false;
+  labels.add(target, machine, branch, 31);
+  labels.advance(32, 105);
+  if (labels.distance(105) != 1 || labels.at(105)) return false;
+  labels.advance(33, 110);
+  const auto* merged = labels.at(110);
+  return merged && merged->references == 3 && labels.size() == 1;
+}
 
 bool roundTrips(const std::string& name, const Bytes& data) {
   using Clock = std::chrono::steady_clock;
@@ -574,6 +595,7 @@ int main(int argc, char** argv) {
     check(sharedMixers(), "shared mixer weights in different worker orders");
     check(sharedWeights(), "weight averaging in different worker orders");
 
+    check(forwardLabels(), "short and long jumps to the same instruction");
     check(fieldCorrections(), "learned symbol corrections");
     check(pngFilters(), "PNG filters and original Deflate block");
     check(sambaHeaders(), "Samba generated declarations and literal markers");

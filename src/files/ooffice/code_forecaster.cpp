@@ -70,6 +70,10 @@ void CodeForecaster::addFacts() {
       state_.base(),
       state_.lastDisplacement(state_.base()),
       state_.functionStart >> 12,
+      state_.labels.branch(),
+      state_.labels.distance(x.position) == 1,
+      hashOf({state_.labels.distance(x.position) == 1, a.form}),
+      hashOf({state_.labels.distance(x.position) == 1, m.live()}),
   };
   std::uint32_t start = kMostFields * (kValues + 1);
   for (const uint64_t fact : facts) {

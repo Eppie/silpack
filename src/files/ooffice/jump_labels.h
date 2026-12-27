@@ -3,6 +3,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
+#include <utility>
 
 #include "files/ooffice/machine.h"
 
@@ -18,6 +19,22 @@ class JumpLabels {
     int references = 0;
   };
   using Map = std::map<std::uint32_t, Label>;
+
+  // Until a short branch is resolved, its target is an instruction index in a
+  // separate range above the image. Several branches can share the same target.
+  static constexpr std::uint32_t kForward = 0x40000000;
+  std::uint32_t nextInstruction() const { return current_ + 1; }
+  std::uint32_t advance(std::uint32_t instruction, std::uint32_t position) {
+    current_ = kForward + instruction;
+    if (labels_.empty() || labels_.rbegin()->first < current_) return current_;
+    auto entry = labels_.extract(current_);
+    if (!entry.empty()) {
+      entry.key() = position;
+      const auto result = labels_.insert(std::move(entry));
+      if (!result.inserted) result.position->second.references += result.node.mapped().references;
+    }
+    return current_;
+  }
 
   void clear() { labels_.clear(); }
   void add(std::uint32_t position, const Machine& machine, const CodeInstruction& jump, std::uint32_t now) {
@@ -39,15 +56,25 @@ class JumpLabels {
   Map::const_iterator from(std::uint32_t position) const { return labels_.lower_bound(position); }
   Map::const_iterator end() const { return labels_.end(); }
 
-  /// Bytes to the next label after `position`, or kFar if it is not nearer than that.
+  /// Form of the jump to the nearest pending short-branch target.
+  std::uint64_t branch() const {
+    const auto next = labels_.upper_bound(current_);
+    return next == labels_.end() ? 0 : next->second.source;
+  }
+  /// Distance to the nearest label in bytes for ordinary targets and in instructions
+  /// for forward short branches. This is a prediction feature, capped at kFar.
   std::uint32_t distance(std::uint32_t position) const {
     const auto next = labels_.upper_bound(position);
-    return next == labels_.end() || next->first - position > kFar ? kFar : next->first - position;
+    const auto future = labels_.upper_bound(current_);
+    auto dist = next == labels_.end() || next->first - position > kFar ? kFar : next->first - position;
+    if (future != labels_.end() && future->first - current_ < dist) dist = future->first - current_;
+    return dist;
   }
   static constexpr std::uint32_t kFar = 99;
 
  private:
   Map labels_;
+  std::uint32_t current_ = kForward;
 };
 
 }  // namespace silpack::ooffice

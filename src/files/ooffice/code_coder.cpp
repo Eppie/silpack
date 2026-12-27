@@ -12,7 +12,8 @@ using namespace x86;
 using std::uint64_t;
 using Kind = CodeListing::Item::Kind;
 
-constexpr std::uint32_t kAlignment = 16;  // of functions
+constexpr std::int32_t kByteDistance = 127;  // escape in a forward short jump
+constexpr std::uint32_t kAlignment = 16;     // of functions
 constexpr std::uint8_t kNop = 0x90;
 constexpr std::uint8_t kBreakpoint = 0xCC;
 constexpr int kAbsolute = 0x25;                  // ModRM of jmp [address]
@@ -65,6 +66,7 @@ void CodeCoder::codeSection(const PeImage::Section& section) {
   tablesSomewhere_.clear();
   startsFunction_ = true;
   while (position_ < section.end) {
+    if (countsInstructions()) resolveBranches();
     tables_.erase(tables_.begin(), tables_.lower_bound(position_));
     if (!tablesSomewhere_.empty() && state_.isAfterFlowEnd && state_.labels.empty()) findTable();
     if (!tables_.empty() && tables_.begin()->first == position_) {
@@ -342,6 +344,31 @@ bool CodeCoder::codeIsFunction(std::uint32_t address) {
                       .sets = {x.opcode & 0xFFu}});
 }
 
+std::int32_t CodeCoder::instructionCount(std::uint32_t next, std::uint32_t target) const {
+  const auto& items = facts_->listing.items;
+  const auto first = std::lower_bound(items.begin(), items.end(), next, [](const auto& entry, auto pos) {
+    return entry.instruction.position < pos;
+  });
+  if (first == items.end() || first->instruction.position != next) return kByteDistance;
+  for (auto i = first; i != items.end() && i->kind == Kind::kInstruction; ++i) {
+    if (i->instruction.position == target) return static_cast<std::int32_t>(i - first);
+    if (i->instruction.position > target) break;
+  }
+  return kByteDistance;
+}
+
+void CodeCoder::resolveBranches() {
+  const auto ordinal = static_cast<std::uint32_t>(state_.history.size());
+  const auto current = state_.labels.advance(ordinal, position_);
+  if (state_.lastJump == current) state_.lastJump = position_;
+  if (lastCondition_ == current) lastCondition_ = position_;
+  while (!pendingBranches_.empty() && pendingBranches_.begin()->first == current) {
+    const auto next = pendingBranches_.begin()->second;
+    image_[next - 1] = static_cast<std::uint8_t>(position_ - next);
+    pendingBranches_.erase(pendingBranches_.begin());
+  }
+}
+
 void CodeCoder::codeTarget() {
   CodeInstruction& x = state_.current;
   const int at = x.immediateAt(), size = x.immediateSize;
@@ -366,7 +393,22 @@ void CodeCoder::codeTarget() {
     referToFunction(x.destination, {position_ + static_cast<std::uint32_t>(at), true});
     return;
   }
-  x.immediate = jumps_.codeDistance(distance, size, next);
+  if (size == 1 && countsInstructions()) {
+    // Positive short jumps usually span complete instructions. Other positive offsets
+    // use an escape and the original byte. Keep zero and backward distances in bytes.
+    const auto count = facts_ && distance > 0 ? instructionCount(next, target) : distance;
+    x.immediate = jumps_.codeDistance(count, size, next);
+    if (x.immediate == kByteDistance) {
+      x.immediate = static_cast<std::int32_t>(coder_.code(literal_, static_cast<std::uint32_t>(distance),
+                                                          {.contexts = {0}, .guesses = {}, .sets = {0}}));
+    } else if (x.immediate > 0) {
+      x.destination = state_.labels.nextInstruction() + static_cast<std::uint32_t>(x.immediate);
+      pendingBranches_.emplace(x.destination, next);
+      return;
+    }
+  } else {
+    x.immediate = jumps_.codeDistance(distance, size, next);
+  }
   x.destination = next + static_cast<std::uint32_t>(x.immediate);
   write(at, size, x.immediate);
 }

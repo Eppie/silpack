@@ -184,7 +184,11 @@ std::uint8_t OpcodeCoder::codeOpcodeByte(std::uint8_t byte, std::uint32_t soFar)
             hashOf({s, level, m.live(), restore, a.opcode, callers}),
             hashOf({s, state_.isAfterFlowEnd && label == 0, 16 - position % 16}),
             hashOf({s, m.identity(kEcx), a.form}), hashOf({s, a.form, b.opcode, m.live(), labelAhead}),
-            hashOf({s, a.full, call, sinceCall}),
+            hashOf({s, a.full, call, sinceCall}), hashOf({s, state_.labels.branch(), distance}),
+            hashOf({s, state_.labels.branch(), labelAhead, a.form}),
+            hashOf({s, distance == 1, a.form, b.form}), hashOf({s, distance == 1, a.opcode}),
+            hashOf({s, distance == 1, m.live()}), hashOf({s, distance == 1, m.flags()}),
+            hashOf({s, distance, a.canonical}),
             // Within this function, or this part of the file.
             hashOf({s, state_.functionStart, a.form}), hashOf({s, state_.functionStart, a.opcode, b.opcode}),
             hashOf({s, position >> 14, a.form}),
