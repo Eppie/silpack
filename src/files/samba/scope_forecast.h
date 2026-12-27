@@ -15,6 +15,7 @@
 #include "core/hash.h"
 #include "core/model/logistic.h"
 #include "files/samba/code_state.h"
+#include "files/samba/forecast_correction.h"
 
 namespace silpack::samba {
 
@@ -404,34 +405,8 @@ class ScopeForecast {
       const auto byte = bytes[item.name.start + name_.size];
       chances_[byte] += available * item.chance * fraction;
     }
-    correction(base);
+    correctOdds(base, chances_);
     ready_ = true;
-  }
-
-  // The mixer gets the spelling forecast separately. Give it only the
-  // change in odds for each bit. For example, the first bit compares
-  // the total probability of 0..127 with that of 128..255. Multiply
-  // the new odds by the old odds inverted, then normalize the result.
-  void correction(Chances base) {
-    std::array<float, 512> old{}, adjusted{}, result{};
-    for (std::size_t i = 0; i < 256; ++i) {
-      old[i + 256] = base[i];
-      adjusted[i + 256] = chances_[i];
-    }
-    for (std::size_t i = 255; i > 0; --i) {
-      old[i] = old[i * 2] + old[i * 2 + 1];
-      adjusted[i] = adjusted[i * 2] + adjusted[i * 2 + 1];
-    }
-    result[1] = 1.0f;
-    for (std::size_t i = 1; i < 256; ++i) {
-      const float left = adjusted[2 * i] * old[2 * i + 1];
-      const float right = adjusted[2 * i + 1] * old[2 * i];
-      const float sum = left + right;
-      const float fraction = sum > 1e-20f ? left / sum : 0.5f;
-      result[2 * i] = result[i] * std::clamp(fraction, 0.01f, 0.99f);
-      result[2 * i + 1] = result[i] - result[2 * i];
-    }
-    std::copy_n(result.begin() + 256, 256, chances_.begin());
   }
 
  public:
@@ -450,6 +425,10 @@ class ScopeForecast {
 
   std::uint32_t semanticRole() const { return semanticRole_; }
   Id semanticType() const { return semanticType_; }
+  Id functionName() const { return function_; }
+  Id fieldOwner() const { return field_; }
+  std::size_t blockDepth() const { return body_; }
+
   // Run after CodeState consumes a byte. Keep name offsets relative to
   // the shared history so that fields can be reused across source files.
   void observe(const Bytes& bytes, const CodeState& code) {
@@ -487,14 +466,7 @@ class ScopeForecast {
     if (count_) predict(bytes, base);
   }
 
-  Chances chances() const {
-    static constexpr auto neutral = [] {
-      std::array<float, 256> p{};
-      p.fill(1.0f / 256);
-      return p;
-    }();
-    return ready_ ? Chances(chances_) : Chances(neutral);
-  }
+  Chances chances() const { return ready_ ? Chances(chances_) : Chances(kNeutralOdds); }
 
  private:
   std::vector<Weight> weights_{kBins};

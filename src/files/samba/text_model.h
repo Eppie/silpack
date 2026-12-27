@@ -25,8 +25,9 @@ class TextModel final : public FileModel {
     if (names_) names_->next(byte, state_);
   }
 
-  std::size_t byteForecasts() const override { return names_ ? 2 : 0; }
+  std::size_t byteForecasts() const override { return names_ ? 3 : 0; }
   std::span<const float> byteForecast(std::size_t i) const override {
+    if (i == 2) return names_->wordChances();
     return i ? names_->scopeChances() : names_->chances();
   }
 

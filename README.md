@@ -386,6 +386,9 @@ do not depend on each other, and they are coded at the same time:
   even when local variables have new names. `ScopeForecast` tracks function arguments,
   local declarations and the fields of each record type. It learns which names fit each
   call and supplies the mixer with the change in odds for each bit of the next byte.
+  `WordMemory` remembers words from earlier files, including comments and parts of
+  identifiers. It tries several contexts and learns when earlier occurrences in each
+  context help predict the word being spelled.
 - **Generated headers** often repeat the full list of public functions in a source file.
   When that list matches exactly, the decoder rebuilds it from the earlier C file.
 - **Configure scripts** refer to their own line numbers. A patch that shifts those numbers
