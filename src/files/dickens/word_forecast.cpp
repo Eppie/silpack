@@ -8,63 +8,46 @@
 namespace silpack::dickens {
 namespace {
 
-constexpr std::size_t kCodes = 128;  // classes of either kind
-
-// The tokens the network reads: after a word, its class, its hash, its item and the byte after
-// it; then each further byte before the next word.
+// The tokens the network reads: after a word, its class, its hash and its item; then each
+// byte before the next word.
+constexpr std::uint32_t kCodes = 128;  // classes of either kind
 constexpr std::uint32_t kWordTokens = 1 << 14;
 constexpr std::uint32_t kItemTokens = 1 << 16;
 constexpr std::uint32_t kHashTokensStart = kCodes;
 constexpr std::uint32_t kItemTokensStart = kHashTokensStart + kWordTokens;
-constexpr std::uint32_t kByteAfterStart = kItemTokensStart + kItemTokens;
-constexpr std::uint32_t kByteBetweenStart = kByteAfterStart + 256;
-constexpr std::uint32_t kTokens = kByteBetweenStart + 256;
+constexpr std::uint32_t kByteTokensStart = kItemTokensStart + kItemTokens;
+constexpr std::uint32_t kTokens = kByteTokensStart + 256;
 
 constexpr SequenceNetwork::Options kNetwork = {.tokens = kTokens, .cells = 256, .horizon = 128, .outputRate = 0.05f};
 
-constexpr std::size_t kCountSlots = 1 << 16;
-constexpr float kMaxCount = 1000.0f;
-constexpr float kLeastChance = 1e-5f;    // of any byte after a class
+constexpr float kLeastChance = 1e-5f;    // of any byte
 constexpr float kCapitalLetters = 0.1f;  // how much less likely than small ones to start a new word
 
 }  // namespace
 
 WordForecast::WordForecast()
     : network_(kNetwork),
-      classOutput_(network_.addOutput(kCodes)),
+      byteOutput_(network_.addOutput(256)),
       chances_(256, 1.0f / 256),
       item_(kItemTokens),
-      classCounts_(kCountSlots),
       // Item numbers below kClasses stand for a new word of that class.
       nextItem_(kClasses) {
-  const std::span<const float> classes = network_.forecast(classOutput_);
-  classChances_.assign(classes.begin(), classes.end());
+  const std::span<const float> chances = network_.forecast(byteOutput_);
+  byteChances_.assign(chances.begin(), chances.end());
 }
 
 void WordForecast::next(std::uint8_t byte) {
-  if (countPending_) {
-    Count& count = classCounts_[countSlot_];
-    count.classes += place_ == Place::kText && byte >= kCodeStart ? 1.0f : 0.0f;
-    count.all += 1.0f;
-    if (count.all > kMaxCount) {
-      count.classes /= 2;
-      count.all /= 2;
-    }
-    countPending_ = false;
-  }
-  const std::uint8_t before = lastByte_;
   read(byte);
   lastByte_ = byte;
 
-  if (place_ == Place::kText) {
-    countSlot_ = static_cast<std::size_t>(before) << 8 | byte;
-    forecastClass();
-  } else if (place_ == Place::kAfterClass && wordClass_ < kClasses) {
+  if (place_ == Place::kAfterClass && wordClass_ < kClasses) {
     forecastItems();
   } else if (place_ == Place::kSecondNumber) {
     forecastBlock(byte - 0xC0u);
-  } else {
+  } else if (place_ == Place::kSpelling) {
     std::fill(chances_.begin(), chances_.end(), 1.0f / 256);
+  } else {
+    for (std::size_t b = 0; b < 256; ++b) chances_[b] = byteChances_[b] + kLeastChance;
   }
   const auto best = std::max_element(chances_.begin(), chances_.end());
   favorite_ = static_cast<std::uint8_t>(best - chances_.begin());
@@ -82,11 +65,12 @@ void WordForecast::read(std::uint8_t byte) {
         return;
       }
       place_ = Place::kText;
-      finishWord(byte);
-      if (byte < kCodeStart && byte != kEscape) return;
-      break;
+      if (!wordFinished_) finishWord();
+      readText(byte);
+      return;
     case Place::kAfterClass:
       if (isLetter(byte)) {
+        // A new word, or the first time of a single one.
         chooseItem(items_.size() - 1);
         wordHash_ = hashOf({wordHash_, byte});
         place_ = Place::kSpelling;
@@ -94,15 +78,13 @@ void WordForecast::read(std::uint8_t byte) {
       }
       place_ = Place::kText;
       if (wordClass_ >= kClasses) {
-        // A single word, which has no number.
-        finishWord(byte);
-        if (byte < kCodeStart && byte != kEscape) return;
-        break;
+        readText(byte);
+        return;
       }
       wordHash_ = hashOf({wordHash_, byte});
       if (byte < 0xC0) {
         chooseItem(byte - kCodeStart);
-        wordEnded_ = true;
+        finishWord();
       } else {
         place_ = Place::kSecondNumber;
       }
@@ -111,34 +93,39 @@ void WordForecast::read(std::uint8_t byte) {
       wordHash_ = hashOf({wordHash_, byte});
       chooseItem(kShortNumbers + (lastByte_ - 0xC0u) * 128 + (byte - kCodeStart));
       place_ = Place::kText;
-      wordEnded_ = true;
+      finishWord();
       return;
     case Place::kText:
-      break;
+      readText(byte);
+      return;
   }
-  if (wordEnded_) {
-    finishWord(byte);
-  } else if (byte < kCodeStart) {
-    const std::array<std::uint32_t, 1> tokens = {kByteBetweenStart + byte};
-    advance(tokens);
-  }
+}
+
+void WordForecast::readText(std::uint8_t byte) {
+  network_.learn(byte);
   if (byte == kEscape) {
     place_ = Place::kEscaped;
   } else if (byte >= kCodeStart) {
     startWord(byte - kCodeStart);
+    return;
   }
+  const std::array<std::uint32_t, 1> tokens = {kByteTokensStart + byte};
+  advance(tokens);
 }
 
 void WordForecast::startWord(std::size_t wordClass) {
   wordClass_ = wordClass;
   wordHash_ = hashOf({wordClass, 0x57});
   place_ = Place::kAfterClass;
-  network_.learn(static_cast<std::uint32_t>(wordClass));
+  wordFinished_ = false;
   if (wordClass < kClasses) {
     items_ = members_[wordClass];
     items_.push_back(static_cast<std::uint32_t>(wordClass));
     const std::span<const float> chances = network_.forecastAmong(items_);
     itemChances_.assign(chances.begin(), chances.end());
+  } else {
+    // A single word: the network reads it now, though letters follow the first time.
+    finishWord();
   }
 }
 
@@ -153,27 +140,19 @@ void WordForecast::chooseItem(std::size_t item) {
   }
 }
 
-void WordForecast::finishWord(std::uint8_t byte) {
-  std::array<std::uint32_t, 4> tokens = {static_cast<std::uint32_t>(wordClass_),
+void WordForecast::finishWord() {
+  std::array<std::uint32_t, 3> tokens = {static_cast<std::uint32_t>(wordClass_),
                                          kHashTokensStart + static_cast<std::uint32_t>(wordHash_ % kWordTokens),
-                                         kByteAfterStart + byte, kItemTokensStart + item_};
-  advance(std::span(tokens).first(item_ < kItemTokens ? 4 : 3));
+                                         kItemTokensStart + item_};
+  advance(std::span(tokens).first(item_ < kItemTokens ? 3 : 2));
   item_ = kItemTokens;
-  wordEnded_ = false;
+  wordFinished_ = true;
 }
 
 void WordForecast::advance(std::span<const std::uint32_t> tokens) {
   network_.advance(tokens);
-  const std::span<const float> classes = network_.forecast(classOutput_);
-  classChances_.assign(classes.begin(), classes.end());
-}
-
-void WordForecast::forecastClass() {
-  const Count& count = classCounts_[countSlot_];
-  const float share = std::clamp((count.classes + 0.4f) / (count.all + 0.8f), 0.002f, 0.998f);
-  countPending_ = true;
-  std::fill(chances_.begin(), chances_.begin() + kCodeStart, (1.0f - share) / kCodeStart);
-  for (std::size_t c = 0; c < kCodes; ++c) chances_[kCodeStart + c] = share * classChances_[c];
+  const std::span<const float> chances = network_.forecast(byteOutput_);
+  byteChances_.assign(chances.begin(), chances.end());
 }
 
 void WordForecast::forecastItems() {
