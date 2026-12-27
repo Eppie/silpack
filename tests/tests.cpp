@@ -30,6 +30,7 @@
 #include "files/mozilla/alpha.h"
 #include "files/mozilla/code_coder.h"
 #include "files/mozilla/deflate.h"
+#include "files/mozilla/object_coder.h"
 #include "files/mozilla/picture_coder.h"
 #include "files/mozilla/png.h"
 #include "files/mozilla/relocation_coder.h"
@@ -470,6 +471,63 @@ bool alphaRegisters() {
   return decoded.words == original.words && decoded.procedures == original.procedures;
 }
 
+// A frame descriptor and one with extra bits the prologue cannot predict.
+// Relative addresses are negative so the decoder must sign-extend both.
+bool alphaFrames() {
+  using namespace silpack::mozilla;
+  using std::uint32_t;
+  File file;
+  auto& bytes = file.contents;
+  constexpr auto code = ObjectLayout::kFixedHeaderSize + 3 * ObjectLayout::kSectionHeaderSize;
+  constexpr auto data = code + 16;
+  constexpr auto table = data + 24;
+  bytes.resize(table + 24);
+  writeNumber(bytes, 2, 2, 3);
+  const auto section = [&](std::size_t n, std::string_view name, std::size_t start, std::size_t count) {
+    const auto header = ObjectLayout::kFixedHeaderSize + n * ObjectLayout::kSectionHeaderSize;
+    std::ranges::copy(name, bytes.data() + header);
+    writeNumber(bytes, header + 16, 8, start);
+    writeNumber(bytes, header + 24, 8, count);
+    writeNumber(bytes, header + 32, 8, start);
+  };
+  section(0, ".text", code, 16);
+  section(1, ".xdata", data, 24);
+  section(2, ".pdata", table, 24);
+  const auto word = [&](uint32_t op, uint32_t reg, uint32_t offset) {
+    return op << 26 | reg << 21 | kStack << 16 | offset;
+  };
+  writeNumber(bytes, code, 4, word(kLoadAddress, kStack, 0xFFE0));
+  writeNumber(bytes, code + 4, 4, word(kStoreQuad, kReturn, 0));
+  writeNumber(bytes, code + 8, 4, word(kStoreQuad, 9, 8));
+  writeNumber(bytes, code + 12, 4, kJump << 26);
+  for (std::size_t at = 0; at < 16; at += 8) {
+    writeNumber(bytes, table + at, 4, code - table);
+    writeNumber(bytes, table + at + 4, 4, data - table - 4);
+    const auto first = data + at;
+    bytes[first] = 0x31;
+    bytes[first + 3] = 2;
+    bytes[first + 4] = 4;
+    bytes[first + 7] = 3;
+  }
+  bytes[data + 9] = 0x80;
+  bytes[data + 22] = 0xFF;  // No descriptor pointer in the last entry.
+  const Bytes original = bytes;
+  const std::vector<File*> files = {&file};
+  ObjectCoder encoder(files);
+  encoder.readLibraries();
+  const Bytes encoded = encoder.takeRest();
+  Bytes expected(24);
+  expected[9] = 0x80;
+  expected[22] = 0xFF;
+  if (encoded != expected) return false;
+  std::fill_n(bytes.data() + data, 24, 0);
+  ObjectCoder decoder(files);
+  decoder.readLibraries();
+  decoder.putRest(encoded);
+  decoder.moveTo(files);
+  return bytes == original;
+}
+
 // The guessed input to the linker's sort and the exact one differ only
 // inside groups of records that refer to the same symbol.
 bool linkerOrder() {
@@ -616,6 +674,7 @@ int main(int argc, char** argv) {
 
     check(fieldCorrections(), "learned symbol corrections");
     check(alphaRegisters(), "Alpha register dependencies");
+    check(alphaFrames(), "Alpha unwind descriptors");
     check(pngFilters(), "PNG filters and original Deflate block");
     check(sambaHeaders(), "Samba generated declarations and literal markers");
     check(pdfEscapes(), "PDF move escape followed by any byte");
