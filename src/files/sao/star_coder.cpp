@@ -232,9 +232,12 @@ void StarCoder::codeSpectrum(Star& star) {
 
 void StarCoder::codeMagnitude(Star& star) {
   const bool isUsual = star.magnitude >= 0 && star.magnitude % 10 == 0 && star.magnitude / 10 < 255;
-  const std::uint32_t tenths =
-      coder_.code(magnitude_, isUsual ? static_cast<std::uint32_t>(star.magnitude / 10) : kOtherMagnitude,
-                  {zone_, degree_, 0});
+  // Split at magnitude 8.5 on the first bit. The remaining bits distinguish
+  // stars of similar brightness within each half. Rotate the escape code too.
+  constexpr std::uint32_t kShift = 128 - 85;
+  const auto value = isUsual ? static_cast<std::uint32_t>(star.magnitude / 10) : kOtherMagnitude;
+  const auto code = coder_.code(magnitude_, (value + kShift) & 255u, {zone_, degree_, 0});
+  const auto tenths = (code - kShift) & 255u;
   star.magnitude = tenths == kOtherMagnitude
                        ? static_cast<std::int32_t>(otherMagnitude_.code(coder_, star.magnitude))
                        : static_cast<std::int32_t>(tenths) * 10;

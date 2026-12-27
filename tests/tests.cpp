@@ -568,7 +568,9 @@ Bytes closeStars() {
     star.rightAscension = 100000 * i;
     star.declination = -43 - i;
     star.spectrum = {'F', '5'};
-    star.magnitude = 750;
+    // Both sides of the first bit, wraparound and the escape for unusual magnitudes.
+    constexpr std::array<int, 8> magnitudes = {840, 850, 2120, 2130, 2540, 2550, -10, 753};
+    star.magnitude = magnitudes[static_cast<std::size_t>(i) % magnitudes.size()];
     star.motionRa = {.value = 0, .isMinusZero = true};
     star.motionDec.value = 40 - i;
     writeStar(star, data);
