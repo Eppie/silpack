@@ -1,0 +1,58 @@
+#pragma once
+
+#include <array>
+#include <cstdint>
+#include <span>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#include "files/webster/entry_state.h"
+
+namespace silpack::webster {
+
+// If a word was used in other definitions, their other words are likely too. Follow the
+// spellings of these candidates in parallel as the letters of a new word arrive.
+class TopicForecast {
+ public:
+  TopicForecast() { chances_.fill(1.0f / 256); }
+  void next(std::uint8_t byte, const EntryState& state);
+  std::span<const float> chances() const { return chances_; }
+  std::size_t support() const { return support_; }
+  std::size_t favorite() const { return favorite_; }
+
+ private:
+  using Id = std::uint32_t;
+  static constexpr std::size_t kNearby = 192;
+  static constexpr std::size_t kAnchors = 10;
+  struct Word {
+    std::string spelling;
+    std::uint32_t count = 0;
+    std::uint32_t added = 0;
+    std::array<Id, kNearby> nearby{};
+    void link(Id id) { nearby[added++ % kNearby] = id; }
+  };
+  struct Candidate {
+    Id id;
+    float weight;
+  };
+
+  void addWord();
+  void start();
+  void forecast();
+
+  std::unordered_map<std::uint64_t, Id> byHash_;
+  std::vector<Word> words_;
+  std::uint32_t total_ = 0;
+  std::array<Id, kAnchors> anchors_{};
+  std::size_t count_ = 0;
+  Id head_ = 0;
+  bool readingHead_ = false;
+  std::string current_;
+  std::array<float, 256> chances_{};
+  std::vector<Candidate> active_;
+  std::size_t support_ = 0;
+  std::size_t favorite_ = 0;
+};
+
+}  // namespace silpack::webster
