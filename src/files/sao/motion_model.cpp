@@ -136,7 +136,13 @@ float MotionModel::MotionExpectation::below(std::int32_t code) const {
   // as much.
   const std::int32_t fromZero = code - kZero;
   const double edge = fromZero > 0 ? fromZero - 0.5 : fromZero == 0 ? 0.0 : fromZero + 0.5;
-  return shape->below((edge * unit - center) / width);
+  // The counts of motions fit two rounds of rounding, first in units of 2^-31
+  // radians per year, then to one of the decimal numbers in the file. Count the
+  // integers that would round to less than the code. An exact zero is positive.
+  constexpr double kPerThousandth = 2147483648.0 * kPi / (180 * 3600000.0);
+  const double steps = kPerThousandth * (unit != 1.0 ? 1.5 : 1.0);
+  const double boundary = (std::ceil(edge * steps) - 0.5) / steps;
+  return shape->below((boundary * unit - center) / width);
 }
 
 MotionModel::MotionModel() {

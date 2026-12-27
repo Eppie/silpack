@@ -18,15 +18,15 @@ constexpr double kYearZone = 1.0;
 constexpr double kCurveZone = 0.5;
 
 // How much each piece of knowledge fades with every star, because it may no longer be true.
-constexpr float kYearDrift = 0.02f;       // the year is one step more or less
+constexpr float kYearDrift = 0.04f;       // the year is one step more or less
 constexpr float kForgetWideYear = 0.05f;  // it is something else entirely
-constexpr float kAdoptWideYear = 0.06f;   // it is what the wider zone says
+constexpr float kAdoptWideYear = 0.25f;   // it is what the wider zone says
 constexpr float kForgetYear = 0.001f;
 constexpr float kEntryDrift = 0.01f;
 constexpr float kCurveDrift = 0.02f;
 constexpr float kForgetCorrection = 3e-4f;
 
-constexpr float kDoubt = 0.05f;           // added to all chances before learning from them
+constexpr float kDoubt = 0.005f;           // added to all chances before learning from them
 constexpr double kMaxSpreadTotal = 4000;  // stars. More are forgotten gradually
 
 template <typename Chances>
