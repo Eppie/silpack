@@ -7,19 +7,19 @@ file is needed to decode an archive.
 
 | File | Original bytes | Compressed bytes | Encode s | Encode B/s | Decode s | Decode B/s |
 |---|---:|---:|---:|---:|---:|---:|
-| `dickens` | 10,192,446 | 1,789,784 | 544.146 | 18,731 | 489.397 | 20,827 |
+| `dickens` | 10,192,446 | 1,783,572 | 478.928 | 21,282 | 530.891 | 19,199 |
 | `mozilla` | 51,220,480 | 4,051,062 | 470.939 | 108,762 | 497.296 | 102,998 |
 | `mr` | 9,970,564 | 1,180,669 | 427.928 | 23,300 | 466.650 | 21,366 |
 | `nci` | 33,553,445 | 217,770 | 52.747 | 636,120 | 47.398 | 707,904 |
-| `ooffice` | 6,152,192 | 1,021,847 | 275.043 | 22,368 | 267.597 | 22,990 |
+| `ooffice` | 6,152,192 | 1,017,928 | 330.461 | 18,617 | 333.075 | 18,471 |
 | `osdb` | 10,085,684 | 76 | 0.429 | 23,535,849 | 0.055 | 183,731,008 |
 | `reymont` | 6,627,202 | 515,981 | 259.678 | 25,521 | 281.801 | 23,517 |
 | `samba` | 21,606,400 | 1,474,282 | 557.881 | 38,729 | 507.896 | 42,541 |
-| `sao` | 7,251,944 | 1,807,223 | 15.671 | 462,766 | 17.002 | 426,531 |
+| `sao` | 7,251,944 | 1,807,144 | 16.651 | 435,538 | 17.668 | 410,451 |
 | `webster` | 41,458,703 | 4,119,898 | 490.582 | 84,509 | 479.138 | 86,528 |
 | `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
 | `xml` | 5,345,280 | 210,671 | 228.282 | 23,415 | 186.006 | 28,737 |
-| **Total** | **211,938,580** | **19,783,826** | | | | |
+| **Total** | **211,938,580** | **19,773,616** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
@@ -35,15 +35,15 @@ The last column is the original measurement with only the shared core enabled.
 
 | File | Earlier bytes | Saved bytes | Core alone, bytes |
 |---|---:|---:|---:|
-| `dickens` | 1,868,739 | 78,955 | 2,020,854 |
+| `dickens` | 1,868,739 | 85,167 | 2,020,854 |
 | `mozilla` | 4,775,063 | 724,001 | 11,208,073 |
 | `mr` | 1,219,311 | 38,642 | 2,087,333 |
 | `nci` | 270,016 | 52,246 | 942,544 |
-| `ooffice` | 1,039,278 | 17,431 | 1,839,235 |
+| `ooffice` | 1,039,278 | 21,350 | 1,839,235 |
 | `osdb` | 76 | 0 | 2,139,972 |
 | `reymont` | 533,231 | 17,250 | 825,270 |
 | `samba` | 1,502,164 | 27,882 | 2,825,991 |
-| `sao` | 1,817,625 | 10,402 | 4,326,252 |
+| `sao` | 1,817,625 | 10,481 | 4,326,252 |
 | `webster` | 4,267,254 | 147,356 | 5,275,554 |
 | `x-ray` | 3,396,052 | 1,489 | 3,604,154 |
 | `xml` | 214,146 | 3,475 | 280,901 |
@@ -173,6 +173,8 @@ and words, and knows some particular files:
 - **`word_codes`** writes each word as its class and then which word of the class it is.
   `classifyWords()` finds the classes: words that occur in similar places, by the words before
   and after them. A capital at the start of a word becomes a mark before it.
+  Words used only once share a code followed by their spelling. The predictor can
+  leave them out when choosing which familiar word will come next.
 
 `EnglishModel` adds contexts for the result: the latest words and their classes, sentences and
 quotations. `WordForecast` predicts which member of a word class to expect and what comes
@@ -293,7 +295,9 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
   it was used. A second score learns how the features work together by comparing all the
   candidates for the same field.
 - **Jumps, stack variables and object fields** are picked in the same way from the places that
-  make sense.
+  make sense. Short forward jumps count instructions when the target lies on an
+  instruction boundary. The decoder fills in the byte offset when it reaches the
+  target. Jumps across tables and padding can still use byte offsets.
 - **`CodeForecaster`** is a small neural network that reads the code as one long sequence and
   learns as it goes. `ValueHistory` compares the forecast with recently seen values for
   each context. It scores whole values before the model predicts individual bits.
@@ -381,6 +385,7 @@ the same way when unpacking. The few places where the original program did somet
   rounding reveals the earlier grid.
 - **Positions** use the local density of stars and the area of the sky at each declination.
   For close pairs, the first star helps predict the separation and spectrum of the second.
+  The spectral type also depends on brightness and the star’s latitude in the Galaxy.
 - **`MotionModel`** uses location, spectrum and brightness to predict both components of
   motion together. The first component helps predict the second.
 
