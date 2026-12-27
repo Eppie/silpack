@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "core/input/tar.h"
+#include "files/samba/configure.h"
 #include "files/samba/header_list.h"
 
 namespace silpack::samba {
@@ -32,12 +33,14 @@ bool isTable(const File& file) {
 bool isPdf(const File& file) { return file.name.ends_with(".pdf"); }
 bool isGif(const File& file) { return file.name.ends_with(".gif"); }
 
-bool isPrototypeFile(const File& file) { return file.name.ends_with("proto.h"); }
+bool isConfigure(const File& file) { return file.name.ends_with("/configure"); }
+bool isPatch(const File& file) { return file.name.ends_with("/configure.patch"); }
+bool rewritten(const File& file) { return file.name.ends_with("proto.h") || isConfigure(file) || isPatch(file); }
 
 // A generated header lists the public functions of a number of C files.
 // Read the declarations as the generator did, adding the semicolons. If
 // the whole list for a file is right, one marker can stand for it.
-class Declarations {
+class GeneratedFiles {
  public:
   void read(const File& file, ByteView bytes) {
     constexpr std::string_view source = "/source/";
@@ -68,7 +71,9 @@ class Declarations {
     }
   }
 
-  Bytes rewrite(ByteView contents, bool restore) const {
+  Bytes rewrite(const File& file, ByteView contents, bool restore) {
+    if (isConfigure(file)) return configure_.script(asText(contents), restore);
+    if (isPatch(file)) return configure_.patch(asText(contents), restore);
     constexpr std::string_view prefix = "/*The following definitions come from  ";
     constexpr std::string_view suffix = "  */\n\n";
     constexpr char marker = 1;
@@ -125,6 +130,7 @@ class Declarations {
     return end == std::string_view::npos || line.find_first_not_of(gap, end) == std::string_view::npos;
   }
 
+  Configure configure_;
   std::map<std::string_view, std::string> files_;
 };
 
@@ -139,6 +145,7 @@ std::tuple<int, std::string> placeInText(const File& file) {
   if (file.name.ends_with("/kurs.pdf")) return {3, ""};
   if (isPdf(file)) return {5, ""};
   if (kind == TextKind::kCode) return {contains(file.name, "/include/") ? 8 : 7, ""};
+  if (isPatch(file)) return {6, "patch"};  // after the script it describes
   if (kind == TextKind::kScript && !contains(file.name, "/docs/")) return {6, ""};
   std::string name(file.name.substr(file.name.rfind('/') + 1));
   name.resize(std::min(name.find('.'), name.size()));
@@ -193,16 +200,16 @@ std::optional<Package> unpack(ByteView tar) {
   const auto contentOf = [&](const File& file) {
     return archive->members[file.place].bytes.subspan(kTarBlock, file.size);
   };
-  Declarations declarations;
+  GeneratedFiles generated;
   for (const File& file : files.text) {
-    if (isPrototypeFile(file)) {
-      const Bytes header = declarations.rewrite(contentOf(file), false);
-      package.prototypeSizes.push_back(header.size());
-      append(package.text, header);
+    if (rewritten(file)) {
+      const Bytes shorter = generated.rewrite(file, contentOf(file), false);
+      package.rewrittenSizes.push_back(shorter.size());
+      append(package.text, shorter);
       continue;
     }
     if (!isPdf(file)) {
-      declarations.read(file, contentOf(file));
+      generated.read(file, contentOf(file));
       append(package.text, contentOf(file));
       continue;
     }
@@ -244,8 +251,8 @@ Bytes packUp(const Package& package, std::size_t size) {
   };
   auto pdf = package.pdfs.begin();
   ByteView text = package.text;
-  Declarations declarations;
-  auto headerSize = package.prototypeSizes.begin();
+  GeneratedFiles generated;
+  auto rewrittenSize = package.rewrittenSizes.begin();
   for (const File& file : files.text) {
     std::size_t used = file.size;
     if (isPdf(file)) {
@@ -253,11 +260,11 @@ Bytes packUp(const Package& package, std::size_t size) {
       used = pdf->frame.size();
       for (const PdfStream& stream : pdf->streams) used += stream.content.size();
       ++pdf;
-    } else if (isPrototypeFile(file)) {
-      used = *headerSize++;
-      put(file, declarations.rewrite(text.first(used), true));
+    } else if (rewritten(file)) {
+      used = *rewrittenSize++;
+      put(file, generated.rewrite(file, text.first(used), true));
     } else {
-      declarations.read(file, text.first(used));
+      generated.read(file, text.first(used));
       put(file, text.first(used));
     }
     text = text.subspan(used);
@@ -276,10 +283,10 @@ void planText(Package& package) {
     if (size > 0) package.sections.push_back({end, kind});
   };
   auto pdf = package.pdfs.begin();
-  auto headerSize = package.prototypeSizes.begin();
+  auto rewrittenSize = package.rewrittenSizes.begin();
   for (const File& file : files.text) {
     if (!isPdf(file)) {
-      add(isPrototypeFile(file) ? *headerSize++ : file.size, textKindOf(file.name));
+      add(rewritten(file) ? *rewrittenSize++ : file.size, textKindOf(file.name));
       continue;
     }
     add(pdf->frame.size(), TextKind::kPdfFrame);

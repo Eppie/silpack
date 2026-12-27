@@ -37,6 +37,7 @@
 #include "files/samba/header_list.h"
 #include "files/samba/package.h"
 #include "files/samba/pdf_page.h"
+#include "files/samba/token_match.h"
 #include "files/sao/star.h"
 
 namespace {
@@ -505,12 +506,35 @@ bool sambaHeaders() {
     archive.insert(archive.end(), contents.begin(), contents.end());
     archive.resize((archive.size() + kTarBlock - 1) / kTarBlock * kTarBlock);
   };
+  // Two successive hunks only renumber messages in an earlier version.
+  // The last line of each file starts with a literal marker at a position
+  // where a generated line could occur.
+  const std::string script = "a\nb\nc\necho configure:5: test\nd\ne\nf\nseparator\n"
+                             "g\nh\ni\n#line 13 file\nj\nk\nl\n#line \1 literal\n";
+  const std::string patch = "@@ -10,7 +12,7 @@\n a\n b\n c\n-echo configure:14: test\n+echo configure:16: test\n"
+                            " d\n e\n f\n@@ -18,7 +20,7 @@\n g\n h\n i\n-#line 22 file\n+#line 24 file\n"
+                            " j\n k\n l\n\1literal\n";
+  file("configure.patch", patch);
+  file("configure", script);
   file("test/one.c", declaration + "\n{\n  return a + b;\n}\n");
   file("include/proto.h", header);
   file("codepages/UnicodeData-Latest.txt", "0041;LATIN CAPITAL LETTER A;Lu;0;L;;;;;N;;;;0061;\n");
   const auto package = unpack(archive);
-  return package && package->prototypeSizes.size() == 1 && package->prototypeSizes[0] < header.size() &&
-         packUp(*package, archive.size()) == archive;
+  return package && package->rewrittenSizes.size() == 3 && package->rewrittenSizes[1] < patch.size() / 2 &&
+         package->rewrittenSizes[2] < header.size() && packUp(*package, archive.size()) == archive;
+}
+
+bool sambaTokenMatch() {
+  silpack::samba::TokenMatch match;
+  Bytes bytes;
+  const auto add = [&](char c) {
+    bytes.push_back(static_cast<std::uint8_t>(c));
+    match.next(bytes);
+  };
+  for (char c : std::string_view("p = make(); test(p); q = make(); test(")) add(c);
+  if (!match.hasGuess() || match.guess(bytes) != 'q') return false;
+  add('q');
+  return match.hasGuess() && match.guess(bytes) == ')';
 }
 
 bool pdfEscapes() {
@@ -576,7 +600,8 @@ int main(int argc, char** argv) {
 
     check(fieldCorrections(), "learned symbol corrections");
     check(pngFilters(), "PNG filters and original Deflate block");
-    check(sambaHeaders(), "Samba generated declarations and literal markers");
+    check(sambaHeaders(), "Samba generated headers, configure changes and literal markers");
+    check(sambaTokenMatch(), "Samba code with renamed variables");
     check(pdfEscapes(), "PDF move escape followed by any byte");
     const bool order = linkerOrder();
     const bool colors = paletteRoundTrip();
