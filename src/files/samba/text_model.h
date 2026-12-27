@@ -3,19 +3,18 @@
 #include <cstddef>
 #include <vector>
 
-#include "core/model/text_forecast.h"
+#include "core/file_model.h"
 #include "files/samba/text_state.h"
 
 namespace silpack::samba {
 
 // What the shared model gets to know about the text in `samba`.
-class TextModel final : public TextForecast {
+class TextModel final : public FileModel {
  public:
   TextModel(const History& history, std::vector<Section> sections)
-      : TextForecast(history), state_(history, std::move(sections)) {}
+      : FileModel(history), state_(history, std::move(sections)) {}
 
-  void next(std::uint8_t byte) override;
-  std::vector<Context> refinerContexts() const override;
+  void next(std::uint8_t byte) override { state_.next(byte); }
 
   int tableBits() const override;
   std::vector<Context> contexts() const override;
