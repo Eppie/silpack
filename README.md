@@ -11,7 +11,7 @@ file is needed to decode an archive.
 | `mozilla` | 51,220,480 | 3,944,561 | 511.939 | 100,052 | 565.687 | 90,546 |
 | `mr` | 9,970,564 | 1,175,250 | 473.548 | 21,055 | 406.213 | 24,545 |
 | `nci` | 33,553,445 | 214,993 | 38.848 | 863,700 | 42.023 | 798,464 |
-| `ooffice` | 6,152,192 | 1,011,460 | 315.493 | 19,500 | 282.417 | 21,784 |
+| `ooffice` | 6,152,192 | 1,009,943 | 423.969 | 14,511 | 322.881 | 19,054 |
 | `osdb` | 10,085,684 | 76 | 0.429 | 23,535,849 | 0.055 | 183,731,008 |
 | `reymont` | 6,627,202 | 515,267 | 399.780 | 16,577 | 353.657 | 18,739 |
 | `samba` | 21,606,400 | 1,449,712 | 491.066 | 43,999 | 467.444 | 46,222 |
@@ -19,18 +19,20 @@ file is needed to decode an archive.
 | `webster` | 41,458,703 | 4,108,980 | 530.237 | 78,189 | 495.215 | 83,719 |
 | `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
 | `xml` | 5,345,280 | 210,513 | 249.994 | 21,382 | 214.417 | 24,929 |
-| **Total** | **211,938,580** | **19,607,949** | | | | |
+| **Total** | **211,938,580** | **19,606,432** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
 excluding file I/O. The reported times are from individual runs under varying background
-load. Each row uses the latest verified run for that archive. Some runs predate
+load. Each row shows a successful run for that archive. Some runs predate
 speed improvements that preserved the compressed bytes. Rates use the original
 file size in both directions. Some earlier timings were rounded to hundredths
 of a second before calculating throughput.
 
 The `mozilla` decode began on high power and finished on low power. Its measured
-time includes the switch and is unsuitable for comparing decoder speeds.
+time includes the switch. After isolating Samba's identifier predictions from
+Mozilla, a high-power check with other jobs running reproduced the original
+file exactly in 602.966 seconds (84,948 B/s), above the 600-second target.
 
 <details>
 <summary>Earlier sizes and savings by file</summary>
@@ -44,7 +46,7 @@ The last column is the original measurement with only the shared core enabled.
 | `mozilla` | 4,775,063 | 830,502 | 11,208,073 |
 | `mr` | 1,219,311 | 44,061 | 2,087,333 |
 | `nci` | 270,016 | 55,023 | 942,544 |
-| `ooffice` | 1,039,278 | 27,818 | 1,839,235 |
+| `ooffice` | 1,039,278 | 29,335 | 1,839,235 |
 | `osdb` | 76 | 0 | 2,139,972 |
 | `reymont` | 533,231 | 17,964 | 825,270 |
 | `samba` | 1,502,164 | 52,452 | 2,825,991 |
@@ -326,7 +328,10 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
   learns as it goes. `ValueHistory` compares the forecast with recently seen values for
   each context. It scores whole values before the model predicts individual bits.
 - **Data** comes first, without its pointers. Those follow after the code, when the functions
-  are known.
+  are known. The model compares bytes at the same position in successive array
+  entries. A recurrent network also follows the bytes and the preceding 32-bit words.
+  Imported function numbers tend to cluster within each library. Previously seen
+  numbers help predict both the next number and the range the library uses.
 - **The relocation table** lists where the addresses are, which is known by then, so only
   exceptions are stored.
 

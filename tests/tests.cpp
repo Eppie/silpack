@@ -99,8 +99,8 @@ bool forwardBranches() {
 bool importOrdinals() {
   using namespace silpack;
   // Include both ends of the ordinal range and a repeat before and after a DLL boundary.
-  constexpr std::array<std::uint32_t, 10> entries = {
-      0x80000000u, 0x80000001u, 0x8000FFFFu, 0x80000001u, 0, 0x80000001u, 0xABCDEu, 0x80010000u, 0, 0};
+  constexpr std::array<std::uint32_t, 10> entries = {0x80000000u, 0x80000001u, 0x8000FFFFu, 0x80000001u, 0,
+                                                     0x80000001u, 0xABCDEu,    0x80010000u, 0,           0};
   Bytes payload;
   ArithmeticEncoder encoder(payload);
   SymbolEncoder writer(encoder);
