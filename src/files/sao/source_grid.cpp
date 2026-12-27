@@ -68,6 +68,39 @@ void drift(Chances& chances, float share, bool wrapsAround) {
   }
 }
 
+// A small change of angle, given its tangent. In the strip where we use this
+// the changes are under 0.01 radians, so four terms suffice.
+double smallAngle(double t) {
+  const double square = t * t;
+  return t * (1 - square * (1.0 / 3 - square * (1.0 / 5 - square / 7)));
+}
+
+// Newcomb precession from the 1950 equinox to 1900. Rotate around the pole,
+// tilt the equator, and rotate around the new pole. Return just the changes
+// in the two coordinates, in their respective units of the last digit.
+std::array<double, 2> precession(double ra, double dec) {
+  constexpr double arc = kPi / 648000;
+  constexpr double century = -0.5;
+  constexpr double first = (2304.25 + 1.396 * 0.5 + (0.302 + 0.018 * century) * century) * century * arc;
+  constexpr double last = first + 0.791 * century * century * arc;
+  constexpr double tilt = (2004.682 - 0.853 * 0.5 - (0.426 + 0.042 * century) * century) * century * arc;
+  constexpr double across = 0.015 * arc;
+  constexpr double down = 0.01 * arc;
+  const double angle = ra * across + first;
+  const double turn = std::floor(angle / kPi + 0.5);
+  const double sign = turn == 1 ? -1.0 : 1.0;
+  const double x = sign * cosine(angle - turn * kPi);
+  const double y = sign * sine(angle - turn * kPi);
+  const double z = sine(dec * down);
+  const double radius = cosine(dec * down);
+  const double newX = cosine(tilt) * x - sine(tilt) * z / radius;
+  const double newZ = sine(tilt) * radius * x + cosine(tilt) * z;
+  const double newRadius = std::sqrt(1 - newZ * newZ);
+  const double deltaRa = smallAngle(y * (x - newX) / (x * newX + y * y));
+  const double deltaDec = smallAngle((radius * newZ - z * newRadius) / (z * newZ + radius * newRadius));
+  return {(first + deltaRa + last) / across, deltaDec / down};
+}
+
 }  // namespace
 
 void SourceGrid::DigitExpectation::set(const std::array<float, 10>& chances) {
@@ -97,7 +130,23 @@ SourceGrid::SourceGrid()
 }
 
 void SourceGrid::begin(const Star& star) {
-  const double fromEquator = static_cast<double>(star.declination) / 360000.0;
+  double ra = static_cast<double>(star.rightAscension);
+  double dec = static_cast<double>(star.declination);
+  // In this southern strip the spacing becomes visible in coordinates for
+  // 1900. Estimate the old position to look up the correction in that grid.
+  // The same range of observation dates now starts 36 years further back.
+  baseShift_ = {};
+  if (dec >= -52 * 360000 && dec < -40 * 360000) {
+    const double across = star.motionRa.value / 10.0;
+    const double down = star.motionDec.value / 10.0;
+    ra -= 50 * across;
+    dec -= 50 * down;
+    const auto change = precession(ra, dec);
+    ra += change[0];
+    dec += change[1];
+    baseShift_ = {36 * across - change[0], 36 * down - change[1]};
+  }
+  const double fromEquator = dec / 360000.0;
   degrees_ = fromEquator + 90;
   motion_ = {star.motionRa, star.motionDec};
   const std::int32_t magnitude = star.magnitude;
@@ -107,7 +156,7 @@ void SourceGrid::begin(const Star& star) {
   // A table entry is for the hour and the 10 degrees around it.
   const auto zone = static_cast<std::size_t>(degrees_ / 10 + 0.5);
   zone_ = &zones_[zone];
-  const auto hour = static_cast<int>(static_cast<double>(star.rightAscension) / (kFullCircle / 24) + 0.5);
+  const auto hour = static_cast<int>(ra / (kFullCircle / 24) + 0.5);
   if (zone_->hour != hour) {
     zone_->hour = hour;
     zone_->entryDec.fill(1.0f / kOffsets);
@@ -147,7 +196,8 @@ const Expectation& SourceGrid::expect(Coordinate coordinate) {
   yearShift_.fill(0.0f);
   const double motion = static_cast<double>(motion_[which].value) / 10;
   for (std::size_t i = 0; i < kYears; ++i) {
-    shiftOfYear_[i] = toSteps(motion * (kFirstYear + static_cast<double>(i) * kYearStep), kStepsPerDigit);
+    const double years = kFirstYear + static_cast<double>(i) * kYearStep;
+    shiftOfYear_[i] = toSteps(baseShift_[which] + motion * years, kStepsPerDigit);
     yearShift_[shiftOfYear_[i]] += (*narrow_)[i];
   }
 

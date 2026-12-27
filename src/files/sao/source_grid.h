@@ -86,6 +86,7 @@ class SourceGrid {
   Years* wide_ = nullptr;
   Years* narrow_ = nullptr;
   std::array<SignedNumber, 2> motion_;
+  std::array<double, 2> baseShift_{};  // from an older equinox
 
   // Of the coordinate at hand:
   std::array<std::size_t, kYears> shiftOfYear_;     // by how much the motion shifts the digit

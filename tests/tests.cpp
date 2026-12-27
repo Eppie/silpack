@@ -223,6 +223,15 @@ Bytes closeStars() {
     star.motionRa.isMinusZero = false;
     writeStar(star, data);
   }
+  // The southern observations use precession. Include the zero-hour wrap.
+  for (int i = 0; i <= 24; ++i) {
+    Star star;
+    star.rightAscension = 3600000 * i;
+    star.declination = -52 * 360000 + i * 180000;
+    star.motionRa.value = 150 - 13 * i;
+    star.motionDec.value = 50 + 4 * i;
+    writeStar(star, data);
+  }
   return data;
 }
 
