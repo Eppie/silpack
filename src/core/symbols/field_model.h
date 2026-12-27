@@ -52,6 +52,8 @@ class FieldModel {
     bool (*usesCandidates)(std::uint32_t prefix) = nullptr;
     /// Whether it is worth getting a forecast.
     bool usesForecast = false;
+    /// Learn a correction to the forecast from this field's contexts.
+    bool correctForecast = false;
   };
 
   explicit FieldModel(Options options);
@@ -73,6 +75,15 @@ class FieldModel {
   void predict();
   /// Writes the inputs that come from the forecast.
   void readForecast(float* inputs) const;
+  void correctForecast(float* inputs);
+  struct Correction {
+    float weight = 0;
+    float squares = 0;
+  };
+  std::vector<Correction> corrections_;
+  std::vector<std::uint64_t> clues_;
+  std::vector<Correction*> active_;
+  float corrected_ = 0.5f;
   void end();
   std::size_t bitSlot(std::size_t set) const { return (set << options_.bits) + partial_; }
 

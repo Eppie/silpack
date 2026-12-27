@@ -26,12 +26,24 @@ OperandCoder::OperandCoder(FieldCoder& coder, const CodeState& state, const PeIm
       addresses_({.features = kNumberFeatures, .situations = 1024}),
       fields_({.features = kNumberFeatures, .situations = 1024}),
       frameOffset_({.name = "frame offset", .sets = {256, 64, 64}, .scorer = &variables_}),
-      smallDisplacement_(
-          {.name = "small displacement", .sets = {256, 8}, .scorer = &fields_, .usesForecast = true}),
-      smallImmediate_({.name = "small immediate", .sets = {512, 64}, .usesForecast = true}),
+      smallDisplacement_({.name = "small displacement",
+                          .sets = {256, 8},
+                          .scorer = &fields_,
+                          .usesForecast = true,
+                          .correctForecast = true}),
+      smallImmediate_(
+          {.name = "small immediate", .sets = {512, 64}, .usesForecast = true, .correctForecast = true}),
       word_({.name = "word", .sets = {4}, .tableBits = 16}),
-      displacement_({.name = "displacement", .sets = {1024, 8}, .scorer = &addresses_, .usesForecast = true}),
-      immediate_({.name = "immediate", .sets = {1024, 8}, .scorer = &addresses_, .usesForecast = true}) {}
+      displacement_({.name = "displacement",
+                     .sets = {1024, 8},
+                     .scorer = &addresses_,
+                     .usesForecast = true,
+                     .correctForecast = true}),
+      immediate_({.name = "immediate",
+                  .sets = {1024, 8},
+                  .scorer = &addresses_,
+                  .usesForecast = true,
+                  .correctForecast = true}) {}
 
 template <typename Value>
 FieldModel::Guess OperandCoder::guess(std::size_t match, Value value) const {

@@ -1,6 +1,7 @@
 #include "core/symbols/field_model.h"
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 #include "core/hash.h"
@@ -24,6 +25,8 @@ constexpr float kMinProbability = 1.0f / (1 << 20);
 constexpr int kRefinerBits = 16;
 constexpr std::size_t kGuessInputs = 2;
 constexpr std::size_t kForecastInputs = 2;
+constexpr std::size_t kCorrectionInputs = 2;
+constexpr int kCorrectionBits = 22;
 constexpr std::size_t kGuessPatterns = 32;  // which of the first five guesses there are
 
 std::size_t roundUp(std::size_t n) { return (n + Mixer::kLanes - 1) / Mixer::kLanes * Mixer::kLanes; }
@@ -48,7 +51,8 @@ void FieldModel::allocate(const Situation& situation) {
   constexpr std::size_t kBiasInputs = 1;
   const std::size_t fromCandidates = options_.scorer ? options_.scorer->inputs() : 0;
   inputs_.resize(roundUp(contexts * ContextPredictor::kInputs + guesses * kGuessInputs + fromCandidates +
-                         (options_.usesForecast ? kForecastInputs : 0) + kBiasInputs));
+                         (options_.usesForecast ? kForecastInputs : 0) +
+                         (options_.correctForecast ? kCorrectionInputs : 0) + kBiasInputs));
 
   // Two more sets: how many of the contexts have occurred before, and which guesses there are.
   options_.sets.push_back(contexts + 1);
@@ -73,6 +77,13 @@ void FieldModel::begin(const Situation& situation, std::span<const float> foreca
   for (ContextPredictor& context : contexts_) {
     context.beginByte();
     known += context.seenBefore();
+  }
+  if (options_.correctForecast) {
+    if (corrections_.empty()) corrections_.resize(1u << kCorrectionBits);
+    clues_.clear();
+    for (auto set : situation.sets) clues_.push_back(hashOf({clues_.size(), set}));
+    for (auto key : situation.contexts) clues_.push_back(hashOf({clues_.size(), key}));
+    active_.resize(clues_.size());
   }
   mainContexts_ = {contexts[0], contexts[1]};
 
@@ -130,6 +141,10 @@ void FieldModel::predict() {
   }
   if (options_.usesForecast) {
     readForecast(next);
+    if (options_.correctForecast) {
+      correctForecast(next);
+      next += kCorrectionInputs;
+    }
     next += kForecastInputs;
   }
   *next = kBias;
@@ -168,7 +183,29 @@ void FieldModel::readForecast(float* inputs) const {
   inputs[1] = (ones / (ones + zeros) - 0.5f) * 2.0f;
 }
 
+// Start from the network's log odds. Each context can learn an offset for
+// the current prefix, for example when the forecast misses a register that
+// has to be restored at the end of a function. Keep both versions for the mixer.
+void FieldModel::correctForecast(float* inputs) {
+  float sum = 0.7f * inputs[0];
+  for (std::size_t i = 0; i < clues_.size(); ++i) {
+    const auto slot = hashOf({clues_[i], partial_}) >> (64 - kCorrectionBits);
+    active_[i] = &corrections_[slot];
+    sum += active_[i]->weight;
+  }
+  inputs[2] = std::clamp(sum, -12.0f, 12.0f);
+  corrected_ = logistic(inputs[2]);
+  inputs[3] = corrected_ * 2.0f - 1.0f;
+}
+
 void FieldModel::update(int bit) {
+  if (options_.correctForecast) {
+    const float error = static_cast<float>(bit) - corrected_;
+    for (auto* value : active_) {
+      value->squares = std::min(120.0f, value->squares + error * error);
+      value->weight += 0.25f * error / std::sqrt(1.0f + value->squares);
+    }
+  }
   for (Mixer& mixer : mixers_) {
     const auto trained = static_cast<float>(mixer.timesTrained());
     mixer.update(inputs_, bit, kRate * (1.0f + kNewSetBoost / (1.0f + trained / kNewSetFade)));
