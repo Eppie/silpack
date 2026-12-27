@@ -103,36 +103,28 @@ void XmlModel::next(std::uint8_t byte) {
   const bool text = insideText();
   document_.next(byte);
   if (insideText() || text) readText(byte);
-  const WordState& words = document_.words();
-  advance(byte, words, hashOf({part(), elementClass(), fileKind()}));
 }
 
 void XmlModel::readText(std::uint8_t byte) {
   match_.next(byte);
   const auto lower = static_cast<std::uint8_t>(byte | 32);
-  if (lower >= 'a' && lower <= 'z') {
+  if (lower >= 'a' && lower <= 'z')
     forms_.letter(lower);
-    spelling_.next(byte, forms_.current(), {});
-    return;
-  }
-  const bool word = forms_.length() != 0;
-  forms_.separator(byte);
-  std::array<std::uint32_t, 4> hints{};
-  std::size_t n = 0;
-  hints[n++] = byte;
-  hints[n++] = kSetting + static_cast<std::uint32_t>(hashOf({fileKind(), elementClass()}) >> 52);
-  if (word) {
-    hints[n++] = kWord + static_cast<std::uint32_t>(forms_.previous(1) >> 50);
-    hints[n++] = kEnding + static_cast<std::uint32_t>(forms_.ending(1) >> 52);
-  }
-  spelling_.next(byte, 0, std::span(hints).first(n));
+  else
+    forms_.separator(byte);
 }
 
 std::vector<Context> XmlModel::refinerContexts() const {
   const WordState& words = document_.words();
-  return refiners(words, {"setting and last byte", [&] {
-                            return hashOf({part(), elementClass(), fileKind(), history_.lastBytes() & 255});
-                          }});
+  return {
+      {"word so far, word before", [&words] { return hashOf({words.current(), words.previous(1)}); }},
+      {"setting and last byte",
+       [this] { return hashOf({part(), elementClass(), fileKind(), history_.lastBytes() & 255}); }},
+      {"matching letters",
+       [this] {
+         return hashOf({match_.expected(), match_.lengthLevel(), match_.expectsGap(), match_.isGapPending()});
+       }},
+  };
 }
 
 }  // namespace silpack::xml
