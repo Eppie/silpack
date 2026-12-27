@@ -8,6 +8,7 @@
 
 #include "core/hash.h"
 #include "core/model/prefix_network.h"
+#include "files/samba/scope_forecast.h"
 #include "files/samba/text_state.h"
 
 namespace silpack::samba {
@@ -22,7 +23,14 @@ class NameForecast {
     // The layout of the PDF is handled by PdfPage, and the words have
     // already occurred in another version of the manual.
     hidden_ = state.kind() == TextKind::kPdfPage || state.kind() == TextKind::kPdfFrame;
+    // On a section change this byte still belongs to the previous file.
+    const bool parse = state.kind() == TextKind::kCode && state.section() == section_;
+    if (section_ != state.section()) {
+      scope_.reset();
+      section_ = state.section();
+    }
     if (hidden_) return;
+    if (parse) scope_.observe(state.history().bytes(), state.code());
 
     const auto lower = static_cast<std::uint8_t>(byte | 32);
     if ((lower >= 'a' && lower <= 'z') || (byte >= '0' && byte <= '9') || byte == '_') {
@@ -35,11 +43,12 @@ class NameForecast {
       }
       ++length_;
       network_.next(byte, name_, {});
+      if (parse) scope_.forecast(state.history().bytes(), network_.chances());
       return;
     }
 
     const auto& code = state.code();
-    std::array<std::uint32_t, 8> tokens{};
+    std::array<std::uint32_t, 10> tokens{};
     std::size_t n = 0;
     tokens[n++] = byte;
     tokens[n++] =
@@ -55,7 +64,13 @@ class NameForecast {
       const auto argument = hashOf({code.nameOfBracket(), code.argument()});
       tokens[n++] = 16384u + static_cast<std::uint32_t>(argument >> 50);
     }
+    if (parse && scope_.semanticRole()) {
+      tokens[n++] = 320u + scope_.semanticRole();
+      if (scope_.semanticType())
+        tokens[n++] = 1024u + static_cast<std::uint32_t>(scope_.semanticType() >> 54);
+    }
     network_.next(byte, 0, std::span(tokens).first(n));
+    if (parse) scope_.forecast(state.history().bytes(), network_.chances());
     name_ = part_ = firstPart_ = length_ = 0;
   }
 
@@ -68,7 +83,11 @@ class NameForecast {
     return hidden_ ? std::span<const float>(uniform) : network_.chances();
   }
 
+  std::span<const float> scopeChances() const { return scope_.chances(); }
+
  private:
+  ScopeForecast scope_;
+  std::size_t section_ = 0;
   PrefixNetwork network_{
       {.tokens = 65536, .cells = 128, .horizon = 80, .rate = 0.002f, .outputRate = 0.025f}};
   std::uint64_t name_ = 0;

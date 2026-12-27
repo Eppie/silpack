@@ -49,6 +49,7 @@
 #include "files/samba/header_list.h"
 #include "files/samba/package.h"
 #include "files/samba/pdf_page.h"
+#include "files/samba/scope_forecast.h"
 #include "files/samba/token_match.h"
 #include "files/sao/star.h"
 
@@ -808,6 +809,33 @@ bool sambaHeaders() {
          package->rewrittenSizes[2] < header.size() && packUp(*package, archive.size()) == archive;
 }
 
+bool sambaScope() {
+  silpack::samba::ScopeForecast scope;
+  silpack::samba::CodeState code;
+  Bytes bytes;
+  std::array<float, 256> base;
+  base.fill(1.0f / 256.0f);
+  const auto feed = [&](std::string_view text) {
+    for (char c : text) {
+      bytes.push_back(static_cast<std::uint8_t>(c));
+      code.next(bytes);
+      scope.observe(bytes, code);
+      scope.forecast(bytes, base);
+    }
+  };
+  const auto likes = [&](char c) { return scope.chances()[static_cast<std::size_t>(c)] > 1.0f / 256; };
+  feed("struct Point { int x, y; };\nint len(struct Point *p) {\n return p->");
+  if (!likes('x') || !likes('y') || likes('p')) return false;
+  feed("x + p->y;\n}\nint side(int radius) {\n { int left; return ");
+  if (!likes('l') || !likes('r')) return false;
+  feed("left; } return ");
+  if (likes('l') || !likes('r')) return false;
+  feed("ra");
+  if (!likes('d')) return false;
+  scope.reset();
+  return !likes('d');
+}
+
 bool sambaTokenMatch() {
   silpack::samba::TokenMatch match;
   Bytes bytes;
@@ -893,6 +921,7 @@ int main(int argc, char** argv) {
     check(descendingAddresses(), "linker correction after partition search");
     check(pngFilters(), "PNG filters and original Deflate block");
     check(sambaHeaders(), "Samba generated headers, configure changes and literal markers");
+    check(sambaScope(), "Samba in-scope locals, arguments and fields");
     check(sambaTokenMatch(), "Samba code with renamed variables");
     check(pdfEscapes(), "PDF move escape followed by any byte");
     const bool order = linkerOrder();
