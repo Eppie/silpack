@@ -120,6 +120,12 @@ void WordForecast::startWord(std::size_t wordClass) {
   wordHash_ = hashOf({wordClass, 0x57});
   place_ = Place::kAfterClass;
   wordFinished_ = false;
+  if (wordClass == kLiteralClass) {
+    // This class contains only literal spellings, never an item number.
+    item_ = kItemTokens;
+    place_ = Place::kSpelling;
+    return;
+  }
   if (wordClass < kClasses) {
     items_ = members_[wordClass];
     items_.push_back(static_cast<std::uint32_t>(wordClass));

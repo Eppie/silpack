@@ -27,6 +27,7 @@
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/value_history.h"
 #include "files/all_formats.h"
+#include "files/dickens/word_codes.h"
 #include "files/mozilla/deflate.h"
 #include "files/mozilla/picture_coder.h"
 #include "files/mozilla/png.h"
@@ -62,6 +63,26 @@ bool forwardLabels() {
   labels.advance(33, 110);
   const auto* merged = labels.at(110);
   return merged && merged->references == 3 && labels.size() == 1;
+}
+
+bool dickensWords() {
+  using namespace silpack::dickens;
+  // More recurring words than can have codes of their own.
+  Bytes text;
+  for (int pass = 0; pass < 3; ++pass) {
+    for (int i = 0; i < 100; ++i) {
+      text.push_back(pass == 1 ? 'A' : 'a');
+      text.push_back(static_cast<std::uint8_t>('a' + i / 26));
+      text.push_back(static_cast<std::uint8_t>('a' + i % 26));
+      text.push_back(' ');
+    }
+  }
+  const std::string suffix = "Unusual words, aab  Aab! Aac's Faraway";
+  text.insert(text.end(), suffix.begin(), suffix.end());
+  text.insert(text.end(), {kCapital, kEscape, kCodeStart, 0xFF});
+  const auto coded = encodeWords(text);
+  return std::find(coded.begin(), coded.end(), kCodeStart + kLiteralClass) != coded.end() &&
+         decodeWords(coded) == text;
 }
 
 bool roundTrips(const std::string& name, const Bytes& data) {
@@ -596,6 +617,7 @@ int main(int argc, char** argv) {
     check(sharedWeights(), "weight averaging in different worker orders");
 
     check(forwardLabels(), "short and long jumps to the same instruction");
+    check(dickensWords(), "literal and recurring words with punctuation and escapes");
     check(fieldCorrections(), "learned symbol corrections");
     check(pngFilters(), "PNG filters and original Deflate block");
     check(sambaHeaders(), "Samba generated declarations and literal markers");

@@ -67,7 +67,18 @@ Bytes encodeWords(ByteView text) {
     words.push_back(found->second);
     i = end - 1;
   }
-  const std::vector<std::uint8_t> classOf = classifyWords(words, keys.size(), kClasses, kSingles);
+  std::vector<std::uint8_t> classOf = classifyWords(words, keys.size(), kLiteralClass, kSingles);
+  // Leave a gap between the learned groups and the common words. A spelling
+  // in that gap never competes for probability on a later occurrence.
+  std::vector<unsigned> count(keys.size());
+  for (const auto word : words) ++count[word];
+  for (std::size_t i = 0; i < keys.size(); ++i) {
+    if (classOf[i] >= kLiteralClass) {
+      ++classOf[i];
+    } else if (count[i] == 1) {
+      classOf[i] = kLiteralClass;
+    }
+  }
 
   Bytes out;
   out.reserve(text.size());
@@ -87,14 +98,14 @@ Bytes encodeWords(ByteView text) {
     const std::string& key = keys[number];
     const std::size_t cls = classOf[number];
     std::vector<std::string>& members = lexicon.members[cls];
-    if (place[number] == SIZE_MAX && members.size() == kMaxMembers) {
+    if (place[number] == SIZE_MAX && cls != kLiteralClass && members.size() == kMaxMembers) {
       out.insert(out.end(), text.begin() + static_cast<std::ptrdiff_t>(i), text.begin() + static_cast<std::ptrdiff_t>(end));
     } else {
       if (key[0] != static_cast<char>(text[i])) out.push_back(kCapital);
       out.push_back(static_cast<std::uint8_t>(kCodeStart + cls));
       if (place[number] == SIZE_MAX) {
         place[number] = members.size();
-        members.push_back(key);
+        if (cls != kLiteralClass) members.push_back(key);
         out.insert(out.end(), key.begin(), key.end());
       } else if (!lexicon.isSingle(cls)) {
         appendNumber(place[number], out);
@@ -125,7 +136,7 @@ Bytes decodeWords(ByteView coded) {
         std::size_t end = i + 1;
         while (end < coded.size() && isLetter(coded[end])) ++end;
         word.assign(coded.begin() + static_cast<std::ptrdiff_t>(i + 1), coded.begin() + static_cast<std::ptrdiff_t>(end));
-        members.push_back(word);
+        if (c - kCodeStart != kLiteralClass) members.push_back(word);
         i = end - 1;
       } else if (lexicon.isSingle(c - kCodeStart)) {
         word = members[0];
