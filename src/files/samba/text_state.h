@@ -11,6 +11,7 @@
 #include "files/samba/markup_state.h"
 #include "files/samba/pdf_page.h"
 #include "files/samba/section.h"
+#include "files/samba/token_match.h"
 
 namespace silpack::samba {
 
@@ -24,6 +25,7 @@ class TextState {
   void next(std::uint8_t byte);
 
   const History& history() const { return history_; }
+  const TokenMatch& tokenMatch() const { return tokenMatch_; }
   const CodeState& code() const { return code_; }
   const MarkupState& markup() const { return markup_; }
   const WordState& words() const { return words_; }
@@ -52,6 +54,7 @@ class TextState {
   std::size_t linesBefore_ = 0;
   TextKind kind_ = TextKind::kPlain;
 
+  TokenMatch tokenMatch_;
   CodeState code_;
   MarkupState markup_;
   WordState words_;

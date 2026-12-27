@@ -18,6 +18,7 @@ TextState::TextState(const History& history, std::vector<Section> sections)
 void TextState::next(std::uint8_t byte) {
   const bool wasText = isText();
   code_.next(history_.bytes());
+  if (kind_ == TextKind::kCode || kind_ == TextKind::kScript) tokenMatch_.next(history_.bytes());
   if (kind_ == TextKind::kMarkup) markup_.next(byte);
   if (kind_ == TextKind::kPdfPage) page_.next(byte);
   words_.next(isText(), byte);

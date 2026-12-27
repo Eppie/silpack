@@ -101,8 +101,8 @@ void codeStart(StreamCoder& coder, Package& package) {
   codeNumbers(coder.symbols(), list);
   package.headers = joinHeaders(list);
 
-  sizes.codeLength(package.prototypeSizes, 6);
-  for (auto& size : package.prototypeSizes) sizes.code(size, 7);
+  sizes.codeLength(package.rewrittenSizes, 6);
+  for (auto& size : package.rewrittenSizes) sizes.code(size, 7);
   sizes.codeLength(package.pdfs, 1);
   for (Pdf& pdf : package.pdfs) {
     sizes.codeLength(pdf.frame, 2);

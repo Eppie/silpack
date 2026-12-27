@@ -98,9 +98,19 @@ using Set = std::array<Text, kSpecialized>;
 
 constexpr Set kCode = {{
     {"5 tokens", tokens<5>},
-    {"7 tokens", tokens<7>},
+    {"matching code",
+     [](const TextState& s) -> Hash {
+       const auto& match = s.tokenMatch();
+       if (!match.hasGuess()) return tokens<7>(s);
+       return hashOf({match.guess(s.history().bytes()), match.quality(), match.relation(), s.code().insideToken(), 31});
+     }},
     {"token, third before", tokensWithGap<3>},
-    {"token, second and third before", tokensWithGap<2, 3>},
+    {"matching code, last byte",
+     [](const TextState& s) -> Hash {
+       const auto& match = s.tokenMatch();
+       if (!match.hasGuess()) return tokensWithGap<2, 3>(s);
+       return hashOf({match.guess(s.history().bytes()), lastBytes(s, 1), match.quality() / 2, 7});
+     }},
     {"shape of 3 tokens", shape<3>},
     {"shape of 5 tokens", shape<5>},
     {"shape of 8 tokens", shape<8>},
