@@ -47,6 +47,14 @@ std::vector<Context> DictionaryModel::contexts() const {
   return contexts;
 }
 
+std::vector<Context> DictionaryModel::refinerContexts() const {
+  const EnglishWords& words = state_.words();
+  return {
+      {"word so far, word before", [&] { return hashOf({words.current(), words.previous(1)}); }},
+      {"place, last byte", [&] { return hashOf({state_.place(), state_.history().lastBytes() & 0xFF}); }},
+  };
+}
+
 std::vector<Aspect> DictionaryModel::aspects() const {
   using Detail = Aspect::Detail;
   const EnglishWords& words = state_.words();
@@ -91,6 +99,8 @@ std::vector<Aspect> DictionaryModel::mainAspects() const {
       {"element, bits so far", kElements + 1, [&] { return static_cast<std::size_t>(state_.element()); },
        Aspect::Detail::kBitsSoFar},
       {"length of the word", 16, [&] { return std::min<std::size_t>(state_.words().length(), 15); }},
+      {"place", EntryState::kPlaces, [&] { return state_.place(); }},
+      {"word so far", 4096, [&] { return toBits(state_.words().current(), 12); }, Aspect::Detail::kNone},
   };
 }
 

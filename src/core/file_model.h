@@ -53,6 +53,8 @@ class FileModel {
 
   /// These come on top of the contexts that every file gets.
   virtual std::vector<Context> contexts() const { return {}; }
+  /// Each of these gets a refiner of its own, on top of the shared ones. At most 11.
+  virtual std::vector<Context> refinerContexts() const { return {}; }
   /// Each aspect gets its own mixer in the first layer.
   virtual std::vector<Aspect> aspects() const { return {}; }
   /// The same for the second layer, which blends the results of the first.
