@@ -37,6 +37,7 @@ class MoleculeCoder {
   void codeHydrogens(const Skeleton& skeleton, const std::vector<int>& parents, Molecule& molecule);
 
   // All other molecules.
+  bool codeFragments(Molecule& molecule);
   void codeAtoms(Molecule& molecule);
   void codeBonds(Molecule& molecule);
 
@@ -60,6 +61,9 @@ class MoleculeCoder {
   SmilesCoder smiles_;
   SymbolModel smilesText_{{.bits = 7, .contexts = 6, .tableBits = 20, .guides = 2}};
 
+  SymbolModel fragments_{{.bits = 1, .contexts = 1}};
+  SymbolModel moreFragments_{{.bits = 1, .contexts = 1}};
+  SymbolModel standardProperties_{{.bits = 1, .contexts = 2}};
   SymbolModel regular_{{.bits = 1, .contexts = 1}};
 
   // Read the graph one field at a time. Each type of field has a different set of

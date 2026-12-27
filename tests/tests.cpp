@@ -80,6 +80,28 @@ Bytes molecules(int hydrogens, const std::string& smiles, const std::string& reg
   return Bytes(text.begin(), text.end());
 }
 
+Bytes disconnectedRecords() {
+  using namespace silpack::nci;
+  using Kind = PropertyLine::Kind;
+  Molecule molecule;
+  molecule.atoms = {{.element = 7, .x = 20000, .charge = 3},
+                    {.element = kHydrogen, .x = 30000},
+                    {.element = 8, .x = 50000, .charge = 4},
+                    {.element = kHydrogen, .x = 60000}};
+  molecule.bonds = {{0, 1, 1}, {2, 3, 1}};
+  molecule.properties = {{Kind::kCharge, {{0, 1}}}, {Kind::kRadical, {{2, 2}}}};
+  molecule.smiles = "N.O";
+  std::string text = writeRecord(molecule);
+  // An extra charge needs explicit storage. A bond between the parts
+  // prevents coding them separately.
+  molecule.properties.front().entries.push_back({2, -1});
+  text += writeRecord(molecule);
+  molecule.bonds.push_back({0, 2, 1});
+  molecule.smiles = "NO";
+  text += writeRecord(molecule);
+  return Bytes(text.begin(), text.end());
+}
+
 Bytes closeStars() {
   using namespace silpack::sao;
   Bytes data(kStarSize);
@@ -197,6 +219,7 @@ int main(int argc, char** argv) {
     Bytes cut = molecules(3, "CO");
     cut.pop_back();
     ok &= roundTrips("molecules", molecules(3, "CO"));
+    ok &= roundTrips("fragments and exceptional charge records", disconnectedRecords());
     ok &= roundTrips("molecules with a registry number", molecules(3, "CO", "67-56-1"));
     ok &= roundTrips("molecules with a nonstandard check digit", molecules(3, "CO", "67-56-9"));
     ok &= roundTrips("molecules without the last newline", cut);

@@ -33,6 +33,52 @@ int serialOf(const std::string& number) {
   return registryNumber(serial) == number ? serial : 0;
 }
 
+// Some records list several disconnected parts in succession. Each has its
+// own trailing hydrogens and its own consecutive group of bonds.
+std::vector<Molecule> splitFragments(const Molecule& whole) {
+  std::vector<Molecule> pieces;
+  std::size_t nextBond = 0;
+  const int size = static_cast<int>(whole.atoms.size());
+  for (int start = 0; start < size;) {
+    int end = start + 1;
+    while (end < size &&
+           (whole.atoms[u(end - 1)].element != kHydrogen || whole.atoms[u(end)].element == kHydrogen))
+      ++end;
+    auto& part = pieces.emplace_back();
+    part.atoms.assign(whole.atoms.begin() + start, whole.atoms.begin() + end);
+    while (nextBond < whole.bonds.size()) {
+      Bond bond = whole.bonds[nextBond];
+      if (bond.from >= end || bond.to >= end) break;
+      if (bond.from < start || bond.to < start) return {};
+      bond.from -= start;
+      bond.to -= start;
+      part.bonds.push_back(bond);
+      ++nextBond;
+    }
+    if (!isRegular(part)) return {};
+    start = end;
+  }
+  if (nextBond != whole.bonds.size() || pieces.size() < 2) return {};
+  return pieces;
+}
+
+// The charge field on an atom usually tells us its entry in the property
+// lines as well. Charge code 4 denotes a doublet radical.
+std::vector<PropertyLine> propertiesOf(const Molecule& molecule) {
+  using Kind = PropertyLine::Kind;
+  std::vector<PropertyLine> lines;
+  for (const auto kind : {Kind::kCharge, Kind::kRadical}) {
+    for (std::size_t i = 0; i < molecule.atoms.size(); ++i) {
+      const int code = molecule.atoms[i].charge;
+      if (code == 0 || (code == 4) != (kind == Kind::kRadical)) continue;
+      if (lines.empty() || lines.back().kind != kind || lines.back().entries.size() == 8)
+        lines.push_back({kind, {}});
+      lines.back().entries.push_back({static_cast<int>(i), code == 4 ? 2 : 4 - code});
+    }
+  }
+  return lines;
+}
+
 }  // namespace
 
 int MoleculeCoder::codeSmall(SymbolModel& model, int value, std::initializer_list<std::uint64_t> contexts) {
@@ -44,7 +90,7 @@ void MoleculeCoder::code(Molecule& molecule) {
   std::optional<Skeleton> skeleton;
   if (codeSmall(regular_, isRegular(molecule), {0})) {
     skeleton = codeSkeleton(molecule);
-  } else {
+  } else if (!codeFragments(molecule)) {
     codeAtoms(molecule);
     codeBonds(molecule);
   }
@@ -284,6 +330,24 @@ void MoleculeCoder::codeHydrogens(const Skeleton& skeleton, const std::vector<in
   }
 }
 
+bool MoleculeCoder::codeFragments(Molecule& molecule) {
+  auto pieces = splitFragments(molecule);
+  if (!codeSmall(fragments_, !pieces.empty(), {0})) return false;
+  molecule.atoms.clear();
+  molecule.bonds.clear();
+  std::size_t i = 0;
+  do {
+    if (i == pieces.size()) pieces.emplace_back();
+    auto& piece = pieces[i++];
+    codeSkeleton(piece);
+    const int offset = static_cast<int>(molecule.atoms.size());
+    molecule.atoms.insert(molecule.atoms.end(), piece.atoms.begin(), piece.atoms.end());
+    for (const auto& bond : piece.bonds)
+      molecule.bonds.push_back({offset + bond.from, offset + bond.to, bond.order});
+  } while (codeSmall(moreFragments_, i < pieces.size(), {std::min<std::size_t>(i, 3)}));
+  return true;
+}
+
 void MoleculeCoder::codeAtoms(Molecule& molecule) {
   molecule.atoms.resize(
       static_cast<std::size_t>(count_.code(coder_, static_cast<int>(molecule.atoms.size()), 1)));
@@ -344,6 +408,11 @@ void MoleculeCoder::codeZeroSigns(Molecule& molecule) {
 }
 
 void MoleculeCoder::codeProperties(Molecule& molecule) {
+  auto predicted = propertiesOf(molecule);
+  if (codeSmall(standardProperties_, predicted == molecule.properties, {0, predicted.size()})) {
+    molecule.properties = std::move(predicted);
+    return;
+  }
   const auto codeInt = [&](int value, std::uint64_t what, std::uint64_t context) {
     return static_cast<int>(property_.code(coder_, value, what, context));
   };
