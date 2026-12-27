@@ -35,6 +35,7 @@
 #include "files/mr/scanner.h"
 #include "files/nci/molecule.h"
 #include "files/ooffice/jump_labels.h"
+#include "files/ooffice/short_branches.h"
 #include "files/osdb/test_table.h"
 #include "files/samba/header_list.h"
 #include "files/samba/package.h"
@@ -44,6 +45,40 @@
 namespace {
 
 using silpack::Bytes;
+
+bool shortBranches() {
+  using namespace silpack::ooffice;
+  using Kind = CodeListing::Item::Kind;
+  CodeListing listing;
+  for (auto pos : {2u, 5u, 7u, 12u, 15u}) {
+    auto& item = listing.items.emplace_back();
+    item.instruction.position = pos;
+  }
+  const auto count = [&](std::uint32_t start, std::uint32_t target) {
+    return ShortBranches::instructionCount(listing, start, target);
+  };
+  constexpr auto literal = ShortBranches::kByteDistance;
+  if (count(2, 12) != 3 || count(7, 12) != 1 || count(2, 11) != literal || count(4, 12) != literal ||
+      count(2, 16) != literal)
+    return false;
+  for (auto kind : {Kind::kTable, Kind::kPadding}) {
+    listing.items[2].kind = kind;
+    if (count(2, 7) != literal || count(2, 12) != literal) return false;
+  }
+
+  // Two sources share a target and a third jumps past it.
+  ShortBranches jumps;
+  Bytes image(16, 0);
+  jumps.remember(4, 5);
+  jumps.remember(3, 2);
+  jumps.remember(3, 7);
+  jumps.resolve(2, 7, image);
+  if (image != Bytes(16, 0)) return false;
+  jumps.resolve(3, 12, image);
+  if (image[1] != 10 || image[6] != 5 || image[4] != 0) return false;
+  jumps.resolve(4, 15, image);
+  return image[4] == 10;
+}
 
 bool forwardLabels() {
   using namespace silpack::ooffice;
@@ -616,6 +651,7 @@ int main(int argc, char** argv) {
     check(sharedMixers(), "shared mixer weights in different worker orders");
     check(sharedWeights(), "weight averaging in different worker orders");
 
+    check(shortBranches(), "short jumps over instructions, tables, padding and partial instructions");
     check(forwardLabels(), "short and long jumps to the same instruction");
     check(dickensWords(), "literal and recurring words with punctuation and escapes");
     check(fieldCorrections(), "learned symbol corrections");

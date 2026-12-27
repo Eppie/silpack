@@ -17,6 +17,7 @@
 #include "files/ooffice/opcode_coder.h"
 #include "files/ooffice/operand_coder.h"
 #include "files/ooffice/pe_image.h"
+#include "files/ooffice/short_branches.h"
 #include "files/ooffice/stack_analysis.h"
 #include "files/ooffice/table_coder.h"
 
@@ -69,7 +70,6 @@ class CodeCoder {
   bool countsInstructions() const { return !coder_.isDryRun() && image_.size() < JumpLabels::kForward; }
   // The displacement byte of each forward branch is filled in when the target is reached.
   void resolveBranches();
-  std::int32_t instructionCount(std::uint32_t next, std::uint32_t target) const;
   /// Whether there is padding up to the next multiple of 16 where a function has ended.
   bool codeGap();
   /// The same where an instruction starts with `byte`, which is a typical one for padding.
@@ -120,7 +120,7 @@ class CodeCoder {
   FieldModel whichTable_;
   FieldModel byte_;
   FieldModel literal_{{.name = "unaligned branch", .sets = {1}}};
-  std::multimap<std::uint32_t, std::uint32_t> pendingBranches_;
+  ShortBranches shortBranches_;
 
   PeImage::Section section_;
   std::uint32_t position_ = 0;
