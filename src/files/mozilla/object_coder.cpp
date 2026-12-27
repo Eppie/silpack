@@ -304,7 +304,65 @@ void writeRelocations(Bytes& contents, const ObjectLayout& layout, std::span<con
   }
 }
 
-/// Calls `visit` with the offset of every byte in the data sections that is not part of a pointer.
+// An Alpha stack descriptor gives the frame size, the saved registers
+// and the length of the prologue. The code usually tells us all three.
+// Lengths are in instructions and stack offsets are in quadwords.
+void predictFrame(ByteView code, std::span<std::uint8_t> descriptor) {
+  constexpr std::size_t kMaxInstructions = 32;
+  descriptor[0] = 0x31;  // compact stack frame
+  for (std::size_t i = 0; i < kMaxInstructions && 4 * (i + 1) <= code.size(); ++i) {
+    const auto word = static_cast<uint32_t>(readNumber(code, 4 * i, 4));
+    const uint32_t op = word >> 26, a = field(word, 21, 5), b = field(word, 16, 5);
+    const uint32_t immediate = field(word, 0, 16);
+    if (op == kJump || op >= kFirstBranch) break;
+    if (op == kLoadAddress && a == kStack && b == kStack && immediate >= 0x8000) {
+      const uint32_t frame = (0x10000 - immediate) / 8;
+      descriptor[4] = static_cast<std::uint8_t>(frame);
+      descriptor[5] = static_cast<std::uint8_t>(frame >> 8);
+      descriptor[6] = static_cast<std::uint8_t>(i);
+    } else if (op == kStoreQuad && b == kStack && a == kReturn) {
+      descriptor[1] = static_cast<std::uint8_t>(immediate / 8);
+    } else if (op == kStoreQuad && b == kStack && a >= 9 && a <= 15) {
+      descriptor[3] |= 1u << (a - 8);
+    } else if (op == 0x27 && b == kStack && a >= 2 && a <= 9) {
+      descriptor[2] |= 1u << (a - 2);  // floating-point register
+    } else if (op == 0x11 && a == kZero && b == kReturn && (immediate & 0xFFE0) == 0x400 &&
+               descriptor[4] == 0 && descriptor[5] == 0) {
+      // Moving the return address to another register instead of the stack.
+      descriptor[0] = 0x33;
+      descriptor[1] = kReturn << 3;
+      descriptor[2] = static_cast<std::uint8_t>(field(word, 0, 5));
+    } else {
+      continue;
+    }
+    descriptor[7] = static_cast<std::uint8_t>(i + 1);
+  }
+}
+
+// In each .pdata entry the procedure is relative to the table, while
+// its descriptor in .xdata is relative to the pointer itself.
+Bytes predictUnwindInfo(ByteView contents, const ObjectLayout& layout) {
+  const auto& table = layout.section(".pdata");
+  const auto& text = layout.section(".text");
+  const auto& data = layout.section(".xdata");
+  Bytes predicted(data.size);
+  const auto code = sectionBytes(contents, layout, ".text");
+  for (std::size_t i = 0; i + Library::kProcedureSize <= table.size; i += Library::kProcedureSize) {
+    const auto relative = [&](std::size_t at) {
+      return signExtend(static_cast<uint32_t>(readNumber(contents, table.offset + at, 4)), 32);
+    };
+    const uint64_t pointer = relative(i + 4);
+    const uint64_t start = table.address + relative(i);
+    const uint64_t offset = table.address + i + 4 + pointer - data.address;
+    if (!pointer || !text.contains(start) || offset >= data.size || data.size - offset < 8) continue;
+    predictFrame(code.subspan(start - text.address), std::span(predicted).subspan(offset, 8));
+  }
+  return predicted;
+}
+
+// Visit each non-pointer byte with a prediction available once the
+// code and pointer streams have been decoded. XOR preserves every
+// exception, including descriptors with other formats or no procedure.
 template <typename Visit>
 void visitRest(ByteView contents, const Library& library, Visit visit) {
   std::vector<char> isPointer(contents.size());
@@ -312,10 +370,14 @@ void visitRest(ByteView contents, const Library& library, Visit visit) {
     if (const auto offset = library.layout.offsetOf(relocation.place, 8))
       std::fill_n(isPointer.begin() + static_cast<std::ptrdiff_t>(*offset), 8, 1);
   }
+  const Bytes predicted = predictUnwindInfo(contents, library.layout);
+  const auto start = library.layout.section(".xdata").offset;
   for (const Section& section : library.layout.sections()) {
     if (!isData(section)) continue;
     for (std::size_t i = section.offset; i < section.offset + section.size; ++i) {
-      if (!isPointer[i]) visit(i);
+      if (isPointer[i]) continue;
+      const auto inFrame = i >= start && i - start < predicted.size();
+      visit(i, inFrame ? predicted[i - start] : std::uint8_t{0});
     }
   }
 }
@@ -513,16 +575,17 @@ void ObjectCoder::codePointers(SymbolCoder& coder) {
 Bytes ObjectCoder::takeRest() const {
   Bytes rest;
   for (const Object& object : objects_)
-    visitRest(object.contents, object.library,
-              [&](std::size_t offset) { rest.push_back(object.contents[offset]); });
+    visitRest(object.contents, object.library, [&](std::size_t offset, std::uint8_t guess) {
+      rest.push_back(object.contents[offset] ^ guess);
+    });
   return rest;
 }
 
 void ObjectCoder::putRest(ByteView rest) {
   auto next = rest.begin();
   for (Object& object : objects_) {
-    visitRest(object.contents, object.library, [&](std::size_t offset) {
-      if (next != rest.end()) object.contents[offset] = *next++;
+    visitRest(object.contents, object.library, [&](std::size_t offset, std::uint8_t guess) {
+      if (next != rest.end()) object.contents[offset] = *next++ ^ guess;
     });
   }
 }
