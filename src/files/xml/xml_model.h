@@ -4,17 +4,18 @@
 #include <cstdint>
 #include <vector>
 
-#include "core/file_model.h"
+#include "core/model/text_forecast.h"
 #include "files/xml/xml_document.h"
 
 namespace silpack::xml {
 
 // What the shared model gets to know about `xml`.
-class XmlModel final : public FileModel {
+class XmlModel final : public TextForecast {
  public:
-  explicit XmlModel(const History& history) : FileModel(history), document_(history) {}
+  explicit XmlModel(const History& history) : TextForecast(history), document_(history) {}
 
-  void next(std::uint8_t byte) override { document_.next(byte); }
+  void next(std::uint8_t byte) override;
+  std::vector<Context> refinerContexts() const override;
 
   std::vector<Context> contexts() const override;
   std::vector<Aspect> aspects() const override;

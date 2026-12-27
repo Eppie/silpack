@@ -19,7 +19,8 @@ std::size_t TextModel::setting() const {
     case TextKind::kPlain: return 5;
     case TextKind::kManual: return 6;
     case TextKind::kTex: return 7;
-    case TextKind::kMarkup: return state_.markup().insideAttribute() ? 10 : state_.markup().insideTag() ? 9 : 8;
+    case TextKind::kMarkup:
+      return state_.markup().insideAttribute() ? 10 : state_.markup().insideTag() ? 9 : 8;
     case TextKind::kPdfFrame: return 11;
     case TextKind::kPdfPage: return state_.page().insideString() ? 12 : state_.page().insideMove() ? 13 : 14;
   }
@@ -44,12 +45,14 @@ std::vector<Aspect> TextModel::aspects() const {
       {"bracket, argument; or letters", 1024,
        [&] {
          if (state_.kind() == TextKind::kCode || state_.kind() == TextKind::kScript) {
-           return toBits(hashOf({static_cast<std::uint8_t>(code.bracket()), std::min<std::size_t>(code.argument(), 7),
-                                 std::min<std::size_t>(code.depth(), 7)}),
-                         10);
+           return toBits(
+               hashOf({static_cast<std::uint8_t>(code.bracket()), std::min<std::size_t>(code.argument(), 7),
+                       std::min<std::size_t>(code.depth(), 7)}),
+               10);
          }
          const LetterMatch& letters = state_.letters();
-         return toBits(hashOf({setting(), letters.lengthLevel(), letters.expectsGap(), letters.isGapPending()}), 10);
+         return toBits(
+             hashOf({setting(), letters.lengthLevel(), letters.expectsGap(), letters.isGapPending()}), 10);
        }},
       {"above", 256, [&] { return code.above(0); }},
       {"indent", 256,
@@ -67,6 +70,19 @@ std::vector<Aspect> TextModel::mainAspects() const {
       {"setting", kSettings, [&] { return setting(); }, Aspect::Detail::kBitsSoFar},
       {"last two shapes", 1024, [&] { return toBits((code.shape() & 0xFFFF) * 2 + code.insideToken(), 10); }},
   };
+}
+
+void TextModel::next(std::uint8_t byte) {
+  state_.next(byte);
+  const WordState& words = state_.words();
+  advance(byte, words, hashOf({setting(), state_.code().shape() & 255}));
+}
+
+std::vector<Context> TextModel::refinerContexts() const {
+  const WordState& words = state_.words();
+  return refiners(
+      words, {"setting and last byte",
+              [&] { return hashOf({setting(), state_.code().shape() & 255, history_.lastBytes() & 255}); }});
 }
 
 }  // namespace silpack::samba
