@@ -208,11 +208,24 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
                                                      1100 + static_cast<std::uint32_t>(first & 511),
                                                      1700 + static_cast<std::uint32_t>(kind(i - 1) & 1023)};
     chain_.advance(tokens);
-    const std::array forecasts = {chain_.forecast(fields_[which])};
+    std::uint32_t open = 0;
+    for (int j = std::max(0, i - 8); j < i; ++j) {
+      const auto element = elementOf(j);
+      const int typical = element == 6 ? 4 : element == 7 ? 3 : element == 8 ? 2 : 1;
+      open = open * 2 + (skeleton.bondSum(j) < typical);
+    }
+    const std::array<std::uint32_t, 9> hints = {
+        lastField_, 1024 + static_cast<std::uint32_t>(which), 1032 + static_cast<std::uint32_t>(std::min(left, 8)),
+        1100 + static_cast<std::uint32_t>(elementOf(i - 1)), 1300 + static_cast<std::uint32_t>(elementOf(i - 2)),
+        1500 + open, 1800 + static_cast<std::uint32_t>(second & 1023),
+        2900 + static_cast<std::uint32_t>(first & 1023), 3940 + static_cast<std::uint32_t>(std::min(i, 8))};
+    neighbors_.advance(hints);
+    const std::array forecasts = {chain_.forecast(fields_[which]), neighbors_.forecast(local_[which])};
     const std::array<std::size_t, 3> aspects = {first & 63, second & 31, remaining};
     model.begin(contexts, {}, aspects, forecasts);
     const auto actual = coder_.codeWith(model, static_cast<std::uint32_t>(value));
     chain_.learn(actual);
+    neighbors_.learn(actual);
     lastField_ = static_cast<std::uint32_t>(which * 256 + actual);
     return static_cast<int>(actual);
   };
