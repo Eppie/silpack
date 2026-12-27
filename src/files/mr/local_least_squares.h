@@ -40,8 +40,8 @@ class LocalLeastSquares {
 
  private:
   // The table is symmetric, so only one half is stored, column by column. After the neighbors come
-  // the forecasts, and the last row is for the products with what the pixel turned out to be. Each column
-  // begins at a multiple of 4 rows.
+  // the forecasts, and the last row is for the products with what the pixel turned out to be. Each
+  // column begins at a multiple of 4 rows.
   using Table = std::vector<float>;
   float* column(float* table, std::size_t j) const { return table + starts_[j]; }
 
