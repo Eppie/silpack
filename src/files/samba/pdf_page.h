@@ -26,6 +26,10 @@ class PdfPage {
   void readFonts(std::string_view frame);
   void next(std::uint8_t byte);
 
+  // Replace horizontal moves by the size of the gap and a rounding error,
+  // or restore them. Follow successive streams with the same font table.
+  Bytes rewrite(ByteView bytes, bool compact);
+
   /// Whether we are in a number that says how far to move, or right before it.
   bool insideMove() const { return isMove_; }
   bool insideString() const { return insideString_; }
@@ -60,6 +64,9 @@ class PdfPage {
     std::vector<double> widths;
   };
 
+  std::string compactMove(std::string_view line) const;
+  std::string restoreMove(std::string_view line) const;
+  double distanceFor(int gap) const;
   void finishLine();
   Guess guess(int gap) const;
   std::string moveFor(int gap) const;

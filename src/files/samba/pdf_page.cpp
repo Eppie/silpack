@@ -51,6 +51,19 @@ bool startsString(std::string_view line) {
          line.ends_with(" rg");
 }
 
+// Compact moves have three bytes followed by a newline. A literal marker
+// at the start of a line is doubled.
+constexpr char kMove = '~';
+constexpr int kGapOrigin = 60;
+constexpr int kRoundingOrigin = 64;
+
+int decimalScale(double number) {
+  if (number >= 100) return 1000;
+  if (number >= 10) return 10000;
+  if (number >= 1) return 100000;
+  return 1000000;
+}
+
 double roundToPixels(double tenths) { return std::floor(tenths * 4096.0 + 0.5) / 4096.0; }
 
 }  // namespace
@@ -114,7 +127,54 @@ void PdfPage::next(std::uint8_t byte) {
   }
 }
 
+// Use the printed number only to choose a candidate. Every substitution
+// has to reproduce it exactly, including its decimal places.
+std::string PdfPage::compactMove(std::string_view line) const {
+  if (line.starts_with(kMove)) return std::string(1, kMove) + std::string(line);
+  if (!isMove_ || !line.ends_with(" 0 Td")) return {};
+  const double move = readNumber(line);
+  if (!(move > 0 && move < 1000 && width_ >= 0 && width_ < 10000)) return {};
+  const int gap = static_cast<int>(std::round((move - width_ / 10) / kDot));
+  if (gap < -26 || gap > 63) return {};
+  const double distance = distanceFor(gap);
+  const double scale = decimalScale(distance);
+  const double rounding = std::round(move * scale) - std::round(distance * scale);
+  if (std::abs(rounding) > 24) return {};
+  std::string compact = {kMove, static_cast<char>(gap + kGapOrigin),
+                         static_cast<char>(rounding + kRoundingOrigin)};
+  return restoreMove(compact) == line ? compact : std::string{};
+}
+
+std::string PdfPage::restoreMove(std::string_view line) const {
+  if (!line.starts_with(kMove)) return {};
+  if (line.size() >= 2 && line[1] == kMove) return std::string(line.substr(1));
+  if (line.size() != 3) return {};
+  const double distance = distanceFor(line[1] - kGapOrigin);
+  const double scale = decimalScale(distance);
+  const double move = (std::round(distance * scale) + (line[2] - kRoundingOrigin)) / scale;
+  return asPdfNumber(move) + " 0 Td";
+}
+
+Bytes PdfPage::rewrite(ByteView bytes, bool compact) {
+  Bytes result;
+  std::string_view rest(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+  while (!rest.empty()) {
+    const auto end = rest.find('\n');
+    const auto line = rest.substr(0, end);
+    const auto replacement = compact ? compactMove(line) : restoreMove(line);
+    const std::string_view output = replacement.empty() ? line : std::string_view(replacement);
+    result.insert(result.end(), output.begin(), output.end());
+    for (char c : compact ? output : line) next(static_cast<std::uint8_t>(c));
+    if (end == std::string_view::npos) break;
+    next('\n');
+    result.push_back('\n');
+    rest.remove_prefix(end + 1);
+  }
+  return result;
+}
+
 void PdfPage::finishLine() {
+  if (line_.starts_with(kMove)) line_ = restoreMove(line_);
   const bool wasMove = isMove_;
   isMove_ = line_ == "Tj" || (isMove_ && line_.ends_with(" Tf"));
   if (line_.ends_with(" Tf") && line_.starts_with("/")) {
@@ -141,11 +201,19 @@ void PdfPage::finishLine() {
   }
 }
 
-std::string PdfPage::moveFor(int gap) const {
-  return asPdfNumber((width_ + std::floor(gap * kDot * 10.0 * 4096.0) / 4096.0) / 10.0);
+double PdfPage::distanceFor(int gap) const {
+  return (width_ + std::floor(gap * kDot * 10.0 * 4096.0) / 4096.0) / 10.0;
 }
 
+std::string PdfPage::moveFor(int gap) const { return asPdfNumber(distanceFor(gap)); }
+
 PdfPage::Guess PdfPage::guess(int gap) const {
+  if (line_.starts_with(kMove)) {
+    const int valid = std::clamp(gap, -26, 63);
+    if (line_.size() == 1) return {static_cast<char>(valid + kGapOrigin), 0};
+    const int miss = line_[1] - kGapOrigin - valid;
+    return {static_cast<char>(kRoundingOrigin), static_cast<std::size_t>(std::abs(miss))};
+  }
   constexpr int kMaxDistance = 40;
   for (int i = 0; i <= 2 * kMaxDistance; ++i) {
     const int distance = i % 2 == 0 ? i / 2 : -(i / 2 + 1);

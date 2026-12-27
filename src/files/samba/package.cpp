@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <map>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -30,6 +31,102 @@ bool isTable(const File& file) {
 }
 bool isPdf(const File& file) { return file.name.ends_with(".pdf"); }
 bool isGif(const File& file) { return file.name.ends_with(".gif"); }
+
+bool isPrototypeFile(const File& file) { return file.name.ends_with("proto.h"); }
+
+// A generated header lists the public functions of a number of C files.
+// Read the declarations as the generator did, adding the semicolons. If
+// the whole list for a file is right, one marker can stand for it.
+class Declarations {
+ public:
+  void read(const File& file, ByteView bytes) {
+    constexpr std::string_view source = "/source/";
+    const auto base = file.name.find(source);
+    if (base == std::string_view::npos || !file.name.ends_with(".c")) return;
+    std::string& list = files_[file.name.substr(base + source.size())];
+    std::string_view text = asText(bytes);
+    bool continued = false;
+    while (!text.empty()) {
+      const auto end = text.find('\n');
+      if (end == std::string_view::npos) break;
+      const auto line = text.substr(0, end);
+      text.remove_prefix(end + 1);
+      if (!continued) {
+        if (line.empty() || line.starts_with("static") || line.starts_with("extern") ||
+            line.starts_with("typedef") || line.find(';') != std::string_view::npos)
+          continue;
+        const auto first = static_cast<char>(line.front() | 32);
+        const auto open = line.find('(');
+        if (first < 'a' || first > 'z' || open == std::string_view::npos ||
+            !looksLikeDeclaration(line.substr(0, open)))
+          continue;
+      }
+      const auto last = line.find_last_not_of(" \t");
+      continued = last == std::string_view::npos || line[last] != ')';
+      list += line;
+      list += continued ? "\n" : ";\n";
+    }
+  }
+
+  Bytes rewrite(ByteView contents, bool restore) const {
+    constexpr std::string_view prefix = "/*The following definitions come from  ";
+    constexpr std::string_view suffix = "  */\n\n";
+    constexpr char marker = 1;
+    const auto text = asText(contents);
+    Bytes result;
+    std::size_t done = 0;
+    for (std::size_t start = 0; start < text.size();) {
+      const auto comment = text.find(prefix, start);
+      if (comment == std::string_view::npos) break;
+      const auto name = comment + prefix.size();
+      const auto end = text.find(suffix, name);
+      if (end == std::string_view::npos) break;
+      start = end + suffix.size();
+      const auto it = files_.find(text.substr(name, end - name));
+      if (it == files_.end() || it->second.empty()) continue;
+      const auto& list = it->second;
+      const auto tail = text.substr(start);
+      append(result, contents.subspan(done, start - done));
+      if (tail.starts_with(marker)) {
+        if (restore) {
+          if (tail.size() > 1 && tail[1] == 0) {
+            result.insert(result.end(), list.begin(), list.end());
+            start += 2;
+          } else {
+            ++start;
+          }
+        } else {
+          result.push_back(marker);
+        }
+      } else if (!restore && tail.starts_with(list)) {
+        result.push_back(marker);
+        result.push_back(0);
+        start += list.size();
+      }
+      done = start;
+    }
+    append(result, contents.subspan(done));
+    return result;
+  }
+
+ private:
+  // Keep ordinary type names and pointer returns. Most other lines with
+  // parentheses and no indentation are part of long comments.
+  static bool looksLikeDeclaration(std::string_view line) {
+    constexpr std::string_view gap = " \t*";
+    while (line.starts_with("const ") || line.starts_with("struct ") || line.starts_with("enum ") ||
+           line.starts_with("unsigned ") || line.starts_with("signed ") || line.starts_with("long ")) {
+      line.remove_prefix(line.find(' ') + 1);
+    }
+    const auto name = line.find_first_not_of(gap, line.find_first_of(gap));
+    if (name == std::string_view::npos) return false;
+    line.remove_prefix(name);
+    const auto end = line.find_first_of(gap);
+    return end == std::string_view::npos || line.find_first_not_of(gap, end) == std::string_view::npos;
+  }
+
+  std::map<std::string_view, std::string> files_;
+};
 
 /// Where in the text a file belongs. The manuals come first. Those that are there in several
 /// versions have similar names, so they are sorted by name; the version that is easiest to
@@ -96,8 +193,16 @@ std::optional<Package> unpack(ByteView tar) {
   const auto contentOf = [&](const File& file) {
     return archive->members[file.place].bytes.subspan(kTarBlock, file.size);
   };
+  Declarations declarations;
   for (const File& file : files.text) {
+    if (isPrototypeFile(file)) {
+      const Bytes header = declarations.rewrite(contentOf(file), false);
+      package.prototypeSizes.push_back(header.size());
+      append(package.text, header);
+      continue;
+    }
     if (!isPdf(file)) {
+      declarations.read(file, contentOf(file));
       append(package.text, contentOf(file));
       continue;
     }
@@ -139,6 +244,8 @@ Bytes packUp(const Package& package, std::size_t size) {
   };
   auto pdf = package.pdfs.begin();
   ByteView text = package.text;
+  Declarations declarations;
+  auto headerSize = package.prototypeSizes.begin();
   for (const File& file : files.text) {
     std::size_t used = file.size;
     if (isPdf(file)) {
@@ -146,7 +253,11 @@ Bytes packUp(const Package& package, std::size_t size) {
       used = pdf->frame.size();
       for (const PdfStream& stream : pdf->streams) used += stream.content.size();
       ++pdf;
+    } else if (isPrototypeFile(file)) {
+      used = *headerSize++;
+      put(file, declarations.rewrite(text.first(used), true));
     } else {
+      declarations.read(file, text.first(used));
       put(file, text.first(used));
     }
     text = text.subspan(used);
@@ -165,9 +276,10 @@ void planText(Package& package) {
     if (size > 0) package.sections.push_back({end, kind});
   };
   auto pdf = package.pdfs.begin();
+  auto headerSize = package.prototypeSizes.begin();
   for (const File& file : files.text) {
     if (!isPdf(file)) {
-      add(file.size, textKindOf(file.name));
+      add(isPrototypeFile(file) ? *headerSize++ : file.size, textKindOf(file.name));
       continue;
     }
     add(pdf->frame.size(), TextKind::kPdfFrame);
