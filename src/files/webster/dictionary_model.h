@@ -8,8 +8,8 @@
 #include "files/webster/entry_state.h"
 #include "files/webster/forecast.h"
 #include "files/webster/grammar_forecast.h"
-#include "files/webster/headword_forecast.h"
 #include "files/webster/lexical_forecast.h"
+#include "files/webster/lexicon.h"
 #include "files/webster/topic_forecast.h"
 #include "files/webster/word_roles.h"
 
@@ -20,24 +20,17 @@ class DictionaryModel final : public FileModel {
  public:
   explicit DictionaryModel(const History& history) : FileModel(history), state_(history) {}
 
+  void use(const Lexicon& words) { lexicon_.use(words); }
   SequenceNetwork& spelling() { return bytes_.model().network(); }
   SequenceNetwork& lexical() { return words_.model().network(); }
-  WordList& dictionary() { return state_.dictionary(); }
-
-  void clearAdditions() {
-    dictionary().clearAdditions();
-    topic_.clearAdditions();
-  }
-  void import(DictionaryModel& other) {
-    dictionary().import(other.dictionary());
-    topic_.import(other.topic_);
-  }
+  void clearAdditions() { topic_.clearAdditions(); }
+  void import(const DictionaryModel& other) { topic_.import(other.topic_); }
 
   void next(std::uint8_t byte) override;
   std::size_t byteForecasts() const override { return 5; }
   std::span<const float> byteForecast(std::size_t which) const override {
     if (which == 3) return grammar_.chances();
-    if (which == 4) return heads_.chances();
+    if (which == 4) return lexicon_.chances();
     return which == 0 ? bytes_.chances() : which == 1 ? words_.chances() : topic_.chances();
   }
 
@@ -63,11 +56,11 @@ class DictionaryModel final : public FileModel {
   bool insidePlainText() const override { return true; }
 
  private:
+  LexiconForecast lexicon_;
   EntryState state_;
   TopicForecast topic_;
   WordRoles roles_;
   GrammarForecast grammar_;
-  HeadwordForecast heads_;
   Forecast<SpellingForecast> bytes_;
   Forecast<LexicalForecast> words_;
 };

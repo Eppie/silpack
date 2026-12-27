@@ -14,6 +14,9 @@ namespace silpack::webster {
 template <typename Model>
 class Forecast {
  public:
+  Forecast() = default;
+  explicit Forecast(std::size_t cells) : model_(cells) {}
+
   void next(std::uint8_t byte, const EntryState& state) {
     model_.next(byte, state);
     const auto p = chances();
@@ -35,6 +38,8 @@ class Forecast {
 // A byte network with hints from the dictionary about the next letter.
 class SpellingForecast {
  public:
+  explicit SpellingForecast(std::size_t cells = 144)
+      : bytes_({.tokens = kHints, .cells = cells, .horizon = 64, .rate = 0.003f, .outputRate = 0.03f}) {}
   void next(std::uint8_t byte, const EntryState& state);
   SequenceNetwork& network() { return bytes_.network(); }
   std::span<const float> chances() const { return bytes_.chances(); }
@@ -49,7 +54,7 @@ class SpellingForecast {
   static constexpr std::uint32_t kContinuation = kTriple + 4096;
   static constexpr std::uint32_t kHints = kContinuation + 1024;
 
-  ByteNetwork bytes_{{.tokens = kHints, .cells = 144, .horizon = 64, .rate = 0.003f, .outputRate = 0.03f}};
+  ByteNetwork bytes_;
   bool wasWord_ = false;
 };
 

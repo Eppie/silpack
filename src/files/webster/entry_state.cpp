@@ -50,7 +50,7 @@ void EntryState::next(std::uint8_t byte) {
 void EntryState::endWord() {
   if (words_.length() > 0) {
     if (inlineElement_ != Element::kNone) foreignWord_ = words_.letters();
-    if (element_ != Element::kHeadword) knownWords_.add(words_.letters());
+    if (knownWords_ && element_ != Element::kHeadword) knownWords_->add(words_.letters());
   }
   words_.endWord();
   likeHeadword_.beginWord();
@@ -92,13 +92,13 @@ void EntryState::beginHeadword() {
   isLikePrevious_ = true;
   subject_ = 0;
   foreignWord_.clear();
-  nextKnownWord_ = knownWords_.findAfter(previousHeadword_, {});
+  if (knownWords_) nextKnownWord_ = knownWords_->findAfter(previousHeadword_, {});
 }
 
 void EntryState::endHeadword() {
   constexpr std::size_t kEnding = 4;
   previousHeadword_ = headword_;
-  knownWords_.add(headword_);
+  if (knownWords_) knownWords_->add(headword_);
   headwordEnding_ =
       hashText(std::string_view(headword_).substr(headword_.size() - std::min(kEnding, headword_.size())));
 }
@@ -108,7 +108,7 @@ void EntryState::takeText(std::uint8_t byte) {
   if (element_ == Element::kHeadword) {
     if (letter != 0) {
       headword_ += static_cast<char>(letter);
-      nextKnownWord_ = knownWords_.findAfter(previousHeadword_, headword_);
+      if (knownWords_) nextKnownWord_ = knownWords_->findAfter(previousHeadword_, headword_);
     }
     const std::size_t at = markedHeadword_.size();
     if (at >= previousMarkedHeadword_.size() || previousMarkedHeadword_[at] != static_cast<char>(byte))
@@ -132,7 +132,8 @@ void EntryState::takeText(std::uint8_t byte) {
   if (byte == '(') insideParentheses_ = true;
   if (byte == ')') {
     insideParentheses_ = false;
-    if (inlineElement_ == Element::kItalic && element_ == Element::kNone) subject_ = recentSubject_ = sinceTag_;
+    if (inlineElement_ == Element::kItalic && element_ == Element::kNone)
+      subject_ = recentSubject_ = sinceTag_;
   }
   if (byte != ' ' || (!plainText_.empty() && plainText_.back() != ' ')) plainText_.push_back(byte);
 }

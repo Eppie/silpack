@@ -597,6 +597,14 @@ int main(int argc, char** argv) {
     const std::string book = paragraph + paragraph;
     ok &= roundTrips("repeated paragraph", Bytes(book.begin(), book.end()));
 
+    const std::string dictionary =
+        "1913 Webster Unabridged Dictionary\n"
+        "<p><hw>Ar*bor</hw>, <def>See <u>Tree</u>.</def></p>\n"
+        "<p><hw>Tree</hw> <hw>Tree</hw> <def>Arbors and trees.</def></p>\n"
+        "<hw></hw> <hw>Unfinished";
+    ok &= roundTrips("headwords with references and a truncated tag",
+                     Bytes(dictionary.begin(), dictionary.end()));
+
     const bool fade = scannerFade();
     std::printf("%s  MR scanner fade\n", fade ? "ok  " : "FAIL");
     ok &= fade;
