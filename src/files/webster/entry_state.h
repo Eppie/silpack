@@ -19,12 +19,13 @@ namespace silpack::webster {
 class EntryState {
  public:
   /// `history` must outlive this object.
-  explicit EntryState(const History& history) : history_(history) {}
+  /// Only the separate heading stream needs a list of words in sorted order.
+  explicit EntryState(const History& history, WordList* knownWords = nullptr)
+      : history_(history), knownWords_(knownWords) {}
 
   /// Takes in the byte that the history just took in.
   void next(std::uint8_t byte);
 
-  WordList& dictionary() { return knownWords_; }
   const History& history() const { return history_; }
   const EnglishWords& words() const { return words_; }
 
@@ -116,7 +117,7 @@ class EntryState {
   SpellingGuide likeEarlierHeadword_;
   std::string foreignWord_;
   SpellingGuide likeForeignWord_;
-  WordList knownWords_;
+  WordList* knownWords_;
   std::string_view nextKnownWord_;
 
   std::uint64_t partOfSpeech_ = 0;

@@ -15,11 +15,19 @@ namespace {
 std::size_t toBits(std::uint64_t hash, int bits) { return hashOf({hash}) >> (64 - bits); }
 
 // Contexts that take few values, even in the whole file, need less room than the others.
-constexpr std::array<std::string_view, 15> kFewValues = {
-    "last 1 byte", "last 2 bytes", "bytes 2-3", "bytes 1 and 3", "kinds of bytes 2-4", "kinds of bytes 1-6",
-    "nothing", "expected byte, length", "all expected bytes", "place, last byte",
-    "headword like the one before", "headword again", "next known word", "recent letter, how long ago",
-    "recent letter, last letter"};
+constexpr std::array<std::string_view, 13> kFewValues = {"last 1 byte",
+                                                         "last 2 bytes",
+                                                         "bytes 2-3",
+                                                         "bytes 1 and 3",
+                                                         "kinds of bytes 2-4",
+                                                         "kinds of bytes 1-6",
+                                                         "nothing",
+                                                         "expected byte, length",
+                                                         "all expected bytes",
+                                                         "place, last byte",
+                                                         "headword again",
+                                                         "recent letter, how long ago",
+                                                         "recent letter, last letter"};
 constexpr std::array<std::string_view, 8> kSomeValues = {
     "last 3 bytes", "bytes 2-4", "bytes 3-5", "expected byte, last 2 bytes", "place, last 2 bytes",
     "last 2 bytes, kind of paragraph", "last 3 bytes of plain text", "spelled like the headword, part of speech"};
@@ -37,7 +45,7 @@ void DictionaryModel::next(std::uint8_t byte) {
   state_.next(byte);
   if (wasWord && state_.words().length() == 0) roles_.add(state_.words());
   grammar_.next(byte, state_, roles_);
-  heads_.next(byte, state_);
+  lexicon_.next(byte, state_);
   topic_.next(byte, state_);
   bytes_.next(byte, state_);
   words_.next(byte, state_);
@@ -89,6 +97,10 @@ std::vector<Context> DictionaryModel::contexts() const {
   std::vector<Context> contexts;
   bindContexts(englishContexts(), state_.words(), contexts);
   bindContexts(entryContexts(), state_, contexts);
+  // These contexts are used only while transmitting the headwords themselves.
+  std::erase_if(contexts, [](const Context& c) {
+    return c.name == "next known word" || c.name == "headword like the one before";
+  });
   contexts.push_back({"forecast and place",
                       [this] { return hashOf({bytes_.favorite(), bytes_.confidence(), state_.place()}); }});
   contexts.push_back(
