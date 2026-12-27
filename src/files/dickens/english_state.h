@@ -37,6 +37,12 @@ class EnglishState {
   /// 1 inside double quotes, 2 inside single ones, 3 for both.
   std::uint32_t quotes() const { return quotes_; }
   std::uint8_t lastByte() const { return last_; }
+  /// Hash of the letters of the current word so far, without its code, and how many.
+  std::uint64_t spelling() const { return spelling_; }
+  std::size_t spelled() const { return spelled_; }
+  /// The last three letters of the current word, one byte each.
+  std::uint32_t lastLetters() const { return lastLetters_; }
+  std::uint8_t currentClass() const { return class_; }
 
  private:
   static constexpr int kFollowerBits = 22;
@@ -46,6 +52,9 @@ class EnglishState {
   std::uint64_t word_ = 0;  // 0 between words
   std::size_t letters_ = 0;
   std::uint8_t class_ = 0;
+  std::uint64_t spelling_ = 0;
+  std::size_t spelled_ = 0;
+  std::uint32_t lastLetters_ = 0;
   bool capital_ = false;
   std::array<std::uint64_t, kMaxAge> words_{};
   std::array<std::uint8_t, kMaxAge> classes_{};

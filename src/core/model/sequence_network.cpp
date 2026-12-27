@@ -11,7 +11,6 @@ namespace silpack {
 namespace {
 
 constexpr float kRate = 0.002f;
-constexpr float kOutputRate = 0.02f;
 constexpr float kMinError = 0.0005f;  // of an output: less is not worth the time
 constexpr float kAveragesDecay = 0.9f;
 constexpr float kSquaresDecay = 0.999f;
@@ -83,6 +82,7 @@ class Scatter {
 
 SequenceNetwork::SequenceNetwork(const Options& options)
     : cells_(options.cells),
+      outputRate_(options.outputRate),
       fromTokens_(options.tokens * 3 * cells_),
       fromCells_(cells_ * 3 * cells_),
       constant_(3 * cells_),
@@ -152,10 +152,45 @@ void SequenceNetwork::learn(std::uint32_t value) {
     if (std::abs(error) < kMinError) continue;
     float* const weights = &o.weights[i * cells_];
     addScaled(error, weights, outputError_.data(), cells_);
-    addScaled(error * kOutputRate, state_.data(), weights, cells_);
-    o.biases[i] += error * kOutputRate;
+    addScaled(error * outputRate_, state_.data(), weights, cells_);
+    o.biases[i] += error * outputRate_;
   }
-  if (stepsMade_ > 0) steps_[stepsMade_ - 1].error = outputError_;
+  if (stepsMade_ > 0) addScaled(1.0f, outputError_.data(), steps_[stepsMade_ - 1].error.data(), cells_);
+}
+
+std::span<const float> SequenceNetwork::forecastAmong(std::span<const std::uint32_t> items) {
+  lastItems_.assign(items.begin(), items.end());
+  const std::uint32_t highestItem = items.empty() ? 0 : *std::max_element(items.begin(), items.end());
+  if (highestItem >= items_.values) {
+    items_.values = highestItem + 1;
+    items_.weights.resize(items_.values * cells_);
+    items_.biases.resize(items_.values);
+  }
+  itemChances_.resize(items.size());
+  float* const p = itemChances_.data();
+  for (std::size_t i = 0; i < items.size(); ++i)
+    p[i] = dotProduct(&items_.weights[items[i] * cells_], state_.data(), cells_) + items_.biases[items[i]];
+  const float highest = items.empty() ? 0.0f : *std::max_element(p, p + items.size());
+  float sum = 0.0f;
+  for (std::size_t i = 0; i < items.size(); ++i) {
+    p[i] = exponential(std::max(p[i] - highest, kMinLogit));
+    sum += p[i];
+  }
+  for (std::size_t i = 0; i < items.size(); ++i) p[i] /= sum;
+  return itemChances_;
+}
+
+void SequenceNetwork::learnAmong(std::size_t chosen) {
+  std::fill(outputError_.begin(), outputError_.end(), 0.0f);
+  for (std::size_t i = 0; i < lastItems_.size(); ++i) {
+    const float error = (i == chosen ? 1.0f : 0.0f) - itemChances_[i];
+    if (std::abs(error) < kMinError) continue;
+    float* const weights = &items_.weights[lastItems_[i] * cells_];
+    addScaled(error, weights, outputError_.data(), cells_);
+    addScaled(error * outputRate_, state_.data(), weights, cells_);
+    items_.biases[lastItems_[i]] += error * outputRate_;
+  }
+  if (stepsMade_ > 0) addScaled(1.0f, outputError_.data(), steps_[stepsMade_ - 1].error.data(), cells_);
 }
 
 void SequenceNetwork::learnFromSteps() {

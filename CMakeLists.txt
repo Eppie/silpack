@@ -30,6 +30,7 @@ add_library(silpack_core
   src/core/input/tar_state.cpp
   src/core/input/word_state.cpp
   src/core/model/blended_predictor.cpp
+  src/core/model/byte_network.cpp
   src/core/model/context_predictor.cpp
   src/core/model/match_model.cpp
   src/core/model/mixer.cpp
@@ -62,6 +63,7 @@ add_library(silpack_files
   src/files/dickens/line_wrap.cpp
   src/files/dickens/word_classes.cpp
   src/files/dickens/word_codes.cpp
+  src/files/dickens/word_forecast.cpp
   src/files/mozilla/charset_tables.cpp
   src/files/mozilla/code_coder.cpp
   src/files/mozilla/deflate.cpp

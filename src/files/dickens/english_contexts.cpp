@@ -63,6 +63,23 @@ constexpr std::array kContexts = {
               for (std::size_t age = 1; age <= 5; ++age) hash = hashOf({hash, s.wordClass(age)});
               return hashOf({hash, 13});
             }},
+
+    // Spelling of a new word, whatever its class.
+    English{"spelling so far",
+            [](const EnglishState& s) -> Hash {
+              if (s.spelled() == 0) return std::nullopt;
+              return hashOf({s.spelling(), 14});
+            }},
+    English{"last 2 letters, length",
+            [](const EnglishState& s) -> Hash {
+              if (s.spelled() == 0) return std::nullopt;
+              return hashOf({s.lastLetters() & 0xFFFF, std::min<uint64_t>(s.spelled(), 8), 15});
+            }},
+    English{"last 3 letters, class",
+            [](const EnglishState& s) -> Hash {
+              if (s.spelled() == 0) return std::nullopt;
+              return hashOf({s.lastLetters(), s.currentClass(), 16});
+            }},
 };
 
 }  // namespace

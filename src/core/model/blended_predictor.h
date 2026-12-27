@@ -62,6 +62,20 @@ class BlendedPredictor final : public Predictor {
   /// The length of the match in the plain text on a scale from 0 to 4.
   std::size_t plainTextMatch() const;
 
+  // What a forecast of FileModel::byteForecast() says about the next byte.
+  struct Forecast {
+    std::array<float, 257> sums{};  // of the chances of the byte values below each
+    float highest = 0.0f;           // the chance of the most likely one
+  };
+  /// Takes in the forecasts for the next byte.
+  void takeForecasts();
+  /// The chance that the next bit is 1, by a forecast.
+  float forecastP1(const Forecast& forecast) const;
+  /// How sure the first forecast is of the next byte, on a scale from 0 to kForecastLevels - 1.
+  std::size_t forecastLevel() const;
+  static constexpr std::size_t kForecastInputs = 2;
+  static constexpr std::size_t kForecastLevels = 12;
+
   History history_;
   std::unique_ptr<FileModel> model_;
   FileModel::LearningRates rates_;
@@ -70,6 +84,8 @@ class BlendedPredictor final : public Predictor {
   std::vector<ContextPredictor> contextPredictors_;  // one for each context
   std::vector<MatchModel> matches_;                  // over all bytes, from short to long
   std::vector<MatchModel> plainTextMatches_;         // over FileModel::plainText(), from long to short
+
+  std::vector<Forecast> forecasts_;
 
   std::vector<float> trust_;  // in each of the contexts' predictions
   std::vector<float> inputs_;

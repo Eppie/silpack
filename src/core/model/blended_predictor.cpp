@@ -20,6 +20,7 @@ constexpr float kBias = 0.4f;
 constexpr float kMinProbability = 1.0f / (1 << 22);
 
 constexpr int kRefinerBits = 18;
+constexpr float kMinForecast = 1.0f / 4096;
 
 std::size_t roundUp(std::size_t n, std::size_t multiple) { return (n + multiple - 1) / multiple * multiple; }
 
@@ -39,9 +40,9 @@ std::vector<MatchModel> makePlainTextMatches(const FileModel& model) {
   return {MatchModel(12, 2), MatchModel(6, 1)};
 }
 
-std::size_t inputCount(std::size_t contexts, std::size_t matches) {
+std::size_t inputCount(std::size_t contexts, std::size_t matches, std::size_t forecasts) {
   constexpr std::size_t kBiasInputs = 1;
-  return roundUp(contexts * ContextPredictor::kInputs + matches * MatchModel::kInputs + kBiasInputs,
+  return roundUp(contexts * ContextPredictor::kInputs + matches * MatchModel::kInputs + forecasts + kBiasInputs,
                  Mixer::kLanes);
 }
 
@@ -54,8 +55,10 @@ BlendedPredictor::BlendedPredictor(const FileFormat& format)
       contextPredictors_(makePredictors(contexts_, *model_)),
       matches_{MatchModel(5, 2), MatchModel(12, 2), MatchModel(24, 2)},
       plainTextMatches_(makePlainTextMatches(*model_)),
+      forecasts_(model_->byteForecasts()),
       trust_(contexts_.size()),
-      inputs_(inputCount(contexts_.size(), matches_.size() + plainTextMatches_.size())),
+      inputs_(inputCount(contexts_.size(), matches_.size() + plainTextMatches_.size(),
+                         forecasts_.size() * kForecastInputs)),
       firstLayer_(firstLayerAspects(), inputs_.size(), kFirstInitialWeight),
       secondLayer_(secondLayerAspects(), firstLayer_.results().size(),
                    1.0f / static_cast<float>(firstLayer_.size())),
@@ -111,6 +114,10 @@ std::vector<Aspect> BlendedPredictor::firstLayerAspects() const {
       {"column", 64, [this] { return std::min<std::size_t>(history_.column() / 2, 63); }},
       {"length of the plain-text match", 5, [this] { return plainTextMatch(); }, Detail::kMatchAndBitsSoFar},
   };
+  if (!forecasts_.empty()) {
+    aspects.push_back({"sureness of the forecast", kForecastLevels, [this] { return forecastLevel(); },
+                       Detail::kBitsSoFar});
+  }
   std::ranges::move(model_->aspects(), std::back_inserter(aspects));
   return aspects;
 }
@@ -167,6 +174,7 @@ void BlendedPredictor::endByte() {
 }
 
 void BlendedPredictor::beginByte() {
+  takeForecasts();
   for (std::size_t i = 0; i < contexts_.size(); ++i) contextPredictors_[i].setContext(contexts_[i].value());
   for (ContextPredictor& context : contextPredictors_) context.beginByte();
   for (std::size_t i = 0; i < refinerContexts_.size(); ++i)
@@ -213,6 +221,11 @@ void BlendedPredictor::gatherInputs() {
     match.predict(at_.partialByte, model_->insidePlainText(), next);
     next += MatchModel::kInputs;
   }
+  for (const Forecast& forecast : forecasts_) {
+    const float x = logit(std::clamp(forecastP1(forecast), kMinForecast, 1.0f - kMinForecast));
+    *next++ = x;
+    *next++ = std::clamp(x, -2.0f, 2.0f);
+  }
   *next = kBias;
 }
 
@@ -236,6 +249,35 @@ std::array<std::size_t, BlendedPredictor::kRefiners> BlendedPredictor::refinerSi
       refinerSlot(bytes & 0xFFFFFF, at_.partialByte),
       refinerSlot(model_->currentUnit(), at_.partialByte),
   };
+}
+
+void BlendedPredictor::takeForecasts() {
+  for (std::size_t which = 0; which < forecasts_.size(); ++which) {
+    Forecast& forecast = forecasts_[which];
+    const std::span<const float> chances = model_->byteForecast(which);
+    float sum = 0.0f;
+    forecast.highest = 0.0f;
+    for (std::size_t i = 0; i < 256; ++i) {
+      forecast.sums[i] = sum;
+      sum += chances[i];
+      forecast.highest = std::max(forecast.highest, chances[i]);
+    }
+    forecast.sums[256] = sum;
+  }
+}
+
+float BlendedPredictor::forecastP1(const Forecast& forecast) const {
+  const std::size_t bitsLeft = 8 - at_.bitsSeen;
+  const std::size_t low = (at_.partialByte << bitsLeft) & 0xFF;
+  const std::size_t high = low + (std::size_t{1} << bitsLeft);
+  const std::size_t middle = low + (std::size_t{1} << (bitsLeft - 1));
+  const float all = forecast.sums[high] - forecast.sums[low];
+  return all > 0.0f ? (forecast.sums[high] - forecast.sums[middle]) / all : 0.5f;
+}
+
+std::size_t BlendedPredictor::forecastLevel() const {
+  const auto level = static_cast<std::size_t>(forecasts_[0].highest * static_cast<float>(kForecastLevels));
+  return std::min(level, kForecastLevels - 1);
 }
 
 std::size_t BlendedPredictor::knownLengths() const {
