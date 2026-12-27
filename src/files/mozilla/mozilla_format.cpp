@@ -177,6 +177,13 @@ void codeIds(SymbolCoder& symbols, std::vector<TypeLibrary>& libraries, ByteView
   for (TypeLibrary& library : libraries) coder.code(library);
 }
 
+Bytes constantExamples(Package& package, const std::vector<CharsetTable>& tables) {
+  Bytes examples = listWords(join(package.filesOf(Kind::kText)));
+  const Bytes grids = reverseGrids(tables);
+  examples.insert(examples.end(), grids.begin(), grids.end());
+  return examples;
+}
+
 Bytes encodePart(Package& package, Part part) {
   switch (part) {
     case kTextPart: return encodeStream(join(package.filesOf(Kind::kText)), part);
@@ -210,8 +217,10 @@ Bytes encodePart(Package& package, Part part) {
       });
     case kNamePart:
       return encodeStream(objects.takeNames(), part, namesOfMethods(readTypeLibraries(package)));
-    case kConstantPart: return encodeStream(constants, part, listWords(join(package.filesOf(Kind::kText))));
-    case kDataPart: return encodeStream(data, part, constants);
+    case kConstantPart: return encodeStream(constants, part, constantExamples(package, dataTables));
+    case kDataPart:
+      prepareData(data);
+      return encodeStream(data, part, constants);
     case kCharsetPart:
       return encodeStage([&](SymbolCoder& symbols) {
         CharsetCoder coder(symbols);
@@ -293,8 +302,9 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
   auto textAndData = start([&] {
     const Bytes text = decodeStream(parts[kTextPart], kTextPart);
     split(text, package.filesOf(Kind::kText));
-    constants = decodeStream(parts[kConstantPart], kConstantPart, listWords(text));
+    constants = decodeStream(parts[kConstantPart], kConstantPart, constantExamples(package, dataTables));
     data = decodeStream(parts[kDataPart], kDataPart, constants);
+    restoreData(data);
     putCharsetTables(constants, constantTables);
     putCharsetTables(data, dataTables);
   });

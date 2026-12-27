@@ -151,6 +151,105 @@ void putCharsetTables(Bytes& bytes, const std::vector<CharsetTable>& tables) {
   bytes = std::move(all);
 }
 
+Bytes reverseGrids(const std::vector<CharsetTable>& tables) {
+  // In JIS and several other encodings, each byte of a code lies in 0x21..0x7e.
+  constexpr std::size_t kSide = 94;
+  Bytes examples;
+  for (const CharsetTable& packed : tables) {
+    const auto table = readTable(packed.bytes);
+    if (!table) continue;
+    std::vector<uint16_t> grid(kSide * kSide, kReplacement);
+    std::size_t used = 0, outside = 0;
+    for (const auto& range : table->ranges) {
+      const std::size_t end = range.kind == Range::kSingle ? range.first : range.last;
+      for (std::size_t c = range.first; c <= end; ++c) {
+        const std::size_t at = range.target + c - range.first;
+        const auto code = range.kind == Range::kList ? table->list[at] : static_cast<uint16_t>(at);
+        if (isNothing(code)) continue;
+        const std::size_t row = (code >> 8) - 0x21u;
+        const std::size_t column = (code & 255u) - 0x21u;
+        if (row < kSide && column < kSide) {
+          grid[row * kSide + column] = static_cast<uint16_t>(c);
+          ++used;
+        } else {
+          ++outside;
+        }
+      }
+    }
+    if (used < 1024 || outside > used / 8) continue;
+    for (const uint16_t c : grid) {
+      examples.push_back(static_cast<std::uint8_t>(c));
+      examples.push_back(static_cast<std::uint8_t>(c >> 8));
+    }
+  }
+  return examples;
+}
+
+namespace {
+
+// GBK has 126 rows (lead bytes 81..fe) and a slot for every trail byte
+// 40..fe, including the unused 7f. The extension fills in the Han characters
+// missing from the original GB 2312 rectangle, in Unicode order.
+constexpr std::size_t kGbkColumns = 191;
+constexpr std::size_t kGbkSize = 2 * 126 * kGbkColumns;
+constexpr std::size_t kFirstHan = 0x4e00, kLastHan = 0x9fa5;
+
+void maskExtension(Bytes& data, std::size_t start) {
+  std::array<bool, kLastHan - kFirstHan + 1> used{};
+  const auto offset = [start](int row, int column) {
+    return start +
+           2 * (static_cast<std::size_t>(row - 0x81) * kGbkColumns + static_cast<std::size_t>(column - 0x40));
+  };
+  for (int row = 0xa1; row <= 0xf7; ++row) {
+    for (int column = 0xa1; column <= 0xfe; ++column) {
+      const auto value = readNumber(data, offset(row, column), 2);
+      if (value >= kFirstHan && value <= kLastHan) used[value - kFirstHan] = true;
+    }
+  }
+  std::size_t next = 0;
+  for (int row = 0x81; row <= 0xfe; ++row) {
+    if (row >= 0xa1 && row < 0xaa) continue;
+    for (int column = 0x40; column <= (row < 0xa1 ? 0xfe : 0xa0); ++column) {
+      if (column == 0x7f) continue;
+      while (next < used.size() && used[next]) ++next;
+      if (next == used.size()) return;
+      const auto at = offset(row, column);
+      writeNumber(data, at, 2, readNumber(data, at, 2) ^ (kFirstHan + next++));
+    }
+  }
+}
+
+}  // namespace
+
+void prepareData(Bytes& data) {
+  std::size_t start = 0;
+  for (; start + kGbkSize <= data.size(); start += 2) {
+    const auto first = readNumber(data, start, 2);
+    if (first < kFirstHan || first > kFirstHan + 64) continue;
+    bool matches = true;
+    for (std::size_t i = 0; i < 16; ++i) {
+      if (readNumber(data, start + 2 * (kGbkColumns * i + 63), 2) != kReplacement) {
+        matches = false;
+        break;
+      }
+    }
+    if (matches) break;
+  }
+  if (start + kGbkSize <= data.size())
+    maskExtension(data, start);
+  else
+    start = data.size();
+  data.resize(data.size() + 4);
+  writeNumber(data, data.size() - 4, 4, start);
+}
+
+void restoreData(Bytes& data) {
+  if (data.size() < 4) return;
+  const auto start = readNumber(data, data.size() - 4, 4);
+  data.resize(data.size() - 4);
+  if (start + kGbkSize <= data.size()) maskExtension(data, start);
+}
+
 struct CharsetCoder::Models {
   // A way to guess the value for a character from one of the earlier tables.
   struct Source {
@@ -369,6 +468,25 @@ void CharsetCoder::Models::codeTable(SymbolCoder& coder, Table& table) {
   for (std::size_t i = 0; i < table.list.size(); ++i) {
     if (!isKnown[i]) table.list[i] = codeValue(coder, table.list[i], 0);
   }
+  // Shift-JIS packs two consecutive JIS rows into one lead byte. Offer the
+  // unpacked codes too when predicting later tables for the same alphabet.
+  auto jis = std::make_unique<Relation>();
+  std::size_t converted = 0, others = 0;
+  for (std::size_t i = 0; i < kCharacters; ++i) {
+    const auto value = relation->forward[i];
+    if (isNothing(value)) continue;
+    const int lead = value >> 8, trail = value & 255;
+    if (((lead >= 0x81 && lead <= 0x9f) || (lead >= 0xe0 && lead <= 0xef)) && trail >= 0x40 &&
+        trail <= 0xfc && trail != 0x7f) {
+      const int row = (lead - (lead >= 0xe0 ? 0xc1 : 0x81)) * 2 + 0x21 + (trail >= 0x9f);
+      const int col = trail - (trail >= 0x9f ? 0x7e : trail > 0x7f ? 0x20 : 0x1f);
+      jis->add(i, static_cast<uint16_t>(row * 256 + col));
+      ++converted;
+    } else {
+      ++others;
+    }
+  }
+  if (converted > 1024 && converted > 4 * others) relations.push_back(std::move(jis));
   relations.push_back(std::move(relation));
 }
 
