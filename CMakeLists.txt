@@ -26,6 +26,7 @@ add_library(silpack_core
   src/core/file_format.cpp
   src/core/input/english_words.cpp
   src/core/input/history.cpp
+  src/core/input/letter_match.cpp
   src/core/input/tar.cpp
   src/core/input/tar_state.cpp
   src/core/input/word_state.cpp
@@ -142,7 +143,6 @@ add_library(silpack_files
   src/files/samba/frame_coder.cpp
   src/files/samba/gif.cpp
   src/files/samba/header_list.cpp
-  src/files/samba/letter_match.cpp
   src/files/samba/markup_state.cpp
   src/files/samba/package.cpp
   src/files/samba/pdf.cpp

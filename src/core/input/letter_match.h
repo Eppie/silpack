@@ -6,11 +6,11 @@
 
 #include "core/bytes.h"
 
-namespace silpack::samba {
+namespace silpack {
 
-// Most of the manuals are in there several times, as SGML, HTML, PDF and so on. The words
-// are the same, but the markup and the line breaks differ. This looks for repeats in just
-// the letters, and remembers where there was a gap between them.
+// Different formats and revisions of the same document can have the same words
+// with different markup and line breaks. Look for repeats in just the letters,
+// remembering where there was a gap between them.
 class LetterMatch {
  public:
   LetterMatch(std::size_t minLength, std::size_t minNearby);
@@ -50,4 +50,4 @@ class LetterMatch {
   std::size_t lettersSinceLost_ = 0;
 };
 
-}  // namespace silpack::samba
+}  // namespace silpack

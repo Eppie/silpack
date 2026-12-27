@@ -1,8 +1,8 @@
-#include "files/samba/letter_match.h"
+#include "core/input/letter_match.h"
 
 #include <algorithm>
 
-namespace silpack::samba {
+namespace silpack {
 namespace {
 
 constexpr int kTableBits = 20;
@@ -107,4 +107,4 @@ std::size_t LetterMatch::lengthLevel() const {
   return std::min<std::size_t>(12 + (length_ - 24) / 32, 15);
 }
 
-}  // namespace silpack::samba
+}  // namespace silpack
