@@ -5,6 +5,7 @@
 #include "core/contexts/text_contexts.h"
 #include "core/hash.h"
 #include "files/dickens/english_contexts.h"
+#include "files/dickens/word_codes.h"
 
 namespace silpack::dickens {
 namespace {
@@ -32,6 +33,35 @@ void EnglishModel::next(std::uint8_t byte) {
   english_.next(byte);
   wordForecast_.next(byte);
   bytes_.next(byte);
+  if (active_) recall_.update(byte);
+  // At the start of a word, adjust the class forecast with actual continuations.
+  active_ = byte == ' ' || byte == kCapital;
+  if (!active_) return;
+  clues_.clear();
+  const auto& e = english_;
+  const auto remember = [&](std::uint64_t context) { clues_.push_back(hashOf({context, clues_.size()})); };
+  std::uint64_t words = 0, classes = 0;
+  for (std::size_t i = 1; i <= 6; ++i) {
+    words = hashOf({words, e.word(i)});
+    classes = hashOf({classes, e.wordClass(i)});
+    remember(words);
+    remember(classes);
+    remember(hashOf({e.current(), words}));
+    remember(hashOf({e.current(), classes}));
+    remember(hashOf({e.word(i), e.word(1)}));
+    remember(hashOf({e.word(i), e.wordClass(1)}));
+    remember(hashOf({e.wordClass(i), e.wordClass(1)}));
+    remember(e.word(i));
+    remember(hashOf({e.word(i), e.wordClass(2), e.wordClass(1)}));
+  }
+  remember(hashOf({e.word(1), e.word(2), e.quotes()}));
+  remember(hashOf({e.word(1), e.quotes()}));
+  remember(hashOf({e.wordClass(1), e.quotes()}));
+  remember(hashOf({e.wordClass(1), e.wordClass(2), e.quotes()}));
+  remember(hashOf({e.wordClass(1), e.wordClass(2), e.word(3), e.quotes()}));
+  remember(hashOf({e.wordClass(1), e.word(2), e.quotes()}));
+  remember(hashOf({e.current(), e.quotes(), std::min<std::size_t>(10, e.wordsInSentence())}));
+  recall_.begin(clues_, wordForecast_.chances());
 }
 
 std::vector<Context> EnglishModel::contexts() const {

@@ -16,6 +16,7 @@ class ValueHistory {
   // The same number of clues and values on every call, as in FieldModel.
   void begin(std::span<const std::uint64_t> clues, std::span<const float> forecast);
   void predict(float* inputs, std::uint32_t partial, int bitsLeft) const;
+  std::span<const float> chances() const { return chances_; }
   void update(std::uint32_t actual);
 
  private:

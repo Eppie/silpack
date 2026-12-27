@@ -1,10 +1,12 @@
 #pragma once
 
+#include <array>
 #include <cstdint>
 #include <span>
 #include <vector>
 
 #include "core/file_model.h"
+#include "core/symbols/value_history.h"
 #include "core/input/word_state.h"
 #include "core/model/byte_network.h"
 #include "files/dickens/english_state.h"
@@ -27,8 +29,9 @@ class EnglishModel final : public FileModel {
   std::vector<Aspect> aspects() const override;
   std::vector<Aspect> mainAspects() const override;
   std::uint64_t currentUnit() const override { return words_.current(); }
-  std::size_t byteForecasts() const override { return 3; }
+  std::size_t byteForecasts() const override { return 4; }
   std::span<const float> byteForecast(std::size_t which) const override {
+    if (which == 3) return active_ ? recall_.chances() : std::span<const float>(none_);
     if (which == 2) return wordForecast_.cache();
     return which == 0 ? wordForecast_.chances() : bytes_.chances();
   }
@@ -43,6 +46,10 @@ class EnglishModel final : public FileModel {
   EnglishState english_;
   WordForecast wordForecast_;
   ByteNetwork bytes_;
+  ValueHistory recall_;
+  std::array<float, 256> none_{};
+  bool active_ = false;
+  std::vector<std::uint64_t> clues_;
 };
 
 }  // namespace silpack::dickens
