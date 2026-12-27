@@ -14,6 +14,8 @@ using std::uint64_t;
 
 constexpr int kMatchTableBits = 22;
 
+bool baseFirst(uint32_t op) { return op < kFirstBranch && !isInteger(op) && !isFloat(op) && op != kJump; }
+
 }  // namespace
 
 CodeCoder::CodeCoder(SymbolCoder& coder) : coder_(coder) {
@@ -186,12 +188,17 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
   if (unit == kOperation) operationNetwork_.learn(value);
   if (score) registers_.learn(value);
   if (offsetField) {
-    offsetScores_.learn(value);
+    offsetScores_.learn(value, 0.15f);
     offsetMatch_.learn(offsetChances_, value);
     const uint32_t offset = (uint32_t{current_.units[3]} << 8) | value;
-    offsets_[(offset / 4) & 1023] = {values_[current_.units[2]], offset,
-                                     static_cast<uint32_t>(sinceStart_ + 1), current_.units[0],
-                                     current_.units[1]};
+    // A memory instruction now names the base first. Remember the stride
+    // on that base and the field accessed with the data register.
+    const uint32_t base = current_.units[1], data = current_.units[2];
+    Offset& record = offsets_[(offset / 4) & 1023];
+    record = {values_[base], offset, static_cast<uint32_t>(sinceStart_ + 1), current_.units[0], data};
+    previousDelta_[base] = (offset - lastConstant_[base]) & 0xFFFF;
+    recentOffsets_[data] = record;
+    lastOffsetForRegister_[base] = offset;
   }
   if (predicts) network_.learn(value);
   tokens_.push_back(static_cast<uint32_t>(unit) * kValues + value);
@@ -206,9 +213,10 @@ std::span<const float> CodeCoder::forecastRegister(Unit unit) {
   const uint32_t a = current_.units[hasFunction ? 2 : 1];
   const uint32_t second = current_.units[hasFunction ? 3 : 2];
   const bool load = (op >= kLoadAddress && op <= 0x0C) || (op >= 0x28 && op < 0x2C);
+  const bool first = unit == (baseFirst(op) ? kSecondRegister : kFirstRegister);
   const RegisterForecast::Field field = {op,
                                          function,
-                                         unit == kFirstRegister ? 32 : a,
+                                         first ? 32 : a,
                                          unit == kResult ? second / 8 : 32,
                                          static_cast<uint32_t>(unit),
                                          unit == kResult || (unit == kFirstRegister && load),
@@ -220,7 +228,7 @@ std::span<const float> CodeCoder::forecastRegister(Unit unit) {
 // common. Judge the 64 multiples of four, and let the other models fill in the rest.
 std::span<const float> CodeCoder::forecastOffset() {
   const uint32_t op = current_.units[0];
-  const uint32_t a = current_.units[1], b = current_.units[2];
+  const uint32_t a = current_.units[2], b = current_.units[1];
   const uint32_t high = uint32_t{current_.units[3]} << 8;
   const bool stack = b == kStack;
   const bool memory = op >= kLoadLong;
@@ -231,6 +239,13 @@ std::span<const float> CodeCoder::forecastOffset() {
   const uint32_t start = std::min(static_cast<uint32_t>(sinceStart_), 20u);
   const uint64_t base = values_[b];
   const uint64_t kind = hashOf({op, a, b});
+  // Two addresses using the same data register are often close. If
+  // the base was itself loaded, its displacement can predict this one.
+  const auto& reg = recentOffsets_[a];
+  const auto& parent = recentOffsets_[b];
+  const auto lastOp = past(1).units[0], secondOp = past(2).units[0];
+  const auto parentAge = std::min<uint64_t>(32, sinceStart_ + 1 - parent.clock);
+  const auto opGroup = hashOf({stack, memory, store});
   offsetMatch_.ask({op, a, b, family, stack, frameSize_, high, interval, previous, start, arguments_, kind,
                     past(1).operation, past(1).registers, base, lastSlots_[0]});
   for (uint32_t i = 0; i < 64; ++i) {
@@ -245,6 +260,8 @@ std::span<const float> CodeCoder::forecastOffset() {
     const bool seen = place.base == base && place.offset == offset && place.clock != 0;
     const uint32_t age = seen ? std::min(static_cast<uint32_t>(sinceStart_) + 1 - place.clock, 32u) : 33;
     const uint32_t writer = seen ? place.op : 0;
+    const auto byReg = (offset - reg.offset) & 0xFFFF;
+    const auto regNear = byReg <= 64 || byReg >= 0x10000 - 64 ? byReg : 65;
     const float interaction = offsetMatch_.offer(
         i, {i, near, relative, align, frame, age, writer, seen, seen ? place.reg : 32, offset == savedAt_[a],
             hashOf({near, seen}), hashOf({relative, seen}), hashOf({near, age}), seen && place.reg == a,
@@ -277,7 +294,23 @@ std::span<const float> CodeCoder::forecastOffset() {
                          hashOf({family, near, frame}),
                          hashOf({family, writer, near}),
                          hashOf({family, offset, seen}),
-                         hashOf({family, a, seen})},
+                         hashOf({family, a, seen}),
+                         hashOf({opGroup, a, b, offset, lastOp}),
+                         hashOf({family, a, b, lastOp, near}),
+                         hashOf({family, a, interval, relative}),
+                         hashOf({family, a, start, relative}),
+                         hashOf({opGroup, regNear, reg.op}),
+                         hashOf({family, regNear, reg.base == base}),
+                         hashOf({family, offset, parent.offset}),
+                         hashOf({family, offset, parent.op, parentAge}),
+                         hashOf({family, offset, parent.op, parent.offset}),
+                         hashOf({family, offset == lastOffsetForRegister_[b], seen}),
+                         hashOf({family, offset, lastOp, secondOp}),
+                         hashOf({family, offset, lastOp, b}),
+                         hashOf({family, offset, arguments_}),
+                         hashOf({family, offset, base, a}),
+                         hashOf({family, offset, method_}),
+                         hashOf({family, offset, previousDelta_[b]})},
                         interaction);
   }
   offsetChances_ = offsetScores_.probabilities(4);
@@ -340,6 +373,13 @@ uint32_t CodeCoder::codeWord(uint32_t word) {
   const uint32_t operation = codeOperation(word >> 26);
   const uint32_t function = codeFunction(word, operation);
   const uint64_t kind = hashOf({operation, function});
+  // Knowing the base distinguishes stack spills, global references and
+  // object fields before choosing the register that holds the data.
+  if (baseFirst(operation)) {
+    const uint32_t b = codeRegister(kSecondRegister, field(word, 16, 5), operation, 0);
+    const uint32_t a = codeRegister(kFirstRegister, field(word, 21, 5), kind, b);
+    return operation << 26 | a << 21 | b << 16 | codeConstant(field(word, 0, 16), operation, a, b);
+  }
   const uint32_t a = codeRegister(kFirstRegister, field(word, 21, 5), operation, function);
   const uint32_t result = operation << 26 | a << 21;
   if (operation >= kFirstBranch) return result | codeBranch(field(word, 0, 21), operation, a);
@@ -353,9 +393,7 @@ uint32_t CodeCoder::codeWord(uint32_t word) {
   if (isFloat(operation)) {
     return result | b << 16 | function << 5 | codeRegister(kResult, field(word, 0, 5), kind, hashOf({a, b}));
   }
-  if (operation == kJump)
-    return result | b << 16 | function << 14 | codeJumpHint(field(word, 0, 14), function, b);
-  return result | b << 16 | codeConstant(field(word, 0, 16), operation, a, b);
+  return result | b << 16 | function << 14 | codeJumpHint(field(word, 0, 14), function, b);
 }
 
 // A branch forward does not say where it leads. When the place comes up, it gets a label, and
@@ -910,7 +948,7 @@ void CodeCoder::rememberSlot(uint32_t id, uint32_t reg) {
   for (uint32_t i = 0; i < candidates_.size(); ++i) {
     const std::size_t pos = candidates_[i];
     slotUse_[pos].included = false;
-    if (section_->slots[pos].identity == id) slotScores_.learn(i);
+    if (section_->slots[pos].identity == id) slotScores_.learn(i, 0.15f);
   }
   const auto found = slotOf_.find(id);
   if (found == slotOf_.end()) return;
@@ -1114,6 +1152,9 @@ std::size_t CodeCoder::codeOtherFunction(std::size_t number, bool wasSkipped) {
 void CodeCoder::beginProcedure() {
   registers_.reset();
   offsets_ = {};
+  recentOffsets_ = {};
+  previousDelta_ = {};
+  lastOffsetForRegister_ = {};
   for (uint32_t r = 0; r < kRegisters; ++r) values_[r] = hashOf({r, 0x55});
   unread_ = {kZero, kZero};
   savedAt_.fill(0);

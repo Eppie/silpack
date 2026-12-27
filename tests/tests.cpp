@@ -29,6 +29,8 @@
 #include "files/all_formats.h"
 #include "files/dickens/word_classes.h"
 #include "files/dickens/word_codes.h"
+#include "files/mozilla/alpha.h"
+#include "files/mozilla/code_coder.h"
 #include "files/mozilla/deflate.h"
 #include "files/mozilla/picture_coder.h"
 #include "files/mozilla/png.h"
@@ -514,6 +516,44 @@ bool fieldCorrections() {
   return code(reader, true, true) && corrected.size() < write(false).size();
 }
 
+// Mix register-dependent memory accesses, spills and a conditional branch.
+// The decoder learns each memory base before the register that holds the data.
+bool alphaRegisters() {
+  using namespace silpack;
+  using namespace silpack::mozilla;
+  using std::uint32_t;
+  CodeSection input;
+  input.address = 0x10000;
+  const auto memory = [&](uint32_t opcode, uint32_t data, uint32_t base, uint32_t displacement) {
+    input.words.push_back(opcode << 26 | data << 21 | base << 16 | (displacement & 0xFFFF));
+  };
+  for (uint32_t i = 0; i < 32; ++i) {
+    if (i % 8 == 0) input.procedures.push_back(input.address + 4 * input.words.size());
+    const uint32_t r = 1 + i % 6, offset = 8 * (i % 8);
+    memory(kLoadQuad, r, kFirstArgument, offset);
+    memory(kLoadLong, r + 1, r, offset - 16);
+    input.words.push_back(kFirstInteger << 26 | r << 21 | (r + 1) << 16 | (r + 2));
+    memory(kStoreQuad, r + 2, kStack, offset);
+    input.words.push_back(0x39u << 26 | (r + 2) << 21 | 1);  // branch if zero
+    memory(kLoadAddress, r, r, 8);
+    memory(kLoadQuad, r + 1, kStack, offset);
+    memory(kStoreLong, r + 1, r, 4);
+  }
+  CodeSection original = input;
+  Bytes payload;
+  ArithmeticEncoder encoder(payload);
+  SymbolEncoder writer(encoder);
+  CodeCoder(writer).code(input);
+  encoder.finish();
+  CodeSection decoded;
+  decoded.address = original.address;
+  decoded.words.resize(original.words.size());
+  ArithmeticDecoder decoder(payload);
+  SymbolDecoder reader(decoder);
+  CodeCoder(reader).code(decoded);
+  return decoded.words == original.words && decoded.procedures == original.procedures;
+}
+
 // The guessed input to the linker's sort and the exact one differ only
 // inside groups of records that refer to the same symbol.
 bool linkerOrder() {
@@ -662,6 +702,7 @@ int main(int argc, char** argv) {
     check(forwardLabels(), "short and long jumps to the same instruction");
     check(dickensWords(), "literal and recurring words with punctuation and escapes");
     check(fieldCorrections(), "learned symbol corrections");
+    check(alphaRegisters(), "Alpha register dependencies");
     check(pngFilters(), "PNG filters and original Deflate block");
     check(sambaHeaders(), "Samba generated declarations and literal markers");
     check(pdfEscapes(), "PDF move escape followed by any byte");

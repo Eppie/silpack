@@ -204,8 +204,11 @@ class CodeCoder {
     std::uint64_t base = 0;
     std::uint32_t offset = 0, clock = 0, op = 0, reg = 0;
   };
+  std::array<Offset, kRegisters> recentOffsets_{};
+  std::array<std::uint32_t, kRegisters> lastOffsetForRegister_{};
+  std::array<std::uint32_t, kRegisters> previousDelta_{};
   std::array<Offset, 1024> offsets_{};
-  FieldScores<64, 28> offsetScores_;
+  FieldScores<64, 44> offsetScores_;
   FieldMatch<64> offsetMatch_;
   std::span<const float> offsetChances_;
   std::span<const float> forecastOffset();
