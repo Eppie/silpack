@@ -330,7 +330,7 @@ Bytes ObjectCoder::takeSections(const char* name) const {
   return all;
 }
 
-void ObjectCoder::codeSymbols(SymbolCoder& coder, ByteView names, ByteView constants) {
+void ObjectCoder::codeSymbols(SymbolCoder& coder, ByteView names) {
   RecordCoder records(coder);
   SymbolTableCoder symbols(coder);
   NameNumbers numbers;
@@ -342,13 +342,9 @@ void ObjectCoder::codeSymbols(SymbolCoder& coder, ByteView names, ByteView const
                  2);
     ObjectLayout& layout = object.library.layout;
     layout = ObjectLayout::read(object.contents).value();
-    const auto put = [&](ByteView& from, const char* name) {
-      const Section& section = layout.section(name);
-      std::ranges::copy(from.first(section.size), partOf(object.contents, section).begin());
-      from = from.subspan(section.size);
-    };
-    put(names, ".dynstr");
-    put(constants, ".rconst");
+    const Section& namesHere = layout.section(".dynstr");
+    std::ranges::copy(names.first(namesHere.size), partOf(object.contents, namesHere).begin());
+    names = names.subspan(namesHere.size);
     for (const Section& section : layout.sections()) {
       if (section.size > 0 && !isData(section) && !isTable(section))
         records.code(partOf(object.contents, section), hashText(section.name));
@@ -356,6 +352,14 @@ void ObjectCoder::codeSymbols(SymbolCoder& coder, ByteView names, ByteView const
     symbols.code(object.contents, layout);
     object.library = {.layout = layout};
     object.library.readSymbols(object.contents, numbers);
+  }
+}
+
+void ObjectCoder::putConstants(ByteView constants) {
+  for (Object& object : objects_) {
+    const Section& section = object.library.layout.section(".rconst");
+    std::ranges::copy(constants.first(section.size), partOf(object.contents, section).begin());
+    constants = constants.subspan(section.size);
   }
 }
 

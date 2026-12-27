@@ -32,12 +32,14 @@ class ObjectCoder {
   /// Strings and other constants.
   Bytes takeConstants() const { return takeSections(".rconst"); }
 
-  /// The headers and the symbols, but not the addresses of procedures. The names and constants find
-  /// their place as soon as it is known.
-  void codeSymbols(SymbolCoder& coder, ByteView names, ByteView constants);
+  /// The headers and the symbols, but not the addresses of procedures. The names find their place as
+  /// soon as it is known.
+  void codeSymbols(SymbolCoder& coder, ByteView names);
   /// The machine code and what follows from it.
   void codeInstructions(SymbolCoder& coder);
-  /// All pointers and the tables that belong to them.
+  /// Only to decompress, after codeSymbols().
+  void putConstants(ByteView constants);
+  /// All pointers and the tables that belong to them. Needs the constants.
   void codePointers(SymbolCoder& coder);
 
   /// Data that is not known after these stages.

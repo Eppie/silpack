@@ -58,6 +58,8 @@ add_library(silpack_files
   src/files/mozilla/deflate.cpp
   src/files/mozilla/gif.cpp
   src/files/mozilla/guessed_number.cpp
+  src/files/mozilla/interface_coder.cpp
+  src/files/mozilla/interface_names.cpp
   src/files/mozilla/jump_hints.cpp
   src/files/mozilla/library.cpp
   src/files/mozilla/link_order.cpp
@@ -71,6 +73,8 @@ add_library(silpack_files
   src/files/mozilla/record_coder.cpp
   src/files/mozilla/relocation_coder.cpp
   src/files/mozilla/text_model.cpp
+  src/files/mozilla/type_library.cpp
+  src/files/mozilla/word_list.cpp
   src/files/mozilla/zip.cpp
   src/files/mr/dicom.cpp
   src/files/mr/error_shape.cpp
