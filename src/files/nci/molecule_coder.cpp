@@ -104,7 +104,7 @@ Skeleton MoleculeCoder::codeSkeleton(Molecule& molecule) {
 
   Skeleton skeleton;
   const int size = static_cast<int>(count_.code(coder_, heavyAtoms, 1));
-  for (int i = 0; i < size; ++i) codeAtom(skeleton, whole, i);
+  for (int i = 0; i < size; ++i) codeAtom(skeleton, whole, i, size - i);
 
   codeBondList(skeleton, bonds);
   molecule.bonds = std::move(bonds);
@@ -122,7 +122,7 @@ Skeleton MoleculeCoder::codeSkeleton(Molecule& molecule) {
 }
 
 /// Adds atom `i` to `skeleton`, with its bonds to earlier atoms.
-void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i) {
+void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, int left) {
   std::vector<Skeleton::Neighbor> links;
   if (i < whole.size()) {
     for (const auto& neighbor : whole.neighbors(i)) {
@@ -135,10 +135,26 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i) {
   };
   const auto elementOf = [&](int a) { return a < 0 ? 0 : u(skeleton.atom(a).element); };
 
+  // Many drawings share entire chains. Describe the last few atoms by their
+  // positions relative to earlier neighbors, so a chain can match anywhere.
+  const auto chain = [&](int length) {
+    std::uint64_t hash = 0;
+    for (int j = i - 1; j >= 0 && i - j <= length; --j) {
+      hash = hashOf({hash, elementOf(j)});
+      for (const auto& link : skeleton.neighbors(j)) {
+        if (link.atom < j) hash = hashOf({hash, u(j - link.atom), u(link.order)});
+      }
+    }
+    return hash;
+  };
+  const auto shortChain = chain(3), middle = chain(6), longChain = chain(11), full = chain(i);
+  const auto remaining = u(std::min(left, 5));
   links.resize(static_cast<std::size_t>(codeSmall(
       links_, static_cast<int>(links.size()),
       {kind(i - 1), hashOf({kind(i - 1), kind(i - 2)}), hashOf({kind(i - 1), kind(i - 2), kind(i - 3)}),
-       hashOf({kind(i - 1), kind(i - 5), kind(i - 6)}), u(std::min(i, 3))})));
+       hashOf({kind(i - 1), kind(i - 5), kind(i - 6)}), u(std::min(i, 3)), shortChain, middle, longChain,
+       full, hashOf({full, u(left)}), hashOf({remaining, shortChain}), hashOf({kind(i - 1), remaining}),
+       hashOf({kind(i - 1), kind(i - 2), kind(i - 3), kind(i - 4), kind(i - 5), kind(i - 6)})})));
   int before = i;
   int count = 0;
   for (auto& link : links) {
@@ -150,7 +166,11 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i) {
     const int back = codeSmall(
         linkBack_, before - link.atom,
         {place, hashOf({place, kind(i - 1)}), hashOf({place, kind(i - 1), kind(i - 2)}),
-         hashOf({place, ring5, ring6, u(i - before)}), hashOf({place, kind(i - 5), kind(i - 6), ring6})});
+         hashOf({place, ring5, ring6, u(i - before)}), hashOf({place, kind(i - 5), kind(i - 6), ring6}),
+         hashOf({place, shortChain}), hashOf({place, middle}), hashOf({place, longChain}),
+         hashOf({place, full, u(left)}), hashOf({remaining, place, shortChain}),
+         hashOf({kind(i - 1), kind(i - 2), kind(i - 3), kind(i - 4), kind(i - 5), place}),
+         hashOf({ring5, ring6, place})});
     link.atom = before - back;
     before = link.atom;
     ++count;
@@ -159,22 +179,30 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i) {
   const int parent = links.empty() ? -1 : links[0].atom;
   const int other = links.size() < 2 ? -1 : links[1].atom;
   Atom atom = i < whole.size() ? whole.atom(i) : Atom{};
-  atom.element = codeSmall(linkedElement_, atom.element,
-                           {elementOf(parent), hashOf({kind(parent), u(count)}),
-                            hashOf({kind(parent), elementOf(i - 1), elementOf(i - 2)}),
-                            hashOf({kind(parent), elementOf(other), u(parent - other)}),
-                            hashOf({elementOf(i - 1), elementOf(i - 2), elementOf(i - 3), u(i - parent)}),
-                            hashOf({kind(parent), kind(i - 1), kind(i - 2), kind(i - 3)})});
+  const auto back = hashOf({u(i - parent), u(i - other), u(count)});
+  atom.element =
+      codeSmall(linkedElement_, atom.element,
+                {elementOf(parent), hashOf({kind(parent), u(count)}),
+                 hashOf({kind(parent), elementOf(i - 1), elementOf(i - 2)}),
+                 hashOf({kind(parent), elementOf(other), u(parent - other)}),
+                 hashOf({elementOf(i - 1), elementOf(i - 2), elementOf(i - 3), u(i - parent)}),
+                 hashOf({kind(parent), kind(i - 1), kind(i - 2), kind(i - 3)}), hashOf({back, shortChain}),
+                 hashOf({back, middle}), hashOf({back, longChain}), hashOf({back, full}),
+                 hashOf({back, full, u(left)}), hashOf({back, shortChain, remaining}),
+                 hashOf({remaining, kind(parent), back}), hashOf({u(left), kind(parent), kind(other)}),
+                 hashOf({elementOf(parent), kind(i - 1), kind(i - 2), remaining})});
   skeleton.addAtom(atom);
   for (auto& link : links) {
     const std::uint64_t ends = hashOf({kind(link.atom), kind(i)});
     int lastOrder = 0;  // of the bond before this one in the chain
     for (const auto& neighbor : skeleton.neighbors(link.atom)) lastOrder = neighbor.order;
-    link.order =
-        codeSmall(linkOrder_, link.order,
-                  {ends, hashOf({ends, u(lastOrder)}), hashOf({ends, u(count), u(i - link.atom)}),
-                   hashOf({ends, kind(link.atom - 1), kind(link.atom - 2)}),
-                   hashOf({ends, kind(i - 1), kind(i - 5)}), hashOf({elementOf(link.atom), elementOf(i)})});
+    link.order = codeSmall(
+        linkOrder_, link.order,
+        {ends, hashOf({ends, u(lastOrder)}), hashOf({ends, u(count), u(i - link.atom)}),
+         hashOf({ends, kind(link.atom - 1), kind(link.atom - 2)}), hashOf({ends, kind(i - 1), kind(i - 5)}),
+         hashOf({elementOf(link.atom), elementOf(i)}), hashOf({back, ends, shortChain}),
+         hashOf({back, ends, middle}), hashOf({back, ends, longChain}), hashOf({back, ends, full, u(left)}),
+         hashOf({ends, u(lastOrder), remaining}), hashOf({back, kind(i - 1), elementOf(i), remaining})});
     skeleton.addBond(link.atom, i, link.order);
   }
   atom.charge =

@@ -27,7 +27,7 @@ class MoleculeCoder {
 
   // Regular molecules, piece by piece.
   Skeleton codeSkeleton(Molecule& molecule);
-  void codeAtom(Skeleton& skeleton, const Skeleton& whole, int i);
+  void codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, int left);
   void codeBondList(const Skeleton& skeleton, std::vector<Bond>& bonds);
   void codeHydrogens(const Skeleton& skeleton, const std::vector<int>& parents, Molecule& molecule);
 
@@ -56,10 +56,10 @@ class MoleculeCoder {
   SymbolModel smilesText_{{.bits = 7, .contexts = 6, .tableBits = 20}};
 
   SymbolModel regular_{{.bits = 1, .contexts = 1}};
-  SymbolModel links_{{.bits = 3, .contexts = 5}};
-  SymbolModel linkBack_{{.bits = 8, .contexts = 5}};
-  SymbolModel linkedElement_{{.bits = 7, .contexts = 6, .tableBits = 18}};
-  SymbolModel linkOrder_{{.bits = 2, .contexts = 6, .tableBits = 18}};
+  SymbolModel links_{{.bits = 3, .contexts = 13}};
+  SymbolModel linkBack_{{.bits = 8, .contexts = 12}};
+  SymbolModel linkedElement_{{.bits = 7, .contexts = 15, .tableBits = 18}};
+  SymbolModel linkOrder_{{.bits = 2, .contexts = 12, .tableBits = 18}};
   SymbolModel linkedCharge_{{.bits = 3, .contexts = 3}};
   SymbolModel linkedParity_{{.bits = 2, .contexts = 3}};
   SymbolModel bondRank_{{.bits = 8, .contexts = 3}};
