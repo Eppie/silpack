@@ -310,8 +310,12 @@ void SourceGrid::learn(Coordinate coordinate, int digit) {
     for (float& x : entry) x += kForgetCorrection;
   }
 
+  // A printed digit covers ten grid cells. Share the evidence over half
+  // that width so neighboring offsets can learn from the same observations.
   for (std::size_t i = 0; i < kOffsets; ++i) {
-    spread_->weights[(actual + kOffsets - i) % kOffsets] += share[i] / shares;
+    const std::size_t center = (actual + kOffsets - i) % kOffsets;
+    const double mass = share[i] / (5 * shares);
+    for (std::size_t j = 0; j < 5; ++j) spread_->weights[(center + kOffsets - 2 + j) % kOffsets] += mass;
   }
   spread_->total += 1;
   if (spread_->total > kMaxSpreadTotal) {

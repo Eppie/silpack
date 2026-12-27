@@ -43,7 +43,7 @@ class SourceGrid {
   static constexpr std::size_t kKinds = 8;
 
  private:
-  static constexpr std::size_t kStepsPerDigit = 8;
+  static constexpr std::size_t kStepsPerDigit = 10;
   static constexpr std::size_t kOffsets = 10 * kStepsPerDigit;  // offsets matter only modulo 10
   static constexpr std::size_t kYears = 480;                    // in steps of 0.05 years
   static constexpr std::size_t kEntries = 1001;                 // for right ascension, in steps of 0.1
