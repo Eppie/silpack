@@ -20,16 +20,23 @@ constexpr std::array<std::string_view, 15> kFewValues = {
     "nothing", "expected byte, length", "all expected bytes", "place, last byte",
     "headword like the one before", "headword again", "next known word", "recent letter, how long ago",
     "recent letter, last letter"};
-constexpr std::array<std::string_view, 9> kSomeValues = {
+constexpr std::array<std::string_view, 8> kSomeValues = {
     "last 3 bytes", "bytes 2-4", "bytes 3-5", "expected byte, last 2 bytes", "place, last 2 bytes",
-    "last 2 bytes, kind of paragraph", "last 3 bytes of plain text", "word as headword",
-    "spelled like the headword, part of speech"};
+    "last 2 bytes, kind of paragraph", "last 3 bytes of plain text", "spelled like the headword, part of speech"};
+
+// Those of the latest words, and of long strings of bytes, take the most values and gain from
+// more room.
+constexpr std::array<std::string_view, 9> kManyValues = {
+    "last 6 bytes",  "last 7 bytes",  "last 8 bytes",        "last 10 bytes", "last 12 bytes",
+    "last 16 bytes", "last 20 bytes", "2 tokens, last byte", "3 tokens"};
 
 }  // namespace
 
 int DictionaryModel::tableBitsOf(std::string_view contextName) const {
   if (std::ranges::find(kFewValues, contextName) != kFewValues.end()) return tableBits() - 2;
   if (std::ranges::find(kSomeValues, contextName) != kSomeValues.end()) return tableBits() - 1;
+  if (contextName.starts_with("word + ") || std::ranges::find(kManyValues, contextName) != kManyValues.end())
+    return tableBits() + 1;
   return tableBits();
 }
 
@@ -72,6 +79,10 @@ std::vector<Aspect> DictionaryModel::aspects() const {
       {"last word", 1024, [&] { return toBits(words.previous(1), 10); }, Detail::kMatch},
       {"word before the last", 1024, [&] { return toBits(words.previous(2), 10); }, Detail::kNone},
       {"word so far", 4096, [&] { return toBits(words.current(), 12); }, Detail::kNone},
+      {"word so far, word before", 4096,
+       [&] { return toBits(hashOf({words.current(), words.previous(1)}), 12); }, Detail::kNone},
+      {"word so far, place", 16384, [&] { return toBits(hashOf({words.current(), state_.place()}), 14); },
+       Detail::kNone},
   };
 }
 

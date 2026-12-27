@@ -20,8 +20,8 @@ class DictionaryModel final : public FileModel {
   std::size_t tableWays() const override { return 8; }
   int tableBitsOf(std::string_view contextName) const override;
   // The text is long and much the same all through, so the mixers can settle down.
-  MixerRates mixerRates() const override {
-    return {.first = 0.0015f, .firstLate = 0.0002f, .firstHalfway = 500000.0f, .second = 0.0015f};
+  LearningRates learningRates() const override {
+    return {.first = 0.0015f, .firstLate = 0.0002f, .firstHalfway = 500000.0f, .second = 0.0015f, .refiner = 0.01f};
   }
   std::vector<Context> contexts() const override;
   std::vector<Aspect> aspects() const override;

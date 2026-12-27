@@ -124,13 +124,6 @@ constexpr std::array kContexts = {
                            static_cast<uint64_t>(s.inlineElement())});
           },
           kIgnoreCase},
-    Entry{"word as headword",
-          [](const EntryState& s) -> Hash {
-            if (s.element() != Element::kHeadword && s.inlineElement() != Element::kReference)
-              return std::nullopt;
-            return s.sinceTag();
-          },
-          kIgnoreCase},
     Entry{"italics so far, last byte",
           [](const EntryState& s) -> Hash {
             return hashOf(

@@ -33,10 +33,6 @@ class EnglishWords {
   std::uint64_t stem(std::size_t age) const { return previous_[age - 1].stem; }
   static constexpr std::size_t kMaxAge = 8;
 
-  /// Hash of a finished word that is not one of the frequent ones, such as "of": 1 is the
-  /// latest. At most kMaxAge.
-  std::uint64_t previousRare(std::size_t age) const { return previousRare_[age - 1]; }
-
   /// The letter that came next the last time a word started like the current one, or 0 if none
   /// has. 1 stands for the end of the word.
   std::uint8_t recentLetter() const { return recentLetter_; }
@@ -66,8 +62,6 @@ class EnglishWords {
   static constexpr int kSlotBits = 18;
   std::size_t slotOfOne() const;
   std::size_t slotOfTwo() const;
-  /// Counts the word that just ended, and returns whether it is rare so far.
-  bool countWord();
   /// Notes how the start of a word goes on.
   void noteStart(std::uint8_t next);
   void findStart();
@@ -76,8 +70,6 @@ class EnglishWords {
   std::uint64_t word_ = 0;
   std::uint64_t separators_ = 0;
   std::array<Word, kMaxAge> previous_{};
-  std::array<std::uint64_t, kMaxAge> previousRare_{};
-  std::vector<std::uint32_t> counts_ = std::vector<std::uint32_t>(std::size_t{1} << kSlotBits);
   std::uint32_t wordsCounted_ = 0;
   std::vector<std::uint64_t> afterOne_ = std::vector<std::uint64_t>(std::size_t{1} << kSlotBits);
   std::vector<std::uint64_t> afterTwo_ = std::vector<std::uint64_t>(std::size_t{1} << kSlotBits);

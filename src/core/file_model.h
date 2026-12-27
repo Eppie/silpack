@@ -38,15 +38,16 @@ class FileModel {
   /// How many neighboring slots each half byte of a context may go in, a power of 2. More
   /// keep more of what is used often, but take longer to look through.
   virtual std::size_t tableWays() const { return 2; }
-  /// How fast the mixers learn. The first layer slows down from `first` toward `firstLate`,
-  /// and is halfway there after `firstHalfway` bytes.
-  struct MixerRates {
+  /// How fast the mixers and refiners learn. The first layer of mixers slows down from `first`
+  /// toward `firstLate`, and is halfway there after `firstHalfway` bytes.
+  struct LearningRates {
     float first = 0.0015f;
     float firstLate = 0.0015f;
     float firstHalfway = 1e6f;
     float second = 0.004f;
+    float refiner = 0.02f;
   };
-  virtual MixerRates mixerRates() const { return {}; }
+  virtual LearningRates learningRates() const { return {}; }
 
   // What these return may refer to this object, and is evaluated again for every byte.
 

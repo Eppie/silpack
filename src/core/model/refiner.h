@@ -14,7 +14,9 @@ namespace silpack {
 // probability, stored as points that are interpolated.
 class Refiner {
  public:
-  explicit Refiner(std::size_t situations) : curves_(situations) {
+  static constexpr float kDefaultRate = 0.02f;
+
+  explicit Refiner(std::size_t situations, float rate = kDefaultRate) : rate_(rate), curves_(situations) {
     for (Curve& curve : curves_) {
       for (std::size_t i = 0; i < kPoints; ++i) {
         curve[i] = logistic((static_cast<float>(i) - kCenter) * kSpacing);
@@ -34,17 +36,17 @@ class Refiner {
   /// Trains the points that the last refine() used.
   void update(int bit) {
     const float target = static_cast<float>(bit);
-    point_[0] += (target - point_[0]) * kRate * (1.0f - fraction_);
-    point_[1] += (target - point_[1]) * kRate * fraction_;
+    point_[0] += (target - point_[0]) * rate_ * (1.0f - fraction_);
+    point_[1] += (target - point_[1]) * rate_ * fraction_;
   }
 
  private:
   static constexpr std::size_t kPoints = 33;
   static constexpr float kCenter = 16.0f;
   static constexpr float kSpacing = 0.75f;
-  static constexpr float kRate = 0.02f;
 
   using Curve = std::array<float, kPoints>;
+  float rate_;
   std::vector<Curve> curves_;
   float* point_ = nullptr;
   float fraction_ = 0.0f;

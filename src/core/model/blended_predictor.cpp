@@ -49,7 +49,7 @@ std::size_t inputCount(std::size_t contexts, std::size_t matches) {
 
 BlendedPredictor::BlendedPredictor(const FileFormat& format)
     : model_(format.makeModel(history_)),
-      rates_(model_->mixerRates()),
+      rates_(model_->learningRates()),
       contexts_(allContexts()),
       contextPredictors_(makePredictors(contexts_, *model_)),
       matches_{MatchModel(5, 2), MatchModel(12, 2), MatchModel(24, 2)},
@@ -59,7 +59,7 @@ BlendedPredictor::BlendedPredictor(const FileFormat& format)
       firstLayer_(firstLayerAspects(), inputs_.size(), kFirstInitialWeight),
       secondLayer_(secondLayerAspects(), firstLayer_.results().size(),
                    1.0f / static_cast<float>(firstLayer_.size())),
-      refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
+      refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits, rates_.refiner)),
       lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)) {
   beginByte();
   predict();

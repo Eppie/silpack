@@ -55,13 +55,6 @@ void EnglishWords::startSentence() {
   wordsInSentence_ = 0;
 }
 
-bool EnglishWords::countWord() {
-  constexpr std::uint32_t kRareEvery = 1000;  // words
-  const std::uint32_t count = ++counts_[word_ >> (64 - kSlotBits)];
-  ++wordsCounted_;
-  return count < 3 || count < wordsCounted_ / kRareEvery;
-}
-
 void EnglishWords::endWord() {
   if (letters_.empty()) return;
   noteStart(1);
@@ -75,10 +68,7 @@ void EnglishWords::endWord() {
     word.ending = hashOf({word.ending, static_cast<std::uint8_t>(letters_[i])});
   for (std::size_t i = 0; i < std::min(letters_.size(), kStemLength); ++i)
     word.stem = hashOf({word.stem, static_cast<std::uint8_t>(letters_[i])});
-  if (countWord()) {
-    std::copy_backward(previousRare_.begin(), previousRare_.end() - 1, previousRare_.end());
-    previousRare_[0] = word_;
-  }
+  ++wordsCounted_;
   letters_.clear();
   separators_ = 0;
   ++wordsSincePunctuation_;
