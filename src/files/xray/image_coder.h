@@ -4,6 +4,7 @@
 #include <vector>
 
 #include "core/symbols/symbol_coder.h"
+#include "files/xray/calibration.h"
 #include "files/xray/image.h"
 #include "files/xray/interference.h"
 #include "files/xray/pixel_coder.h"
@@ -26,6 +27,7 @@ class ImageCoder {
   SpreadModel firstSpread_;
   std::vector<Stage> stages_;
   std::vector<float> predictions_;  // of all experts in the stages so far
+  Calibration calibration_;
   PixelCoder pixels_;
 };
 

@@ -154,9 +154,10 @@ PixelCoder::PixelCoder(SymbolCoder& coder)
   }
 }
 
-int PixelCoder::code(int pixel, Estimate estimate, std::span<const float, kExperts> others,
-                     std::size_t mirror) {
+int PixelCoder::code(int pixel, Estimate estimate, Estimate uncorrected,
+                     std::span<const float, kExperts> others, std::size_t mirror) {
   estimate_ = estimate;
+  uncorrected_ = uncorrected;
   std::copy(others.begin(), others.end(), others_.begin());
   const float logSpread = 2.0f * naturalLog(estimate.spread) - 3.0f;
   float disagreement = 0.1f;
@@ -219,6 +220,9 @@ void PixelCoder::findChances(float threshold) {
   (range++)->belowThreshold = wide_.below(z);
   (range++)->belowThreshold = normal_.below(z * 1.4f);
   (range++)->belowThreshold = normal_.below(z * 0.7f);
+  const float original = (threshold - 0.5f - uncorrected_.center) / uncorrected_.spread;
+  (range++)->belowThreshold = normal_.below(original);
+  (range++)->belowThreshold = wide_.below(original);
   for (const LearnedShape* shape : learned_) (range++)->belowThreshold = shape->below(z);
 }
 

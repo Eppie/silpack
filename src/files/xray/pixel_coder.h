@@ -24,8 +24,9 @@ class PixelCoder {
 
   explicit PixelCoder(SymbolCoder& coder);
 
-  /// Besides the estimate itself, takes a few less certain predictions of the center.
-  int code(int pixel, Estimate estimate, std::span<const float, kExperts> others, std::size_t mirror);
+  /// Takes the calibrated estimate, the original one and a few other predictions of the center.
+  int code(int pixel, Estimate estimate, Estimate uncorrected, std::span<const float, kExperts> others,
+           std::size_t mirror);
 
  private:
   // How far from the center values are, in units of the spread, as the chance to be below.
@@ -56,8 +57,9 @@ class PixelCoder {
     float total_ = 0.0f;
   };
 
-  static constexpr std::size_t kShapes = kExperts + 8;
+  static constexpr std::size_t kShapes = kExperts + 10;
   static constexpr std::size_t kInputs = Mixer::kLanes;
+  static_assert(kShapes < kInputs);          // Leave room for the bias.
   static constexpr int kCuts = 6;            // how often the distribution is cut into halves
   static constexpr std::size_t kSteps = 80;  // different cuts, or questions after that
   static constexpr std::size_t kDepths = 10;
@@ -86,6 +88,7 @@ class PixelCoder {
 
   // For the pixel at hand:
   Estimate estimate_;
+  Estimate uncorrected_;
   std::array<float, kExperts> others_{};
   std::array<const LearnedShape*, 3> learned_{};
   std::array<std::size_t, kMixers> situations_{};
