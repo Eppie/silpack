@@ -2,17 +2,19 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <memory>
 #include <span>
 #include <vector>
 
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
+#include "files/mr/dicom.h"
 #include "files/mr/error_shape.h"
 #include "files/mr/local_least_squares.h"
 #include "files/mr/pixel_network.h"
+#include "files/mr/scanner.h"
 #include "files/mr/split_model.h"
+#include "files/mr/wave_forecaster.h"
 
 namespace silpack::mr {
 
@@ -20,7 +22,7 @@ namespace silpack::mr {
 class SliceCoder {
  public:
   /// There are `pixels` of them in all slices, all less than 2^bits.
-  SliceCoder(SymbolCoder& coder, std::size_t width, std::size_t height, std::size_t pixels, int bits);
+  SliceCoder(SymbolCoder& coder, const ImageLayout& layout, std::size_t pixels, int bits);
 
   /// The last slice may have fewer pixels than the others.
   void code(std::span<std::uint16_t> slice);
@@ -28,23 +30,27 @@ class SliceCoder {
  private:
   static constexpr std::size_t kErrorLevels = SplitModel::kErrorLevels;
 
-  // Makes a forecast from one least-squares fit, and learns how far off such forecasts are.
-  struct Forecaster {
-    Forecaster(const LocalLeastSquares::Options& options, std::size_t width, std::size_t height);
+  // Keeps track of one kind of forecast, and learns how far off it is.
+  class Record {
+   public:
+    explicit Record(std::size_t width);
+    void beginSlice();
 
-    /// The expected error in column `x`, from the errors around it.
-    float expectError(std::size_t y, std::size_t x) const;
-    float* errorRow(std::size_t y);
-    const float* errorRow(std::size_t y) const;
+    /// Takes the forecast for a pixel, and works out how far off it may be.
+    const Forecast& note(float value, std::size_t y, std::size_t x);
     /// The chance of a pixel less than `value`, according to the forecast.
     float below(std::uint32_t value) const;
+    void learn(float pixel, std::size_t y, std::size_t x);
+    void skip(std::size_t y, std::size_t x);
 
-    LocalLeastSquares fit;
-    std::size_t stride;
-    std::vector<float> errors;       // of the last rows
-    std::vector<ErrorShape> shapes;  // by error level
-    Forecast forecast;
-    std::size_t level = 0;
+   private:
+    float* errorRow(std::size_t y);
+
+    std::size_t stride_;
+    std::vector<float> errors_;       // of the last rows
+    std::vector<ErrorShape> shapes_;  // by error level
+    Forecast forecast_;
+    std::size_t level_ = 0;
   };
 
   // How likely an opinion holds the pixel to be in the current range.
@@ -69,10 +75,15 @@ class SliceCoder {
   std::uint32_t limit_;
   std::vector<std::ptrdiff_t> nearest_;
 
-  std::vector<std::unique_ptr<Forecaster>> forecasters_;
-  std::vector<Forecast> forecasts_;
+  Scanner scanner_;
+  std::size_t slice_ = 0;
+
+  WaveForecaster waves_;
+  std::vector<LocalLeastSquares> fits_;
+  std::vector<Record> records_;      // of the wave forecasts, then of the fits
+  std::vector<Forecast> forecasts_;  // the same
   PixelNetwork network_;
-  std::vector<Range> ranges_;  // by forecaster, then that of the network
+  std::vector<Range> ranges_;  // by forecast, then that of the network
   SplitModel split_;
   SplitModel::Situation situation_;
 

@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <future>
@@ -9,6 +10,7 @@
 #include "core/model/neural_net.h"
 #include "core/model/worker_pool.h"
 #include "files/mr/logistic_mixture.h"
+#include "files/mr/scanner.h"
 #include "files/mr/slice.h"
 
 namespace silpack::mr {
@@ -20,7 +22,8 @@ struct Forecast {
 };
 
 // Predicts the distribution of a pixel with a neural network, which learns along the way. It sees
-// the pixels before it, how wrong the forecasts for those were, and the forecasts for this one.
+// the pixels before it, how wrong the forecasts for those were, and the forecasts for this one. It
+// also knows how the scanner interpolated.
 //
 // The noise in these images calls for it. An image is the length of a complex number at each
 // pixel, and those numbers form a smooth field. Where there is nothing but noise, the lengths of
@@ -37,7 +40,8 @@ class PixelNetwork {
   void beginRow();
 
   /// The distribution of the pixel in column `x` of row `y`.
-  LogisticMixture expect(std::size_t y, std::size_t x, std::span<const Forecast> forecasts);
+  LogisticMixture expect(std::size_t y, std::size_t x, std::span<const Forecast> forecasts,
+                         const Origin& origin);
   /// The best single guess that could be made from the forecasts of the last expect().
   float forecast() const { return view_.center; }
 
@@ -56,6 +60,7 @@ class PixelNetwork {
   struct Example {
     const float* pixel;
     const float* error;
+    std::array<float, kOriginInputs> origin;
   };
   // The combined forecasts and their expected error: everything the network sees is relative to
   // these, and so is what it says.

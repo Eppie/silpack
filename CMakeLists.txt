@@ -91,8 +91,10 @@ add_library(silpack_files
   src/files/mr/logistic_mixture.cpp
   src/files/mr/mr_format.cpp
   src/files/mr/pixel_network.cpp
+  src/files/mr/scanner.cpp
   src/files/mr/slice_coder.cpp
   src/files/mr/split_model.cpp
+  src/files/mr/wave_forecaster.cpp
   src/files/nci/layout_coder.cpp
   src/files/nci/molecule.cpp
   src/files/nci/molecule_coder.cpp

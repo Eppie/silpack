@@ -22,22 +22,31 @@ class Slice {
   std::vector<float> values_;
 };
 
-/// The offsets of the nearest `count` pixels that come before a pixel, nearest first.
-inline std::vector<std::ptrdiff_t> nearestBefore(std::size_t count, std::size_t width) {
+/// A pixel near another one.
+struct Place {
+  int up = 0;
+  int right = 0;
+};
+
+/// The nearest `count` pixels that come before a pixel, nearest first.
+inline std::vector<Place> nearestPlaces(std::size_t count) {
   constexpr int kReach = static_cast<int>(Slice::kBorder);
-  struct Place {
-    int up, right;
-    int distance() const { return up * up + right * right; }
-  };
   std::vector<Place> places;
   for (int up = 0; up <= kReach; ++up) {
     for (int right = -kReach; right <= (up == 0 ? -1 : kReach); ++right) places.push_back({up, right});
   }
+  const auto distance = [](const Place& p) { return p.up * p.up + p.right * p.right; };
   std::stable_sort(places.begin(), places.end(),
-                   [](const Place& a, const Place& b) { return a.distance() < b.distance(); });
+                   [&](const Place& a, const Place& b) { return distance(a) < distance(b); });
+  places.resize(count);
+  return places;
+}
+
+/// The same as offsets in memory, for an image that is `width` pixels wide.
+inline std::vector<std::ptrdiff_t> nearestBefore(std::size_t count, std::size_t width) {
   const auto stride = static_cast<std::ptrdiff_t>(width + 2 * Slice::kBorder);
   std::vector<std::ptrdiff_t> offsets;
-  for (std::size_t i = 0; i < count; ++i) offsets.push_back(places[i].right - places[i].up * stride);
+  for (const auto [up, right] : nearestPlaces(count)) offsets.push_back(right - up * stride);
   return offsets;
 }
 

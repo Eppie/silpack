@@ -10,8 +10,8 @@
 namespace silpack {
 
 // A small neural network: layers of numbers, each a weighted sum of all the numbers in the layer
-// before it. Between the layers, negative numbers shrink, which is what lets the network learn
-// more than weighted sums.
+// before it. Between the layers, negative numbers are brought close to 0, which is what lets the
+// network learn more than weighted sums.
 //
 // It learns from examples in batches. Shards of a batch can be handled by different threads.
 class NeuralNet {
@@ -38,6 +38,7 @@ class NeuralNet {
     friend class NeuralNet;
     std::size_t examples_ = 0;
     std::vector<std::vector<float>> values_;     // by layer
+    std::vector<std::vector<float>> bends_;      // how fast the values changed as negative ones shrank
     std::vector<std::vector<float>> gradients_;  // by layer, as the weights
     std::vector<float> slopes_;
     std::vector<float> nextSlopes_;

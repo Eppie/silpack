@@ -13,7 +13,7 @@ namespace {
 constexpr std::size_t kBlock = NeuralNet::kBlock;
 constexpr std::size_t kTogether = 4;  // examples that are handled at once
 
-constexpr float kLeak = 0.05f;  // what is left of negative numbers
+constexpr float kSteepness = 1.7f;  // of the step from negative to positive numbers
 constexpr float kKeepAverage = 0.9f;
 constexpr float kKeepSquare = 0.995f;
 constexpr float kKeepSteady = 0.9995f;
@@ -101,6 +101,7 @@ NeuralNet::Shard NeuralNet::makeShard(std::size_t examples) const {
   Shard shard;
   shard.examples_ = examples;
   for (const std::size_t width : widths_) shard.values_.emplace_back(examples * width);
+  shard.bends_ = shard.values_;
   for (const Layer& layer : layers_) shard.gradients_.emplace_back(layer.weights.size());
   const std::size_t widest = *std::max_element(widths_.begin(), widths_.end());
   shard.slopes_.resize(examples * widest);
@@ -131,9 +132,14 @@ void NeuralNet::run(Shard& shard, std::vector<float> Layer::* kind) const {
       for (; e < shard.examples_; ++e) multiplyBlock<1>(w, in + e * from, from, out + e * to + block, to);
     }
     if (i + 1 == layers_.size()) break;
+    // Each number x becomes x * logistic(1.7x), which has no sudden bend at 0.
+    const Float4 one = Float4::all(1.0f);
     for (std::size_t k = 0; k < shard.examples_ * to; k += 4) {
       const Float4 x = Float4::load(out + k);
-      x.atLeast(x * Float4::all(kLeak)).store(out + k);
+      const Float4 steep = x * Float4::all(kSteepness);
+      const Float4 share = logistic(steep);
+      (x * share).store(out + k);
+      (share + steep * share * (one - share)).store(&shard.bends_[i + 1][k]);
     }
   }
 }
@@ -174,7 +180,7 @@ void NeuralNet::findGradients(Shard& shard) const {
         for (std::size_t k = 0; k < from; ++k, w += kBlock) next[e * from + k] += dot(slope, w);
       }
     }
-    for (std::size_t k = 0; k < shard.examples_ * from; ++k) next[k] *= in[k] > 0.0f ? 1.0f : kLeak;
+    for (std::size_t k = 0; k < shard.examples_ * from; ++k) next[k] *= shard.bends_[i][k];
     std::swap(shard.slopes_, shard.nextSlopes_);
   }
 }

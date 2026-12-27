@@ -12,7 +12,7 @@ constexpr std::size_t kBlockSize = 8;  // pixels, in both directions
 constexpr float kKeepPast = 0.8f;      // per slice
 constexpr float kBlurPast = 0.3f;      // per block of distance
 constexpr float kKeepAcrossSlices = 0.02f;
-constexpr float kRidge = 0.1f;           // keeps the weights small where little is known
+constexpr float kRidge = 1.0f;           // keeps the weights small where little is known
 constexpr float kRelativeRidge = 2e-6f;  // makes up for rounding
 constexpr float kMinPivot = 1e-6f;
 
@@ -27,7 +27,8 @@ void combine(const float* a, const float* b, float factor, float* to, std::size_
 
 LocalLeastSquares::LocalLeastSquares(const Options& options, std::size_t width, std::size_t height)
     : neighbors_(options.neighbors),
-      rows_((options.neighbors + 1 + 3) / 4 * 4),
+      inputs_(options.neighbors + WaveForecaster::kForecasts),
+      rows_((inputs_ + 1 + 3) / 4 * 4),
       fade_(options.fade),
       shareOfPast_(options.shareOfPast),
       width_(width),
@@ -36,7 +37,7 @@ LocalLeastSquares::LocalLeastSquares(const Options& options, std::size_t width, 
       weights_(rows_),
       blocksAcross_((width + kBlockSize - 1) / kBlockSize),
       blocksDown_((height + kBlockSize - 1) / kBlockSize) {
-  for (std::size_t j = 0; j < neighbors_; ++j) {
+  for (std::size_t j = 0; j < inputs_; ++j) {
     const std::size_t firstRow = j / 4 * 4;
     starts_.push_back(static_cast<std::ptrdiff_t>(tableSize_) - static_cast<std::ptrdiff_t>(firstRow));
     tableSize_ += rows_ - firstRow;
@@ -115,33 +116,36 @@ void LocalLeastSquares::beginRow(std::size_t y) {
   std::fill(left_.begin(), left_.end(), 0.0f);
 }
 
-void LocalLeastSquares::gather(const float* at) {
+void LocalLeastSquares::gather(const float* at, const WaveForecaster::Forecasts& forecasts) {
   // The first four offsets are the pixels to the left, above, and diagonally above.
-  base_ = (at[offsets_[0]] + at[offsets_[1]] + at[offsets_[2]] + at[offsets_[3]]) * 0.25f;
-  for (std::size_t i = 0; i < neighbors_; ++i) values_[i] = at[offsets_[i]] - base_;
+  const float average = (at[offsets_[0]] + at[offsets_[1]] + at[offsets_[2]] + at[offsets_[3]]) * 0.25f;
+  for (std::size_t i = 0; i < neighbors_; ++i) values_[i] = at[offsets_[i]] - average;
+  forecast_ = forecasts[0];
+  values_[neighbors_] = forecast_ - average;
+  for (std::size_t i = 1; i < forecasts.size(); ++i) values_[neighbors_ + i] = forecasts[i] - forecast_;
 }
 
-float LocalLeastSquares::predict(const float* at, std::size_t x) {
-  gather(at);
+float LocalLeastSquares::predict(const float* at, std::size_t x, const WaveForecaster::Forecasts& forecasts) {
+  gather(at, forecasts);
   combine(&nearby_[x * tableSize_], left_.data(), 1.0f, factor_.data(), tableSize_);
   solve();
   float total = 0.0f;
-  for (std::size_t i = 0; i < neighbors_; ++i) total += weights_[i] * values_[i];
-  return total + base_;
+  for (std::size_t i = 0; i < inputs_; ++i) total += weights_[i] * values_[i];
+  return total + forecast_;
 }
 
 // Splits the table into a triangular one times its mirror image. That turns the search for the
 // weights into a series of equations with one unknown each.
 void LocalLeastSquares::solve() {
   float* const table = factor_.data();
-  for (std::size_t j = 0; j < neighbors_; ++j) {
+  for (std::size_t j = 0; j < inputs_; ++j) {
     float* const pivot = column(table, j);
     const float scale = 1.0f / std::sqrt(std::max(pivot[j] * (1.0f + kRelativeRidge) + kRidge, kMinPivot));
     for (std::size_t i = j / 4 * 4; i < rows_; i += 4) {
       (Float4::load(pivot + i) * Float4::all(scale)).store(pivot + i);
     }
     pivot[j] = scale;
-    for (std::size_t k = j + 1; k < neighbors_; ++k) {
+    for (std::size_t k = j + 1; k < inputs_; ++k) {
       float* const to = column(table, k);
       const Float4 factor = Float4::all(-pivot[k]);
       for (std::size_t i = k / 4 * 4; i < rows_; i += 4) {
@@ -149,10 +153,10 @@ void LocalLeastSquares::solve() {
       }
     }
   }
-  for (std::size_t j = neighbors_; j-- > 0;) {
+  for (std::size_t j = inputs_; j-- > 0;) {
     const float* const values = column(table, j);
-    float rest = values[neighbors_];
-    for (std::size_t i = j + 1; i < neighbors_; ++i) rest -= values[i] * weights_[i];
+    float rest = values[inputs_];
+    for (std::size_t i = j + 1; i < inputs_; ++i) rest -= values[i] * weights_[i];
     weights_[j] = rest * values[j];
   }
 }
@@ -160,7 +164,7 @@ void LocalLeastSquares::solve() {
 // table = table * keep + importance * (products of all pairs)
 void LocalLeastSquares::addProducts(float* table, float importance, float keep) const {
   const Float4 k = Float4::all(keep);
-  for (std::size_t j = 0; j < neighbors_; ++j) {
+  for (std::size_t j = 0; j < inputs_; ++j) {
     float* const to = table + starts_[j];
     const Float4 factor = Float4::all(importance * values_[j]);
     for (std::size_t i = j / 4 * 4; i < rows_; i += 4) {
@@ -170,7 +174,7 @@ void LocalLeastSquares::addProducts(float* table, float importance, float keep) 
 }
 
 void LocalLeastSquares::learn(std::size_t x, float value, float importance) {
-  values_[neighbors_] = value - base_;
+  values_[inputs_] = value - forecast_;
   addProducts(left_.data(), importance, fade_);
   addProducts(&above_[x * tableSize_], importance, fade_);
   if (shareOfPast_ > 0.0f) {

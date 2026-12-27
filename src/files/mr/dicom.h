@@ -4,14 +4,16 @@
 #include <optional>
 
 #include "core/bytes.h"
+#include "files/mr/scanner.h"
 
 namespace silpack::mr {
 
-// Where a DICOM file has its images.
+// What the header of a DICOM file says about its images.
 struct ImageLayout {
   std::size_t start = 0;  // the size of everything before the pixels
   std::size_t width = 0;
   std::size_t height = 0;
+  Placement placement;
 };
 
 /// Reads the header of a DICOM file. Returns nothing if this is not such a file, or if its images
