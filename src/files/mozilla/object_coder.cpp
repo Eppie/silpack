@@ -386,16 +386,16 @@ void ObjectCoder::codeInstructions(SymbolCoder& coder) {
 }
 
 // It takes a while to find out about the order of the relocations, so a few threads share the work.
-std::vector<std::vector<Relocation>> ObjectCoder::findOrders() const {
+std::vector<LinkOrder> ObjectCoder::findOrders() const {
   constexpr std::size_t kThreads = 3;
-  std::vector<std::vector<Relocation>> orders(objects_.size());
+  std::vector<LinkOrder> orders(objects_.size());
   std::atomic<std::size_t> next = 0;
   std::vector<std::future<void>> threads;
   for (std::size_t t = 0; t < kThreads; ++t) {
     threads.push_back(std::async(std::launch::async, [&] {
       for (std::size_t i = next++; i < objects_.size(); i = next++) {
-        orders[i] = objects_[i].library.readRelocations(objects_[i].contents);
-        if (isSorted(orders[i])) orders[i] = findLinkOrder(orders[i]);
+        orders[i].records = objects_[i].library.readRelocations(objects_[i].contents);
+        if (isSorted(orders[i].records)) orders[i] = findLinkOrder(orders[i].records);
       }
     }));
   }
@@ -404,7 +404,7 @@ std::vector<std::vector<Relocation>> ObjectCoder::findOrders() const {
 }
 
 void ObjectCoder::codePointers(SymbolCoder& coder) {
-  const std::vector<std::vector<Relocation>> orders = findOrders();
+  const std::vector<LinkOrder> orders = findOrders();
   ProcedureTableCoder procedures(coder);
   RelocationCoder relocationCoder(coder);
   OffsetTableCoder offsets(coder);
@@ -433,9 +433,10 @@ void ObjectCoder::codePointers(SymbolCoder& coder) {
     const ObjectLayout& layout = library.layout;
     procedures.code(contents, library);
 
-    std::vector<Relocation> relocations = orders[i];
+    std::vector<Relocation> relocations = orders[i].records;
     const bool sorts = coder.codeEvenly(isSorted(library.readRelocations(contents)), 1) != 0;
     relocationCoder.code(relocations, library, sectionBytes(contents, layout, ".rconst"));
+    if (sorts) relocationCoder.codeOrder(relocations, orders[i].positions);
     for (const Relocation& relocation : relocations) {
       if (const auto offset = layout.offsetOf(relocation.place, 8))
         writeNumber(contents, *offset, 8, relocation.value);

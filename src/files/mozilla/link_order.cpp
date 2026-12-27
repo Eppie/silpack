@@ -99,7 +99,7 @@ class LinkOrderSearch {
   explicit LinkOrderSearch(std::span<const Relocation> sorted);
 
   /// Returns the numbers of the relocations in `sorted`, in the best order found.
-  std::vector<std::uint32_t> run();
+  std::vector<std::uint32_t> run(std::vector<std::uint32_t>& guess);
 
  private:
   struct Item {
@@ -318,7 +318,7 @@ void LinkOrderSearch::undo(const Move& move) {
   for (std::size_t i = move.begin; i < move.end; ++i) others_[i].position = move.before;
 }
 
-std::vector<std::uint32_t> LinkOrderSearch::run() {
+std::vector<std::uint32_t> LinkOrderSearch::run(std::vector<std::uint32_t>& guess) {
   // Limits of the effort. The first one is in relocations to sort.
   constexpr std::size_t kMaxWork = 4'000'000'000;
   constexpr std::size_t kMaxFailures = 150'000;  // attempts since the best result
@@ -330,7 +330,8 @@ std::vector<std::uint32_t> LinkOrderSearch::run() {
   std::vector<Other> best = others_;
   std::size_t bestScore = score();
   // Guesses need not be entirely right, as long as undoing the sort makes them so.
-  std::vector<std::uint32_t> result = undoSort(sorted_, order());
+  guess = order();
+  std::vector<std::uint32_t> result = undoSort(sorted_, guess);
   std::size_t descents = countDescents(sorted_, result);
   std::size_t attempts = 0;
   std::size_t lastSuccess = 0;
@@ -366,6 +367,7 @@ std::vector<std::uint32_t> LinkOrderSearch::run() {
     best = others_;
     std::vector<std::uint32_t> candidate = undoSort(sorted_, order());
     if (const std::size_t count = countDescents(sorted_, candidate); count < descents) {
+      guess = order();
       descents = count;
       result = std::move(candidate);
     }
@@ -379,11 +381,19 @@ void sortLikeLinker(std::span<Relocation> relocations) {
   quicksort(relocations, [](const Relocation& relocation) { return relocation.symbol; });
 }
 
-std::vector<Relocation> findLinkOrder(std::span<const Relocation> sorted) {
+LinkOrder findLinkOrder(std::span<const Relocation> sorted) {
   if (sorted.empty()) return {};
-  std::vector<Relocation> result;
-  result.reserve(sorted.size());
-  for (const std::uint32_t number : LinkOrderSearch(sorted).run()) result.push_back(sorted[number]);
+  std::vector<std::uint32_t> guess;
+  const auto exact = LinkOrderSearch(sorted).run(guess);
+  LinkOrder result;
+  std::vector<std::uint32_t> index(sorted.size());
+  result.records.reserve(sorted.size());
+  for (const auto entry : guess) {
+    index[entry] = static_cast<std::uint32_t>(result.records.size());
+    result.records.push_back(sorted[entry]);
+  }
+  result.positions.reserve(sorted.size());
+  for (const auto entry : exact) result.positions.push_back(index[entry]);
   return result;
 }
 

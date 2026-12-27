@@ -20,10 +20,16 @@ struct Relocation {
 /// which leaves places with the same symbol in an order that looks random but is not.
 void sortLikeLinker(std::span<Relocation> relocations);
 
-/// Finds an order that sortLikeLinker turns into `sorted`, which must be sorted by symbol. The
-/// linker went through its input files one by one, and through the sections of each. So there is an
-/// order in which the places ascend within each section. This looks for it, and comes close if it
-/// does not find it. The result is always correct, but it takes less space if it is regular.
-std::vector<Relocation> findLinkOrder(std::span<const Relocation> sorted);
+// A guess at the order in which the linker encountered the records. Their
+// addresses ascend within each section. Even an imperfect guess gives a way to
+// restore the exact input by permuting only records for the same symbol.
+struct LinkOrder {
+  std::vector<Relocation> records;
+  // The index in records of each entry before sortLikeLinker.
+  std::vector<std::uint32_t> positions;
+};
+
+/// The input must be sorted by symbol.
+LinkOrder findLinkOrder(std::span<const Relocation> sorted);
 
 }  // namespace silpack::mozilla
