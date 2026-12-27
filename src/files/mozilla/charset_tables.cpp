@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <numeric>
 #include <optional>
 #include <utility>
 
@@ -219,9 +220,122 @@ void maskExtension(Bytes& data, std::size_t start) {
   }
 }
 
+// The character detector has arrays of frequency ranks. Many successive
+// ranks are ties broken by character number. Invert each table, then count
+// how many unused characters separate successive ranks in cyclic order.
+// When two encodings cover the same alphabet, the first table gives a
+// better ordering for the second.
+constexpr std::size_t kRanks = 8192;
+constexpr std::size_t kMinRanks = 2048;
+using RankOrder = std::vector<uint16_t>;
+
+RankOrder initialOrder(const std::vector<RankOrder>& earlier, std::size_t size) {
+  for (const auto& order : earlier) {
+    if (order.size() == size) return order;
+  }
+  RankOrder natural(size);
+  std::iota(natural.begin(), natural.end(), uint16_t{0});
+  return natural;
+}
+
+void prepareRanks(Bytes& data) {
+  std::size_t start = 4;
+  Bytes tables;
+  std::vector<RankOrder> earlier;
+  std::size_t position = 0;
+  while (start + 2 * kMinRanks <= data.size()) {
+    if (tables.empty()) {
+      if (readNumber(data, start - 4, 4) != 0 || readNumber(data, start, 2) == 0) {
+        start += 2;
+        continue;
+      }
+      position = start;
+    }
+    std::array<uint16_t, kRanks> index{};
+    std::size_t n = 0;
+    while (position + 2 * n + 2 <= data.size()) {
+      const auto rank = readNumber(data, position + 2 * n, 2);
+      if (rank >= kRanks || index[rank]) break;
+      index[rank] = static_cast<uint16_t>(++n);
+    }
+    if (n < kMinRanks) {
+      if (!tables.empty()) break;
+      start += 2;
+      continue;
+    }
+    RankOrder remaining = initialOrder(earlier, n);
+    RankOrder& order = earlier.emplace_back();
+    const auto offset = tables.size();
+    tables.resize(offset + 2 + 4 * n);
+    writeNumber(tables, offset, 2, n);
+    std::size_t cursor = 0, expected = 0;
+    for (std::size_t r = 0; r < kRanks; ++r) {
+      if (!index[r]) continue;
+      const auto item = static_cast<uint16_t>(index[r] - 1);
+      const auto it = std::find(remaining.begin(), remaining.end(), item);
+      const auto at = static_cast<std::size_t>(it - remaining.begin());
+      const auto skip = (at + remaining.size() - cursor) % remaining.size();
+      const auto i = order.size();
+      writeNumber(tables, offset + 2 + 2 * i, 2, r - expected);
+      tables[offset + 2 + 2 * n + i] = static_cast<std::uint8_t>(skip >> 8);
+      tables[offset + 2 + 3 * n + i] = static_cast<std::uint8_t>(skip);
+      order.push_back(item);
+      remaining.erase(it);
+      cursor = at;
+      expected = r + 1;
+    }
+    position += 2 * n;
+  }
+  if (tables.empty())
+    start = data.size();
+  else {
+    tables.resize(tables.size() + 2);  // zero ends the list
+    data.erase(data.begin() + static_cast<std::ptrdiff_t>(start),
+               data.begin() + static_cast<std::ptrdiff_t>(position));
+    data.insert(data.begin() + static_cast<std::ptrdiff_t>(start), tables.begin(), tables.end());
+  }
+  data.resize(data.size() + 4);
+  writeNumber(data, data.size() - 4, 4, start);
+}
+
+void restoreRanks(Bytes& data) {
+  if (data.size() < 4) return;
+  const auto start = readNumber(data, data.size() - 4, 4);
+  data.resize(data.size() - 4);
+  if (start >= data.size()) return;
+  std::size_t position = start;
+  std::vector<RankOrder> earlier;
+  Bytes tables;
+  while (position + 2 <= data.size()) {
+    const auto n = readNumber(data, position, 2);
+    position += 2;
+    if (n == 0) break;
+    if (n > kRanks || position + 4 * n > data.size()) return;
+    RankOrder remaining = initialOrder(earlier, n);
+    RankOrder& order = earlier.emplace_back();
+    const auto offset = tables.size();
+    tables.resize(offset + 2 * n);
+    std::size_t cursor = 0, expected = 0;
+    for (std::size_t i = 0; i < n; ++i) {
+      const auto rank = expected + readNumber(data, position + 2 * i, 2);
+      const std::size_t skip = 256u * data[position + 2 * n + i] + data[position + 3 * n + i];
+      cursor = (cursor + skip) % remaining.size();
+      order.push_back(remaining[cursor]);
+      writeNumber(tables, offset + 2u * remaining[cursor], 2, rank);
+      remaining.erase(remaining.begin() + static_cast<std::ptrdiff_t>(cursor));
+      expected = rank + 1;
+    }
+    position += 4 * n;
+  }
+  data.erase(data.begin() + static_cast<std::ptrdiff_t>(start),
+             data.begin() + static_cast<std::ptrdiff_t>(position));
+  data.insert(data.begin() + static_cast<std::ptrdiff_t>(start), tables.begin(), tables.end());
+}
+
 }  // namespace
 
 void prepareData(Bytes& data) {
+  prepareRanks(data);
   std::size_t start = 0;
   for (; start + kGbkSize <= data.size(); start += 2) {
     const auto first = readNumber(data, start, 2);
@@ -248,6 +362,7 @@ void restoreData(Bytes& data) {
   const auto start = readNumber(data, data.size() - 4, 4);
   data.resize(data.size() - 4);
   if (start + kGbkSize <= data.size()) maskExtension(data, start);
+  restoreRanks(data);
 }
 
 struct CharsetCoder::Models {
