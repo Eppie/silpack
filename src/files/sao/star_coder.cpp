@@ -210,14 +210,18 @@ void StarCoder::codeSpectrum(Star& star) {
   // The star's brightness helps identify both its type and whether a catalog gave it one.
   const auto brightness = static_cast<std::uint64_t>(star.magnitude + 32768);
   const auto halfMagnitude = brightness / 50;
+  // The spectrum mix at a given magnitude changes with Galactic latitude.
+  const auto latitude = latitudeBand(star);
   std::uint8_t& letter = star.spectrum[0];
-  letter = static_cast<std::uint8_t>(coder_.code(letter_, letter,
-                                                 {zone_, degree_, 0, halfMagnitude, brightness / 10,
-                                                  hashOf({halfMagnitude, zone_}), latitudeBand(star)}));
+  letter = static_cast<std::uint8_t>(
+      coder_.code(letter_, letter,
+                  {zone_, degree_, 0, halfMagnitude, brightness / 10, hashOf({halfMagnitude, zone_}),
+                   latitude, companion_ != nullptr, hashOf({halfMagnitude, latitude})}));
   std::uint8_t& digit = star.spectrum[1];
   digit = static_cast<std::uint8_t>(coder_.code(
       digit_, digit,
-      {letter, hashOf({letter, zone_}), hashOf({letter, degree_}), hashOf({letter, halfMagnitude})}));
+      {letter, hashOf({letter, zone_}), hashOf({letter, degree_}), hashOf({letter, halfMagnitude}),
+       hashOf({letter, latitude}), zone_, hashOf({letter, brightness / 10})}));
 }
 
 void StarCoder::codeMagnitude(Star& star) {

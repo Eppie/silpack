@@ -51,8 +51,8 @@ class StarCoder {
   std::uint32_t strip_ = 18;
   std::array<double, 10> wholeStrip_{};
   std::array<double, 10> nearby_{};
-  SymbolModel letter_{{.bits = 8, .contexts = 7}};
-  SymbolModel digit_{{.bits = 8, .contexts = 4}};
+  SymbolModel letter_{{.bits = 8, .contexts = 9}};
+  SymbolModel digit_{{.bits = 8, .contexts = 7}};
   SymbolModel magnitude_{{.bits = 8, .contexts = 3}};
   NumberModel otherMagnitude_;
   MotionModel motions_;
