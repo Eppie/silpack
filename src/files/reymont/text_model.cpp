@@ -49,6 +49,11 @@ std::vector<Context> TextModel::contexts() const {
 void TextModel::next(std::uint8_t byte) {
   words_.next(true, byte);
   readWord(byte);
+  // Repeated short passages teach this second byte model the spelling
+  // of inflected words without the word hints of the first model.
+  review_.learn(byte);
+  const std::array<std::uint32_t, 1> tokens{byte};
+  review_.advance(tokens);
   const WordState& words = words_;
   advance(byte, words,
           hashOf({static_cast<std::uint8_t>(words.punctuation()),

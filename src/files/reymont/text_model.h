@@ -9,6 +9,7 @@
 #include "core/input/english_words.h"
 #include "core/input/word_state.h"
 #include "core/model/prefix_network.h"
+#include "core/model/review_network.h"
 #include "core/model/text_forecast.h"
 #include "files/reymont/recent_words.h"
 
@@ -17,13 +18,14 @@ namespace silpack::reymont {
 // What the shared model gets to know about the text of the novel.
 class TextModel final : public TextForecast {
  public:
-  explicit TextModel(const History& history) : TextForecast(history, 96) { words_.next(true, '\n'); }
+  explicit TextModel(const History& history) : TextForecast(history, 144) { words_.next(true, '\n'); }
 
   void next(std::uint8_t byte) override;
   std::vector<Context> refinerContexts() const override;
 
-  std::size_t byteForecasts() const override { return 3; }
+  std::size_t byteForecasts() const override { return 4; }
   std::span<const float> byteForecast(std::size_t which) const override {
+    if (which == 3) return review_.chances();
     if (which == 2) return recent_.chances();
     return which == 0 ? TextForecast::byteForecast(0) : spellings_.chances();
   }
@@ -47,10 +49,11 @@ class TextModel final : public TextForecast {
   static constexpr std::uint32_t kTail = kStyle + 16;
   static constexpr std::uint32_t kTokens = kTail + 2048;
 
+  ReviewNetwork<1> review_{{.tokens = 256, .cells = 144, .horizon = 96, .outputRate = 0.04f}, 3};
   WordState words_;
   EnglishWords forms_;
   RecentWords recent_;
-  PrefixNetwork spellings_{{.tokens = kTokens, .cells = 112, .horizon = 64, .outputRate = 0.04f}};
+  PrefixNetwork spellings_{{.tokens = kTokens, .cells = 176, .horizon = 64, .outputRate = 0.04f}};
   std::uint32_t ending_ = 0;
   std::uint32_t penultimateEnding_ = 0;
   bool dialogue_ = false;
