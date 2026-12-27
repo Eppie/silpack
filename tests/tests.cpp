@@ -1041,6 +1041,7 @@ int main(int argc, char** argv) {
     ok &= roundTrips("molecules", molecules(3, "CO"));
     ok &= roundTrips("fragments and exceptional charge records", disconnectedRecords());
     ok &= roundTrips("molecules with a registry number", molecules(3, "CO", "67-56-1"));
+    ok &= roundTrips("largest registry serial", molecules(3, "CO", "999999-99-4"));
     ok &= roundTrips("molecules with a nonstandard check digit", molecules(3, "CO", "67-56-9"));
     ok &= roundTrips("molecules without the last newline", cut);
     ok &= roundTrips("molecules with too many hydrogens", molecules(9, "CO"));

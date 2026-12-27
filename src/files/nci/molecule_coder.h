@@ -14,6 +14,7 @@
 #include "core/symbols/symbol_model.h"
 #include "files/nci/layout_coder.h"
 #include "files/nci/molecule.h"
+#include "files/nci/registry_model.h"
 #include "files/nci/skeleton.h"
 #include "files/nci/smiles_coder.h"
 
@@ -52,7 +53,7 @@ class MoleculeCoder {
   Molecule previous_;
 
   NumberModel number_;
-  NumberModel registry_;
+  RegistryModel registry_;
   NumberModel minute_;
   NumberModel serial_;
   NumberModel count_;

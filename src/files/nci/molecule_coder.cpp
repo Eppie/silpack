@@ -115,9 +115,7 @@ void MoleculeCoder::codeCatalogNumbers(Molecule& molecule) {
   const int gap = molecule.serial - previous_.serial;
   const int form = codeSmall(catalog_, kind, {0, u(gap), previous_.casNumber.empty()});
   if (form == 1) {
-    const int before = serialOf(previous_.casNumber);
-    const int delta = static_cast<int>(registry_.code(coder_, serial - before, before != 0, u(gap)));
-    molecule.casNumber = registryNumber(before + delta);
+    molecule.casNumber = registryNumber(registry_.code(coder_, serial));
   } else if (form == 0) {
     molecule.casNumber.clear();
   } else {
