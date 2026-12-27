@@ -21,7 +21,8 @@ class DictionaryModel final : public FileModel {
   int tableBitsOf(std::string_view contextName) const override;
   // The text is long and much the same all through, so the mixers can settle down.
   LearningRates learningRates() const override {
-    return {.first = 0.0015f, .firstLate = 0.0002f, .firstHalfway = 1500000.0f, .second = 0.0015f, .refiner = 0.01f};
+    return {.first = 0.0015f, .firstLate = 0.0002f, .firstHalfway = 1500000.0f, .second = 0.0015f, .refiner = 0.01f,
+            .firstSetLate = 0.25f, .firstSetHalfway = 100000.0f};
   }
   std::vector<Context> contexts() const override;
   std::vector<Context> refinerContexts() const override;

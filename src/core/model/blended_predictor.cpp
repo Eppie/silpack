@@ -133,7 +133,8 @@ void BlendedPredictor::update(int bit) {
   const auto bytes = static_cast<float>(history_.bytes().size());
   const float slowing = (rates_.first - rates_.firstLate) / (1.0f + bytes / rates_.firstHalfway);
   const float firstRate = (rates_.firstLate + slowing) * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
-  firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost);
+  firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost,
+                     {.late = rates_.firstSetLate, .halfway = rates_.firstSetHalfway});
   secondLayer_.update(firstLayer_.results(), bit, rates_.second);
   for (Refiner& refiner : refiners_) refiner.update(bit);
   lastMixer_.update(opinions_, bit, kLastRate);

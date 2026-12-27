@@ -45,6 +45,9 @@ class FileModel {
     float firstLate = 0.0015f;
     float firstHalfway = 1e6f;
     float second = 0.004f;
+    // Each set of weights of the first layer slows down too, as it is trained; see MixerLayer.
+    float firstSetLate = 1.0f;
+    float firstSetHalfway = 1.0f;
     float refiner = 0.02f;
   };
   virtual LearningRates learningRates() const { return {}; }
