@@ -30,7 +30,7 @@ class DataCoder {
   /// Codes a part of the image that has no pointers.
   void codeBytes(std::uint32_t start, std::uint32_t end);
   /// The first step for a part that has some.
-  void codeAllButPointers(std::uint32_t start, std::uint32_t end);
+  void codeAllButPointers(std::uint32_t start, std::uint32_t end, SymbolCoder& symbols);
   /// The second step for all parts. `mentioned` are the addresses that occur in the code.
   void codePointers(const FunctionTable& functions, const std::unordered_set<std::uint32_t>& mentioned);
 

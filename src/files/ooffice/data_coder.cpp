@@ -4,6 +4,7 @@
 
 #include "core/hash.h"
 #include "files/ooffice/code_state.h"
+#include "files/ooffice/import_ordinals.h"
 
 namespace silpack::ooffice {
 namespace {
@@ -54,7 +55,8 @@ std::uint32_t DataCoder::wordBefore(std::uint32_t position, std::uint32_t age) c
   return position >= 4 * age ? readWord(outline_, position - 4 * age) : 0;
 }
 
-void DataCoder::codeAllButPointers(std::uint32_t start, std::uint32_t end) {
+void DataCoder::codeAllButPointers(std::uint32_t start, std::uint32_t end, SymbolCoder& symbols) {
+  ImportOrdinals imports;
   const std::uint32_t placeholder = layout_.base + PeImage::kHeaderSize;
   std::uint32_t position = start;
   for (; position + 4 <= end; position += 4) {
@@ -63,6 +65,16 @@ void DataCoder::codeAllButPointers(std::uint32_t start, std::uint32_t end) {
       writeWord(outline_, position, placeholder);
       for (std::uint32_t i = 0; i < 4; ++i) bytes_.skip(outline_[position + i]);
     } else {
+      if (position >= layout_.importsStart && position < layout_.importsEnd) {
+        if (const auto entry = imports.code(symbols, readWord(image_, position))) {
+          // Keep the ordinary byte model in sync. The same entries often
+          // appear again later, in the import lookup table.
+          writeWord(image_, position, *entry);
+          writeWord(outline_, position, *entry);
+          for (std::uint32_t i = 0; i < 4; ++i) bytes_.skip(outline_[position + i]);
+          continue;
+        }
+      }
       codeBytes(position, position + 4);
     }
   }

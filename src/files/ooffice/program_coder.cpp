@@ -30,7 +30,7 @@ void ProgramCoder::code(bool isEncoding) {
       data.codeBytes(section.start, tableStart);
       data.codeBytes(tableStart + tableSize, section.end);
     } else if (section.address == section.start) {
-      data.codeAllButPointers(section.start, section.end);
+      data.codeAllButPointers(section.start, section.end, coder_);
     } else {
       data.codeBytes(section.start, section.end);
     }

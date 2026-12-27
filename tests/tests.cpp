@@ -46,6 +46,7 @@
 #include "files/nci/molecule.h"
 #include "files/ooffice/code_state.h"
 #include "files/ooffice/forward_branches.h"
+#include "files/ooffice/import_ordinals.h"
 #include "files/ooffice/jump_labels.h"
 #include "files/osdb/test_table.h"
 #include "files/samba/header_list.h"
@@ -93,6 +94,30 @@ bool forwardBranches() {
   jumps.resolve(100, 280, image);
   return image[9] == 11 && image[10] == 1 && image[11] == 0 && image[12] == 0 && image[8] == 0xFF &&
          image[13] == 0xFF;
+}
+
+bool importOrdinals() {
+  using namespace silpack;
+  // Include both ends of the ordinal range and a repeat before and after a DLL boundary.
+  constexpr std::array<std::uint32_t, 10> entries = {
+      0x80000000u, 0x80000001u, 0x8000FFFFu, 0x80000001u, 0, 0x80000001u, 0xABCDEu, 0x80010000u, 0, 0};
+  Bytes payload;
+  ArithmeticEncoder encoder(payload);
+  SymbolEncoder writer(encoder);
+  ooffice::ImportOrdinals encode;
+  for (const auto entry : entries) {
+    const auto value = encode.code(writer, entry);
+    if (value.has_value() != ((entry >> 16) == 0x8000) || (value && *value != entry)) return false;
+  }
+  encoder.finish();
+  ArithmeticDecoder decoder(payload);
+  SymbolDecoder reader(decoder);
+  ooffice::ImportOrdinals decode;
+  for (const auto entry : entries) {
+    const auto value = decode.code(reader, 0);
+    if (value.has_value() != ((entry >> 16) == 0x8000) || (value && *value != entry)) return false;
+  }
+  return true;
 }
 
 bool backwardBranches() {
@@ -940,6 +965,7 @@ int main(int argc, char** argv) {
     check(sharedWeights(), "weight averaging in different worker orders");
 
     check(forwardBranches(), "forward jumps over instructions, tables, padding and partial instructions");
+    check(importOrdinals(), "import ordinals, repetitions and library boundaries");
     check(backwardBranches(), "backward jumps within a function and at its boundaries");
     check(forwardLabels(), "short and long jumps to the same instruction");
     check(dickensWords(), "literal and recurring words with punctuation and escapes");

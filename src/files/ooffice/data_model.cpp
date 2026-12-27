@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "core/hash.h"
+#include "core/model/byte_network.h"
 
 namespace silpack::ooffice {
 namespace {
@@ -72,9 +73,42 @@ class DataModel final : public FileModel {
  public:
   explicit DataModel(const History& history) : FileModel(history), words_(history) {}
 
+  std::size_t byteForecasts() const override { return 1; }
+  std::span<const float> byteForecast(std::size_t) const override { return network_.chances(); }
+  void next(std::uint8_t byte) override {
+    // Use the previous word and its corresponding byte as hints. The
+    // alignment and high nibbles help distinguish strings from arrays.
+    const auto key = [](uint64_t n) { return static_cast<std::uint32_t>(hashOf({n}) >> 53); };
+    const auto last = history_.lastBytes();
+    const auto previous = words_.last(1);
+    const std::array<std::uint32_t, 10> hints = {
+        key(last & 0xFFFF),
+        2048 + key(last & 0xFFFFFFFF),
+        4096 + key(last & 0xF0F0F0F0F0F0F0F0),
+        6144 + key(last & 0xFF00FF00FF00FF),
+        8192 + key(previous),
+        10240 + key(words_.soFar()),
+        12288 + key(words_.pattern()),
+        14336 + static_cast<std::uint32_t>((last >> 8) & 255),
+        14592 + static_cast<std::uint32_t>((last >> 24) & 255),
+        14848 + static_cast<std::uint32_t>(history_.bytes().size() & 15)};
+    network_.next(byte, hints);
+  }
+
   std::vector<Context> contexts() const override {
     std::vector<Context> contexts;
     bindContexts<WordState>(kWordContexts, words_, contexts);
+    // Test a repeated byte within adjacent array entries of several widths.
+    for (const std::size_t stride : {2u, 4u, 8u, 12u, 16u, 20u}) {
+      const auto item = [this, stride](std::size_t back) -> uint64_t {
+        const auto& bytes = history_.bytes();
+        return bytes.size() >= back * stride ? bytes[bytes.size() - back * stride] : 256u;
+      };
+      contexts.push_back({"byte in previous entry", [item] { return hashOf({item(1)}); }});
+      contexts.push_back({"bytes in previous entries", [item] { return hashOf({item(1), item(2)}); }});
+      contexts.push_back({"byte and previous entry",
+                          [item, this] { return hashOf({item(1), history_.lastBytes() & 255}); }});
+    }
     return contexts;
   }
   std::vector<Aspect> aspects() const override {
@@ -84,6 +118,7 @@ class DataModel final : public FileModel {
 
  private:
   WordState words_;
+  ByteNetwork network_{{.tokens = 16384, .cells = 64, .horizon = 64, .outputRate = 0.03f}};
 };
 
 }  // namespace
