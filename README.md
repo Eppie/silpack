@@ -8,7 +8,7 @@ file is needed to decode an archive.
 | File | Original bytes | Compressed bytes | Encode s | Encode B/s | Decode s | Decode B/s |
 |---|---:|---:|---:|---:|---:|---:|
 | `dickens` | 10,192,446 | 1,775,934 | 457.234 | 22,292 | 419.273 | 24,310 |
-| `mozilla` | 51,220,480 | 3,952,346 | 486.578 | 105,267 | 492.933 | 103,910 |
+| `mozilla` | 51,220,480 | 3,944,561 | 511.939 | 100,052 | 565.687 | 90,546 |
 | `mr` | 9,970,564 | 1,175,250 | 473.548 | 21,055 | 406.213 | 24,545 |
 | `nci` | 33,553,445 | 214,993 | 38.848 | 863,700 | 42.023 | 798,464 |
 | `ooffice` | 6,152,192 | 1,011,460 | 315.493 | 19,500 | 282.417 | 21,784 |
@@ -19,7 +19,7 @@ file is needed to decode an archive.
 | `webster` | 41,458,703 | 4,108,980 | 530.237 | 78,189 | 495.215 | 83,719 |
 | `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
 | `xml` | 5,345,280 | 210,513 | 249.994 | 21,382 | 214.417 | 24,929 |
-| **Total** | **211,938,580** | **19,630,529** | | | | |
+| **Total** | **211,938,580** | **19,622,744** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
@@ -28,6 +28,9 @@ load. Each row uses the latest verified run for that archive. Some runs predate
 speed improvements that preserved the compressed bytes. Rates use the original
 file size in both directions. Some earlier timings were rounded to hundredths
 of a second before calculating throughput.
+
+The `mozilla` decode began on high power and finished on low power. Its measured
+time includes the switch and is unsuitable for comparing decoder speeds.
 
 <details>
 <summary>Earlier sizes and savings by file</summary>
@@ -38,7 +41,7 @@ The last column is the original measurement with only the shared core enabled.
 | File | Earlier bytes | Saved bytes | Core alone, bytes |
 |---|---:|---:|---:|
 | `dickens` | 1,868,739 | 92,805 | 2,020,854 |
-| `mozilla` | 4,775,063 | 822,717 | 11,208,073 |
+| `mozilla` | 4,775,063 | 830,502 | 11,208,073 |
 | `mr` | 1,219,311 | 44,061 | 2,087,333 |
 | `nci` | 270,016 | 55,023 | 942,544 |
 | `ooffice` | 1,039,278 | 27,818 | 1,839,235 |
@@ -208,6 +211,8 @@ inside, and codes each kind of content in a stream of its own:
 - **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names. The linker
   sorted the relocations with an old, unstable quicksort. `findLinkOrder()` searches for the
   order they had before, which is much easier to predict, and sorting again restores the file.
+  For difficult tables the encoder uses the sections that pointers refer to and
+  fits the first two levels of the sort before comparing the complete order.
 - **Stack restoration records** describe the space each function reserved on entry
   and where it saved registers. The procedure table locates the opening instructions.
   Their operands usually give the record contents, so only differences need coding.
