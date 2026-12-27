@@ -1,5 +1,7 @@
 #include "files/mr/scanner.h"
 
+#include <algorithm>
+
 #include "core/model/logistic.h"
 
 namespace silpack::mr {
@@ -81,7 +83,9 @@ float Scanner::strengthOf(float wavesDown, float wavesAcross) {
 
 float Scanner::strengthOfRow(std::size_t row) {
   const auto fade = [](std::size_t fromEdge) {
-    return logistic((static_cast<float>(fromEdge) - kFadeWidth) / kFadeSoftness);
+    // At 18 the result has already rounded to 1. Keep the argument inside the
+    // supported range of the exponential even at the far edge of the image.
+    return logistic(std::min((static_cast<float>(fromEdge) - kFadeWidth) / kFadeSoftness, 18.0f));
   };
   return fade(row) * fade(kSide - 1 - row);
 }

@@ -11,6 +11,7 @@
 #include "core/bytes.h"
 #include "core/codec.h"
 #include "files/all_formats.h"
+#include "files/mr/scanner.h"
 #include "files/nci/molecule.h"
 #include "files/osdb/test_table.h"
 
@@ -30,6 +31,20 @@ Bytes randomBytes(std::size_t size) {
   Bytes data(size);
   for (auto& byte : data) byte = static_cast<std::uint8_t>(generator());
   return data;
+}
+
+bool scannerFade() {
+  using silpack::mr::Scanner;
+  // Both factors in the fade must be valid even when a row is far from one edge.
+  float previous = 0;
+  for (std::size_t row = 0; row < Scanner::kSide / 2; ++row) {
+    const float strength = Scanner::strengthOfRow(row);
+    if (!(strength >= previous && strength <= 1.0f)) return false;
+    if (strength != Scanner::strengthOfRow(Scanner::kSide - 1 - row)) return false;
+    if (row >= Scanner::kSide / 8 && strength < 0.99f) return false;
+    previous = strength;
+  }
+  return Scanner::strengthOfRow(0) < 0.5f;
 }
 
 /// An alcohol with the given number of hydrogens on its first atom, twice.
@@ -57,6 +72,10 @@ int main(int argc, char** argv) {
     ok &= roundTrips("all zeros", Bytes(100000, 0x00));
     ok &= roundTrips("all ones", Bytes(100000, 0xFF));
     ok &= roundTrips("random", randomBytes(100000));
+
+    const bool fade = scannerFade();
+    std::printf("%s  MR scanner fade\n", fade ? "ok  " : "FAIL");
+    ok &= fade;
 
     Bytes cut = molecules(3, "CO");
     cut.pop_back();
