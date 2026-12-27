@@ -8,6 +8,7 @@ matters for design decisions.
 |---|---|---|---|
 | `xml` | 5,345,280 | 214,146 | 280,901 |
 | `nci` | 33,553,445 | 270,016 | 942,544 |
+| `dickens` | 10,192,446 | 1,868,739 | 2,020,854 |
 | `mozilla` | 51,220,480 | 4,775,063 | 11,208,073 |
 | `mr` | 9,970,564 | 1,271,475 | 2,087,333 |
 | `ooffice` | 6,152,192 | 1,039,278 | 1,839,235 |
@@ -18,7 +19,8 @@ matters for design decisions.
 | `webster` | 41,458,703 | 4,267,254 | 5,275,554 |
 | `x-ray` | 8,474,240 | 3,396,052 | 3,604,154 |
 
-These have code of their own. Every other file goes through the shared core alone.
+Each corpus file has code of its own. Any other file goes through the shared core alone, or
+through the code for the corpus file that it resembles.
 
 ## Build and run
 
@@ -30,10 +32,11 @@ build/silpack c ../xml xml.xpk      # compress
 build/silpack d xml.xpk xml.out     # decompress
 ```
 
-`xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds,
-`sao` takes 6, and `osdb` less than one. `reymont` takes half a minute and 14 GB, `mr` about two minutes and 2 GB, `x-ray` 2 to 3
-minutes and 0.5 GB, `ooffice` 4 to 5 minutes and 16 GB, `mozilla` 4 to 5 minutes and 18 GB, 
-`samba` 10 minutes and 26 GB, and `webster` 18 to 20 minutes and 26 GB.
+`xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds, `sao`
+takes 6, and `osdb` less than one. `reymont` takes half a minute and 14 GB, `dickens` about two
+minutes and 17 GB, `mr` about two minutes and 2 GB, `x-ray` 2 to 3 minutes and 0.5 GB,
+`ooffice` 4 to 5 minutes and 16 GB, `mozilla` 4 to 5 minutes and 18 GB, `samba` 10 minutes and
+26 GB, and `webster` 18 to 20 minutes and 26 GB.
 
 ## How it works
 
@@ -100,6 +103,20 @@ and words, and knows some particular files:
 - **`stats1.xml` and `stats2.xml`** are baseball statistics. `PlayerRecord` works out earned
   runs from the ERA and innings, and relates the other numbers to each other. The second
   file repeats most of the first.
+
+### `dickens`
+
+`dickens` is a series of novels by Charles Dickens, as plain text from Project Gutenberg.
+`DickensFormat` rewrites the text before the core sees it:
+
+- **`line_wrap`** joins the lines of each paragraph. `WrapCoder` codes where the line breaks
+  were, and nearly all of them follow from the width of the lines.
+- **`word_codes`** writes each word as its class and then which word of the class it is.
+  `classifyWords()` finds the classes: words that occur in similar places, by the words before
+  and after them. A capital at the start of a word becomes a mark before it.
+
+`EnglishModel` adds contexts for the result: the latest words and their classes, sentences and
+quotations.
 
 ### `mozilla`
 
