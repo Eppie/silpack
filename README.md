@@ -8,18 +8,18 @@ file is needed to decode an archive.
 | File | Original bytes | Compressed bytes | Encode s | Encode B/s | Decode s | Decode B/s |
 |---|---:|---:|---:|---:|---:|---:|
 | `dickens` | 10,192,446 | 1,789,784 | 544.146 | 18,731 | 489.397 | 20,827 |
-| `mozilla` | 51,220,480 | 4,075,532 | 436.860 | 117,247 | 469.405 | 109,118 |
+| `mozilla` | 51,220,480 | 4,051,062 | 470.939 | 108,762 | 497.296 | 102,998 |
 | `mr` | 9,970,564 | 1,180,669 | 427.928 | 23,300 | 466.650 | 21,366 |
-| `nci` | 33,553,445 | 219,095 | 46.958 | 714,545 | 44.916 | 747,028 |
+| `nci` | 33,553,445 | 217,770 | 52.747 | 636,120 | 47.398 | 707,904 |
 | `ooffice` | 6,152,192 | 1,021,847 | 275.043 | 22,368 | 267.597 | 22,990 |
-| `osdb` | 10,085,684 | 76 | 0.444 | 22,736,310 | 0.061 | 164,092,584 |
+| `osdb` | 10,085,684 | 76 | 0.429 | 23,535,849 | 0.055 | 183,731,008 |
 | `reymont` | 6,627,202 | 515,981 | 259.678 | 25,521 | 281.801 | 23,517 |
 | `samba` | 21,606,400 | 1,474,282 | 557.881 | 38,729 | 507.896 | 42,541 |
 | `sao` | 7,251,944 | 1,807,223 | 15.671 | 462,766 | 17.002 | 426,531 |
-| `webster` | 41,458,703 | 4,180,301 | 437.000 | 94,871 | 485.560 | 85,383 |
+| `webster` | 41,458,703 | 4,119,898 | 490.582 | 84,509 | 479.138 | 86,528 |
 | `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
-| `xml` | 5,345,280 | 212,025 | 200.982 | 26,596 | 277.416 | 19,268 |
-| **Total** | **211,938,580** | **19,871,378** | | | | |
+| `xml` | 5,345,280 | 210,671 | 228.282 | 23,415 | 186.006 | 28,737 |
+| **Total** | **211,938,580** | **19,783,826** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
@@ -36,17 +36,17 @@ The last column is the original measurement with only the shared core enabled.
 | File | Earlier bytes | Saved bytes | Core alone, bytes |
 |---|---:|---:|---:|
 | `dickens` | 1,868,739 | 78,955 | 2,020,854 |
-| `mozilla` | 4,775,063 | 699,531 | 11,208,073 |
+| `mozilla` | 4,775,063 | 724,001 | 11,208,073 |
 | `mr` | 1,219,311 | 38,642 | 2,087,333 |
-| `nci` | 270,016 | 50,921 | 942,544 |
+| `nci` | 270,016 | 52,246 | 942,544 |
 | `ooffice` | 1,039,278 | 17,431 | 1,839,235 |
 | `osdb` | 76 | 0 | 2,139,972 |
 | `reymont` | 533,231 | 17,250 | 825,270 |
 | `samba` | 1,502,164 | 27,882 | 2,825,991 |
 | `sao` | 1,817,625 | 10,402 | 4,326,252 |
-| `webster` | 4,267,254 | 86,953 | 5,275,554 |
+| `webster` | 4,267,254 | 147,356 | 5,275,554 |
 | `x-ray` | 3,396,052 | 1,489 | 3,604,154 |
-| `xml` | 214,146 | 2,121 | 280,901 |
+| `xml` | 214,146 | 3,475 | 280,901 |
 
 </details>
 
@@ -71,7 +71,7 @@ build/silpack_tests ../xml ../nci
 ```
 
 The larger models use several gigabytes of memory per file. Webster trains several workers
-in parallel and used about 75 GB in the measured run. Run the corpus tests one at a time
+in parallel and used about 49 GB in the measured run. Run the corpus tests one at a time
 on a machine with enough memory.
 
 With one archive per input in the corpus directory, the following command counts the
@@ -154,6 +154,8 @@ and words, and knows some particular files:
 
 - **Specifications and plays** share a spelling model. It revisits earlier passages and
   uses the surrounding element and previous word as clues to the next character.
+  A word model learns which letters can follow each prefix given the current
+  XML element and the stems and endings of recent words.
 - **`tpc.xml`** is sample data from the TPC database benchmark. Its random-looking text came
   from a simple random number generator. `TpcData` runs the same generator from the same
   seeds, so the contents are known in advance and the file costs about 1 KB.
@@ -196,6 +198,10 @@ inside, and codes each kind of content in a stream of its own:
 - **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names. The linker
   sorted the relocations with an old, unstable quicksort. `findLinkOrder()` searches for the
   order they had before, which is much easier to predict, and sorting again restores the file.
+- **`BinaryModel`** looks at the same byte position in successive 2-, 4-, 8- and
+  16-byte array elements. It combines these patterns with a small recurrent network
+  for constants and data. During decoding, pointer reconstruction can run as soon
+  as the constants are available.
 - **`InterfaceCoder`** codes type libraries, which tell scripts what methods the components have.
   `readTypeLibrary()` drops all positions, since they follow from the rest. `InterfaceIdCoder`
   finds most of the random-looking ids among the constants of the programs.
@@ -255,12 +261,15 @@ codes only what cannot be worked out:
   picked from a list of shapes that is learned along the way. Common bond angles and
   recurring grid lines help predict how each coordinate was rounded. Separate networks
   follow the shapes and orientations for heavy atoms and for hydrogen atoms.
+  Each group has a second predictor that tracks rounding errors on both axes.
+  The model corrects its forecasts as each bit reveals more of the shape or position.
 - **`SmilesCoder`** codes the SMILES as a walk through the molecule: where it starts, and
   which way it turns at each branch. The text follows from that.
 - **Atom and bond prediction** uses a recurrent network with separate outputs for how
   many earlier atoms a new atom connects to, their distances in the list, the element and
   the bond orders. It learns from the sequence of all four kinds of field. A second
-  network tracks the elements and available bonds of nearby atoms.
+  network tracks the elements and available bonds of nearby atoms. The pattern of
+  available bonds also helps adjust the predictions as the decoder reads each field.
 - **Disconnected parts** can each have their own list of atoms followed by hydrogens.
   When the bonds stay within those parts, each uses the same code as a complete molecule.
   Charge and radical property lines usually follow from the charge codes on the atoms.
@@ -396,15 +405,22 @@ word, and `WordList` knows the next word in alphabetical order for a new headwor
 `english_contexts` in the core follow the latest words, their stems and endings, and the letter
 that came next the last time a word started the same way.
 
-`SpellingForecast` predicts the next character. `LexicalForecast` predicts words by
-learning which letters can follow each prefix. `TopicForecast` links words that appear
-in the same definitions.
+`SpellingForecast` predicts the next character. `LexicalForecast` learns which letters can
+follow each word prefix. `TopicForecast` links words that appear in the same definitions.
+`GrammarForecast` gives more weight to spellings used in the likely grammatical role of
+the next word. `HeadwordForecast` uses cross-references, alphabetical order and changes
+of ending observed between consecutive headwords.
 
-For the full dictionary, the compressor codes the first two million bytes of condensed
-text once and uses them to train nine workers. Each then codes a different section.
-Every 8,192 bytes they share words, word associations, repeated passages and context
-statistics, and average network weights. The decoder uses the same block boundaries
-and visits the sections in the same order so thread scheduling cannot change the output.
+For the full dictionary, the compressor codes the first 2,350,000 bytes of condensed
+text once and uses them to train nine workers. Each worker then codes a separate section.
+Every 8,192 bytes they exchange words, word associations, repeated passages and context
+statistics. They also average the weights of the neural networks and mixers. Only workers
+that trained a particular token, shared word prefix or set of mixer weights during that
+block contribute to its average. The decoder combines the sections in the same order,
+so thread scheduling cannot change the output.
+
+The shared context tables store the first observation of a half-byte in an eight-byte
+record. They allocate a full set of counters only when that context occurs again.
 
 ### `x-ray`
 
