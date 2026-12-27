@@ -5,9 +5,9 @@
 #include <vector>
 
 #include "core/input/history.h"
+#include "core/input/letter_match.h"
 #include "core/input/word_state.h"
 #include "files/samba/code_state.h"
-#include "files/samba/letter_match.h"
 #include "files/samba/markup_state.h"
 #include "files/samba/pdf_page.h"
 #include "files/samba/section.h"

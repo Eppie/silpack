@@ -1,7 +1,9 @@
 #include "files/xml/xml_model.h"
 
 #include <algorithm>
+#include <optional>
 
+#include "core/contexts/english_contexts.h"
 #include "core/contexts/tar_contexts.h"
 #include "core/contexts/text_contexts.h"
 #include "core/hash.h"
@@ -25,12 +27,37 @@ std::vector<Context> XmlModel::contexts() const {
   bindContexts(wordContexts(), document_, contexts);
   bindContexts(dataContexts(), document_, contexts);
   bindContexts(tarContexts(), document_.tar(), contexts);
+  // The first eight contexts repeat the word combinations in textContexts().
+  for (const auto& context : englishContexts().subspan(8)) {
+    contexts.push_back({context.name,
+                        [this, context]() -> std::optional<std::uint64_t> {
+                          if (!insideText()) return std::nullopt;
+                          return context.value(forms_);
+                        },
+                        context.ignoresCase});
+  }
+  // The W3C specifications repeat passages with different tags and line breaks.
+  auto expect = [this](std::uint64_t extra) -> std::optional<std::uint64_t> {
+    if (!insideText() || !match_.hasMatch()) return std::nullopt;
+    return hashOf({match_.expected(), match_.expectsGap(), match_.isGapPending(), extra});
+  };
+  contexts.push_back({"matching letters", [expect] { return expect(0); }, true});
+  contexts.push_back(
+      {"matching letters, length", [this, expect] { return expect(match_.lengthLevel()); }, true});
+  contexts.push_back(
+      {"matching letters, next", [this, expect] { return expect(match_.expectedAfter()); }, true});
+  contexts.push_back({"matching letters, element", [this, expect] { return expect(elementClass()); }, true});
+  contexts.push_back(
+      {"matching letters, last byte", [this, expect] { return expect(history_.lastBytes() & 255); }, true});
   return contexts;
 }
 
 std::vector<Aspect> XmlModel::aspects() const {
   using Detail = Aspect::Detail;
   return {
+      {"matching letters", 64,
+       [this] { return 4 * match_.lengthLevel() + 2u * match_.expectsGap() + match_.isGapPending(); },
+       Detail::kNone},
       {"text, tag or attribute", kParts, [this] { return part(); }, Detail::kBitsSoFar},
       {"open element", 128, [this] { return elementClass() % 128; }},
       {"place in the word or value", 256, [this] { return placeInUnit(); }},
@@ -73,9 +100,32 @@ std::size_t XmlModel::placeInUnit() const {
 }
 
 void XmlModel::next(std::uint8_t byte) {
+  const bool text = insideText();
   document_.next(byte);
+  if (insideText() || text) readText(byte);
   const WordState& words = document_.words();
   advance(byte, words, hashOf({part(), elementClass(), fileKind()}));
+}
+
+void XmlModel::readText(std::uint8_t byte) {
+  match_.next(byte);
+  const auto lower = static_cast<std::uint8_t>(byte | 32);
+  if (lower >= 'a' && lower <= 'z') {
+    forms_.letter(lower);
+    spelling_.next(byte, forms_.current(), {});
+    return;
+  }
+  const bool word = forms_.length() != 0;
+  forms_.separator(byte);
+  std::array<std::uint32_t, 4> hints{};
+  std::size_t n = 0;
+  hints[n++] = byte;
+  hints[n++] = kSetting + static_cast<std::uint32_t>(hashOf({fileKind(), elementClass()}) >> 52);
+  if (word) {
+    hints[n++] = kWord + static_cast<std::uint32_t>(forms_.previous(1) >> 50);
+    hints[n++] = kEnding + static_cast<std::uint32_t>(forms_.ending(1) >> 52);
+  }
+  spelling_.next(byte, 0, std::span(hints).first(n));
 }
 
 std::vector<Context> XmlModel::refinerContexts() const {
