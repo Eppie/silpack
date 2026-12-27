@@ -18,7 +18,9 @@
 #include "core/model/context_predictor.h"
 #include "core/model/match_model.h"
 #include "files/all_formats.h"
+#include "files/mozilla/deflate.h"
 #include "files/mozilla/picture_coder.h"
+#include "files/mozilla/png.h"
 #include "files/mozilla/relocation_coder.h"
 #include "files/mr/scanner.h"
 #include "files/nci/molecule.h"
@@ -264,6 +266,32 @@ bool linkerOrder() {
   });
 }
 
+// A three-column grayscale image with one line of each PNG filter type.
+// The surrounding fields need to survive even if the checksums are wrong.
+bool pngFilters() {
+  using namespace silpack;
+  using namespace silpack::mozilla;
+  const Bytes rows = {0, 2, 4, 6, 1, 1, 2, 3, 2, 9, 9, 9, 3, 10, 10, 10, 4, 7, 6, 5};
+  const Bytes pixels = {0, 1, 2, 3, 4, 2, 4, 6, 1, 3, 6, 10, 12, 15, 15, 23, 29, 22, 29, 34};
+  const auto block = deflate({rows, {rows.size()}}, true);
+  Bytes file = {137, 'P', 'N', 'G', 13, 10, 26, 10};
+  file.insert(file.end(), {0, 0, 0, 13, 'I', 'H', 'D', 'R'});
+  file.insert(file.end(), {0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0, 9, 8, 7, 6});
+  file.insert(file.end(), {0, 0, 0, static_cast<std::uint8_t>(block.size() + 6)});
+  file.insert(file.end(), {'I', 'D', 'A', 'T', 120, 156});
+  const auto start = file.size();
+  file.insert(file.end(), block.begin(), block.end());
+  file.insert(file.end(), {1, 2, 3, 4, 5, 6, 7, 8});
+  auto expanded = expandPng(file);
+  if (!expanded || !std::ranges::equal(ByteView(*expanded).subspan(start, pixels.size()), pixels))
+    return false;
+  expanded->push_back(123);
+  ByteView rest = *expanded;
+  if (restorePng(rest, file.size()) != file || rest.size() != 1 || rest[0] != 123) return false;
+  file[28] = 1;  // interlaced
+  return !expandPng(file);
+}
+
 // The original index must survive even if two palette entries have the
 // same color. Each panel also copies some colors from the one to its left.
 bool paletteRoundTrip() {
@@ -310,6 +338,7 @@ int main(int argc, char** argv) {
     check(sharedCounters(), "shared counters with a pending byte");
     check(sharedWeights(), "weight averaging in different worker orders");
 
+    check(pngFilters(), "PNG filters and original Deflate block");
     const bool order = linkerOrder();
     const bool colors = paletteRoundTrip();
     std::printf("%s  linker order with repeated symbols\n", order ? "ok  " : "FAIL");

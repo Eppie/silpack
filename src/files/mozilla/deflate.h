@@ -27,7 +27,8 @@ std::optional<Inflated> inflate(ByteView deflated);
 
 /// Compresses `inflated.contents` the way the usual compressor does. Gives the same bytes
 /// that inflate() got if they came from there; the caller has to check.
-Bytes deflate(const Inflated& inflated);
+/// The filtered strategy used by PNG encoders rejects matches up to five bytes.
+Bytes deflate(const Inflated& inflated, bool filtered = false);
 
 /// The checksum that zip files have for each of their members.
 std::uint32_t crc32(ByteView data);
