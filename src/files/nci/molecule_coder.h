@@ -65,19 +65,19 @@ class MoleculeCoder {
   // Read the graph one field at a time. Each type of field has a different set of
   // possible answers, but the recurrent state follows the whole chain.
   enum Field : std::size_t { kLinkCount, kDistance, kElement, kOrder };
-  SequenceNetwork chain_{{.tokens = 3072, .cells = 96, .horizon = 48, .rate = 0.002f, .outputRate = 0.04f}};
+  SequenceNetwork chain_{{.tokens = 3072, .cells = 160, .horizon = 96, .rate = 0.002f, .outputRate = 0.04f}};
   std::array<std::size_t, 4> fields_{chain_.addOutput(8), chain_.addOutput(256), chain_.addOutput(128),
                                      chain_.addOutput(4)};
   std::uint32_t lastField_ = 0;
 
   BlendedSymbolModel links_{
-      {.bits = 3, .contexts = 13, .aspects = {64, 32, 32}, .tableBits = 17, .forecasts = 1}};
+      {.bits = 3, .contexts = 13, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 1}};
   BlendedSymbolModel linkBack_{
-      {.bits = 8, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 17, .forecasts = 1}};
+      {.bits = 8, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 1}};
   BlendedSymbolModel linkedElement_{
-      {.bits = 7, .contexts = 15, .aspects = {64, 32, 32}, .tableBits = 17, .forecasts = 1}};
+      {.bits = 7, .contexts = 15, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 1}};
   BlendedSymbolModel linkOrder_{
-      {.bits = 2, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 17, .forecasts = 1}};
+      {.bits = 2, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 1}};
   SymbolModel linkedCharge_{{.bits = 3, .contexts = 3, .guides = 2}};
   SymbolModel linkedParity_{{.bits = 2, .contexts = 3, .guides = 2}};
   SymbolModel bondRank_{{.bits = 8, .contexts = 3, .guides = 2}};
