@@ -61,7 +61,14 @@ class LayoutCoder {
         {.bits = 1, .contexts = kSideContexts, .aspects = {32, 16}, .tableBits = 16, .forecasts = 1, .correctForecast = true}};
     NumberModel along{17};
     NumberModel across{17};
-    BlendedSymbolModel error{{.bits = 4, .contexts = 17, .aspects = {5, 18, 16}, .tableBits = 16}};
+    // X and Y alternate. The earlier residuals on both axes tell how
+    // the original drawing was rounded, even across distinct shapes.
+    SequenceNetwork rounding{{.tokens = 8192, .cells = 64, .horizon = 64, .outputRate = 0.04f}};
+    std::size_t errorOutput = rounding.addOutput(16);
+    std::uint32_t previousError = 7;
+    bool vertical = false;
+    BlendedSymbolModel error{{.bits = 4, .contexts = 17, .aspects = {5, 18, 16}, .tableBits = 16,
+                              .forecasts = 1, .correctForecast = true}};
     std::unordered_map<int, unsigned> coordinates;
     NumberModel largeError;
   };

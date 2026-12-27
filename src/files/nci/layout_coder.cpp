@@ -308,9 +308,20 @@ int LayoutCoder::codeError(ShapeSet& set, double predicted, int actual, int uses
        hashOf({u(key), u(units * sign), u(sign)}), hashOf({nearby, u(lastError)}), position,
        hashOf({position, nearby}), hashOf({u(key), nearby, u(sign)})};
   const std::array<std::size_t, 3> aspects = {u(trust), u(std::clamp(fraction + 1, 0, 17)), u(lastError)};
-  set.error.begin(contexts, {}, aspects);
+  const auto token = [](std::uint64_t value) { return static_cast<std::uint32_t>(value); };
+  const std::array<std::uint32_t, 12> hints = {
+      set.previousError, 16 + token(u(lastError)), 32u + set.vertical,
+      40 + token(u(trust)), 64 + token(u(fraction)), 96 + token(nearby), 128 + token(u(units + 50)),
+      256 + token(line), 512 + token(hashOf({line, share}) & 511),
+      1024 + token(position & 2047), 3072 + token(hashOf({u(key)}) & 4095), 7168 + set.previous};
+  set.rounding.advance(hints);
+  const std::array forecasts = {set.rounding.forecast(set.errorOutput)};
+  set.error.begin(contexts, {}, aspects, forecasts);
   const int coded = static_cast<int>(coder_.codeWith(set.error, static_cast<std::uint32_t>(symbol)));
   error = coded == kLarge ? static_cast<int>(set.largeError.code(coder_, error)) : coded - kCenter;
+  set.rounding.learn(static_cast<std::uint32_t>(coded));
+  set.previousError = static_cast<std::uint32_t>(coded);
+  set.vertical = !set.vertical;
   lastError = coded;
   localLines_[key] = sign * error;
   ++set.coordinates[std::abs(rounded + error)];
