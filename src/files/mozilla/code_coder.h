@@ -195,8 +195,9 @@ class CodeCoder {
   // This network sees entire instructions, so the same number of steps covers
   // several times as much code.
   SequenceNetwork operationNetwork_{
-      {.tokens = 32768, .cells = 48, .horizon = 48, .rate = 0.002f, .outputRate = 0.02f}};
+      {.tokens = 49152, .cells = 48, .horizon = 48, .rate = 0.002f, .outputRate = 0.02f}};
   std::size_t operationOutput_ = operationNetwork_.addOutput(64);
+  std::array<std::uint64_t, 56> operationClues() const;
   std::span<const float> forecastOperation();
   std::span<const float> forecastRegister(Unit unit);
   RegisterForecast registers_;

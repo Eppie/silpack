@@ -108,6 +108,27 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
   // Integer operations use the operand byte for either a register or a literal.
   const bool score = registerField && (unit != kOperand || current_.units[1] < 128);
   static constexpr std::array<std::size_t, 5> kAspects = {64, 128, 32, 256, 256};
+  // The role of the previous operation, live temporaries and incoming arguments
+  // distinguish otherwise similar sequences of register numbers.
+  if (registerField || unit == kFunction || unit == kLabel || unit == kResolved) {
+    const auto& r = registers_.roles();
+    const uint64_t a = current_.units[1], b = current_.units[2];
+    const uint64_t label = current_.isLabel + current_.resolved * 2u, place = address_ / 4 % 4;
+    const uint32_t x = unread_[0], y = unread_[1];
+    const uint64_t role = r.recent(1), pair = r.recent(2), age = r.branchAge;
+    // A memory instruction has its base and data register here. For an
+    // arithmetic instruction the same fields may include a function code.
+    const uint64_t one = r.origins[x], two = r.origins[y], base = r.origins[a & 31], data = r.origins[b & 31];
+
+    contexts_.add({r.unrestored(), r.inputs, a});
+    contexts_.add({r.pending, r.lastRead, a});
+    contexts_.add({pair, r.operand, a});
+    contexts_.add({r.recent(3), arguments_});
+    contexts_.add({one, two, arguments_, age, base, data});
+    contexts_.add({role, label, age, place, r.bank});
+    contexts_.add({hashOf({current_.units[0], a, b}), r.pending, arguments_, r.inputs});
+    contexts_.add({role, r.saved, frameSize_, arguments_});
+  }
   if (!models_[unit]) {
     models_[unit].emplace(BlendedSymbolModel::Options{.bits = kShapes[unit].bits,
                                                       .contexts = contexts_.values().size(),
@@ -179,7 +200,11 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
                                           hashOf({p1.units[3], last}),
                                           hashOf({place, p2.units[0], last}),
                                           hashOf({last, p2.units[0], p3.units[0]})};
-  model.begin(contexts_.values(), hints, aspects, std::span(forecasts).first(forecastCount), clues);
+  const auto predictions = std::span(forecasts).first(forecastCount);
+  if (unit == kOperation)
+    model.begin(contexts_.values(), hints, aspects, predictions, operationClues());
+  else
+    model.begin(contexts_.values(), hints, aspects, predictions, clues);
   if (slotField) {
     value = coder_.codePossible(model, value, possible_[unit == kSlotHigh ? 256 : current_.units[3]]);
   } else {
@@ -317,15 +342,106 @@ std::span<const float> CodeCoder::forecastOffset() {
   return offsetChances_;
 }
 
+// At the start of an instruction none of its operand fields have arrived yet.
+// Use the roles and register dependencies of previous instructions instead.
+std::array<uint64_t, 56> CodeCoder::operationClues() const {
+  const auto &p1 = past(1), &p2 = past(2), &p3 = past(3);
+  const uint64_t label = current_.isLabel + current_.resolved * 2u;
+  const uint64_t start = std::min<std::size_t>(sinceStart_, 40), call = std::min<std::size_t>(sinceCall_, 16);
+  const uint64_t last = p1.units[0], place = address_ / 4 % 4;
+  const auto x = unread_[0], y = unread_[1];
+  const auto& r = registers_.roles();
+  const uint64_t role = r.recent(1), pair = r.recent(2), age = r.branchAge;
+  const auto phase = hashOf({r.unrestored(), r.called, r.restored > 0});
+  const uint64_t newest = r.origins[x], older = r.origins[y], read = r.origins[r.lastRead];
+  const uint64_t recent = std::min<std::size_t>(pending_.size(), 8);
+  return {last,
+          p2.units[0],
+          p3.units[0],
+          p1.units[1],
+          p1.units[2],
+          p1.units[3],
+          p1.units[4],
+          x,
+          y,
+          arguments_,
+          lastWritten_,
+          writtenBefore_,
+          call,
+          start,
+          place,
+          label,
+          frameSize_,
+          recent,
+          role,
+          pair,
+          r.operand,
+          r.pending,
+          r.lastRead,
+          newest,
+          older,
+          age,
+          r.inputs,
+          phase,
+          r.saved,
+          hashOf({role, r.bank}),
+          hashOf({role, arguments_}),
+          hashOf({role, age}),
+          hashOf({role, r.pending}),
+          hashOf({last, x}),
+          hashOf({last, y}),
+          hashOf({last, p1.units[1]}),
+          hashOf({last, p1.units[2]}),
+          hashOf({last, p1.units[3]}),
+          hashOf({last, call}),
+          hashOf({last, start}),
+          hashOf({last, label}),
+          hashOf({role, place}),
+          hashOf({place, arguments_}),
+          hashOf({place, r.pending}),
+          hashOf({pair, place}),
+          hashOf({label, recent}),
+          hashOf({label, arguments_}),
+          hashOf({label, place}),
+          hashOf({label, age}),
+          hashOf({newest, older}),
+          hashOf({read, role}),
+          hashOf({x, y}),
+          hashOf({r.pending, arguments_}),
+          hashOf({arguments_, call}),
+          hashOf({phase, arguments_}),
+          hashOf({place, age})};
+}
+
 std::span<const float> CodeCoder::forecastOperation() {
   const Past& p = past(1);
-  std::array<uint32_t, 16> tokens{};
+  const auto& r = registers_.roles();
+  std::array<uint32_t, 24> tokens{};
   std::size_t i = 0;
-  for (const uint64_t fact : std::array<uint64_t, 16>{
-           p.units[0], p.units[1], p.units[2], p.units[3], p.units[4], p.operation, p.registers, unread_[0],
-           unread_[1], arguments_, std::min<std::size_t>(sinceStart_, 32),
-           std::min<std::size_t>(sinceCall_, 16), std::min<std::size_t>(pending_.size(), 8), address_ / 4 % 4,
-           current_.isLabel, index() > 0 ? section_->words[index() - 1] >> 21 : 0}) {
+  for (const uint64_t fact : std::array<uint64_t, 24>{p.units[0],
+                                                      p.units[1],
+                                                      p.units[2],
+                                                      p.units[3],
+                                                      p.units[4],
+                                                      p.operation,
+                                                      p.registers,
+                                                      unread_[0],
+                                                      unread_[1],
+                                                      arguments_,
+                                                      std::min<std::size_t>(sinceStart_, 32),
+                                                      std::min<std::size_t>(sinceCall_, 16),
+                                                      std::min<std::size_t>(pending_.size(), 8),
+                                                      address_ / 4 % 4,
+                                                      current_.isLabel,
+                                                      index() > 0 ? section_->words[index() - 1] >> 21 : 0,
+                                                      r.recent(1),
+                                                      r.operand,
+                                                      r.inputs,
+                                                      r.pending,
+                                                      r.origins[unread_[0]],
+                                                      r.origins[unread_[1]],
+                                                      r.unrestored(),
+                                                      r.branchAge}) {
     tokens[i] = static_cast<uint32_t>(2048 * i + (hashOf({fact, i}) >> 53));
     ++i;
   }
@@ -505,6 +621,20 @@ uint32_t CodeCoder::codeOperation(uint32_t operation) {
   contexts_.add({operations_[3], arguments_, place});
   contexts_.add({operations_[3], lastWritten_, unread_[0]});
   contexts_.add({place, all_[3]});
+  // Include the prologue, call and restore phases, even for skipped padding.
+  {
+    const auto& r = registers_.roles();
+    const uint64_t role = r.recent(1), pair = r.recent(2), age = r.branchAge;
+    const auto phase = hashOf({r.unrestored(), r.called, r.restored > 0});
+    contexts_.add({r.recent(3), place, label});
+    contexts_.add({pair, r.operand});
+    contexts_.add({role, arguments_, r.pending, place});
+    contexts_.add({role, phase, arguments_});
+    contexts_.add({role, label, age, place});
+    contexts_.add({phase, r.inputs, p1.operation, call});
+    contexts_.add({r.recent(4), r.bank});
+    contexts_.add({label, arguments_, r.origins[unread_[0]], r.origins[unread_[1]], role});
+  }
   return codeUnit(kOperation, operation);
 }
 
