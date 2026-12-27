@@ -203,6 +203,8 @@ class OffsetTableCoder {
   void code(Bytes& contents, const Library& library) {
     const Section& table = library.layout.section(".got");
     uint64_t last = 0;
+    cursors_.fill(0);
+    recent_ = 0;
     for (std::size_t i = 0; i < table.size / 8; ++i) {
       const std::size_t entry = table.offset + 8 * i;
       const auto symbol = library.symbolOfSlot(i);
@@ -221,7 +223,7 @@ class OffsetTableCoder {
       } else {
         const auto guess =
             unnamed_.codeGuess(coder_, value, {last + 0x10000, last, 0}, {std::min<std::size_t>(i, 3)});
-        value = guess ? *guess : last + distances_.code(coder_, value - last, 8, {}, {i == 0});
+        value = guess ? *guess : localPointer(value, library);
         last = value;
       }
       writeNumber(contents, entry, 8, value);
@@ -229,6 +231,48 @@ class OffsetTableCoder {
   }
 
  private:
+  // Local references usually ascend within each section. Addresses of
+  // procedures are more regular still when counted by their entries in .pdata.
+  uint64_t localPointer(uint64_t value, const Library& library) {
+    constexpr std::array<std::string_view, 5> parts = {".rconst", ".rdata", ".data", ".sdata", ".text"};
+    constexpr uint32_t kOther = 0, kProcedureNumber = 1, kFirstSection = 2;
+    const auto& procedures = library.procedures;
+    const auto entry = std::ranges::lower_bound(procedures, value);
+    uint32_t kind = kOther;
+    if (entry != procedures.end() && *entry == value) {
+      kind = kProcedureNumber;
+    } else if (value % 8 == 0) {
+      for (uint32_t i = 0; i < parts.size(); ++i) {
+        if (library.layout.section(parts[i]).contains(value)) kind = kFirstSection + i;
+      }
+    }
+    kind =
+        coder_.code(parts_, kind, {recent_ & 7, recent_ & 63, recent_ & 511, recent_ & 4095, recent_ == 0});
+    uint64_t& cursor = cursors_[kind];
+    const bool procedure = kind == kProcedureNumber;
+    const bool section = kind >= kFirstSection && kind - kFirstSection < parts.size();
+    const auto base =
+        procedure ? 0 : library.layout.section(section ? parts[kind - kFirstSection] : ".data").address;
+    const uint64_t scale = section ? 8 : 1;
+    const uint64_t index = procedure ? static_cast<uint64_t>(entry - procedures.begin())
+                                     : (value - (base & ~uint64_t{7})) / scale;
+    const uint64_t distance = index - cursor;
+    const uint64_t shortStep =
+        coder_.code(steps_, static_cast<uint32_t>(std::min<uint64_t>(distance, 255)),
+                    {kind, hashOf({kind, recent_ & 7}), hashOf({kind, cursor == 0}),
+                     hashOf({kind, recent_ & 63}), hashOf({kind, previousStep_[kind]})});
+    const auto step = shortStep == 255 ? distances_.code(coder_, distance, 8, {}, {kind}) : shortStep;
+    cursor += step;
+    previousStep_[kind] = shortStep;
+    recent_ = (recent_ << 3) | kind;
+    if (procedure) return cursor < procedures.size() ? procedures[cursor] : 0;
+    return (base & ~uint64_t{7}) + cursor * scale;
+  }
+
+  SymbolModel parts_{{.bits = 3, .contexts = 5, .tableBits = 12}};
+  SymbolModel steps_{{.bits = 8, .contexts = 5, .tableBits = 14}};
+  std::array<uint64_t, 8> cursors_{}, previousStep_{};
+  uint64_t recent_ = 0;
   SymbolCoder& coder_;
   static constexpr uint32_t kCommon = 0xFFF2;  // for symbols that do not have a place yet
 
