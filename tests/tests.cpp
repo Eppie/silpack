@@ -13,6 +13,7 @@
 #include "files/all_formats.h"
 #include "files/nci/molecule.h"
 #include "files/osdb/test_table.h"
+#include "files/sao/star.h"
 
 namespace {
 
@@ -48,6 +49,30 @@ Bytes molecules(int hydrogens, const std::string& smiles, const std::string& reg
   molecule.hash = 123456;
   const std::string text = writeRecord(molecule) + writeRecord(molecule);
   return Bytes(text.begin(), text.end());
+}
+
+Bytes closeStars() {
+  using namespace silpack::sao;
+  Bytes data(kStarSize);
+  data[24] = kStarSize;
+  // Cross the equator in each pair and include more than one batch of motions.
+  for (int i = 0; i < 80; ++i) {
+    Star star;
+    star.rightAscension = 100000 * i;
+    star.declination = -43 - i;
+    star.spectrum = {'F', '5'};
+    star.magnitude = 750;
+    star.motionRa = {.value = 0, .isMinusZero = true};
+    star.motionDec.value = 40 - i;
+    writeStar(star, data);
+
+    star.rightAscension += 517;
+    star.declination = 31 + i;
+    if (i % 2 == 0) star.spectrum = {'K', '0'};
+    star.motionRa.isMinusZero = false;
+    writeStar(star, data);
+  }
+  return data;
 }
 
 }  // namespace
@@ -90,6 +115,7 @@ int main(int argc, char** argv) {
     const Bytes table = silpack::osdb::makeTable(recipe);
     ok &= roundTrips("database table", table);
     ok &= roundTrips("part of a database table", Bytes(table.begin(), table.begin() + 100001));
+    ok &= roundTrips("close double stars with signed zero motions", closeStars());
   }
   for (int i = 1; i < argc; ++i) {
     std::ifstream file(argv[i], std::ios::binary);
