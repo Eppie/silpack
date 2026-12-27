@@ -74,7 +74,6 @@ enum Part : std::size_t {
 
 std::unique_ptr<FileFormat> formatOf(Part part, ByteView example) {
   switch (part) {
-    case kTextPart: return std::make_unique<Stream<TextModel>>(example);
     case kNamePart: return std::make_unique<Stream<NameModel>>(example);
     default: return std::make_unique<Stream<SmallModel>>(example);
   }
@@ -92,6 +91,34 @@ void split(ByteView all, const std::vector<File*>& files) {
     all = all.subspan(file->contents.size());
   }
 }
+
+// The manifest tells us where each file ends, and whether to expect code or markup.
+class TextStream final : public FileFormat {
+ public:
+  explicit TextStream(Package& package) : files_(package.filesOf(Kind::kText)) {}
+
+  std::unique_ptr<FileModel> makeModel(const History& history) const override {
+    return std::make_unique<TextModel>(history, files_);
+  }
+  Bytes compress() const {
+    Bytes output;
+    ArithmeticEncoder encoder(output);
+    encode(join(files_), encoder);
+    encoder.finish();
+    return output;
+  }
+  Bytes decompress(ByteView input) const {
+    std::size_t size = 0;
+    for (const File* file : files_) size += file->contents.size();
+    ArithmeticDecoder decoder(input);
+    Bytes text = decode(decoder, size);
+    split(text, files_);
+    return text;
+  }
+
+ private:
+  std::vector<File*> files_;
+};
 
 constexpr int kSizeBits = 32;
 
@@ -179,7 +206,7 @@ void codeIds(SymbolCoder& symbols, std::vector<TypeLibrary>& libraries, ByteView
 
 Bytes encodePart(Package& package, Part part) {
   switch (part) {
-    case kTextPart: return encodeStream(join(package.filesOf(Kind::kText)), part);
+    case kTextPart: return TextStream(package).compress();
     case kOtherPart: return encodeStream(join(package.filesOf(Kind::kOther)), part);
     case kOutlinePart:
     case kPixelPart: return encodePictures(package, part);
@@ -291,8 +318,7 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
   Bytes constants;
   Bytes data;
   auto textAndData = start([&] {
-    const Bytes text = decodeStream(parts[kTextPart], kTextPart);
-    split(text, package.filesOf(Kind::kText));
+    const Bytes text = TextStream(package).decompress(parts[kTextPart]);
     constants = decodeStream(parts[kConstantPart], kConstantPart, listWords(text));
     data = decodeStream(parts[kDataPart], kDataPart, constants);
     putCharsetTables(constants, constantTables);
