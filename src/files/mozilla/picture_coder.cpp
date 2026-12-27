@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cstdlib>
 #include <optional>
 
 #include "core/hash.h"
@@ -17,6 +18,30 @@ constexpr uint32_t kOutside = 0xFFFFFFFE;  // the color of everything around a p
 constexpr std::size_t kContexts = 22;
 constexpr std::size_t kNeighborHints = 6;
 
+uint32_t distance(uint64_t a, uint64_t b) {
+  if (a == b) return 0;
+  if (a > 0xFFFFFF || b > 0xFFFFFF) return 12;
+  const auto component = [](uint64_t color, int shift) { return static_cast<int>((color >> shift) & 255); };
+  int sum = 0;
+  for (const int shift : {0, 8, 16}) sum += std::abs(component(a, shift) - component(b, shift));
+  return static_cast<uint32_t>(std::bit_width(static_cast<uint32_t>(sum)));
+}
+
+// Continue a gradient, but stay between the two nearest colors. Do this separately
+// in each channel unless one of the colors stands for the background.
+uint64_t gradient(uint64_t w, uint64_t n, uint64_t nw) {
+  if (w > 0xFFFFFF || n > 0xFFFFFF || nw > 0xFFFFFF) return w == nw ? n : w;
+  uint64_t value = 0;
+  for (const int shift : {0, 8, 16}) {
+    const int left = (w >> shift) & 255;
+    const int top = (n >> shift) & 255;
+    const int corner = (nw >> shift) & 255;
+    const int result = std::clamp(left + top - corner, std::min(left, top), std::max(left, top));
+    value |= static_cast<uint64_t>(result) << shift;
+  }
+  return value;
+}
+
 }  // namespace
 
 PictureCoder::PictureCoder(SymbolCoder& coder)
@@ -25,7 +50,8 @@ PictureCoder::PictureCoder(SymbolCoder& coder)
               .contexts = kContexts,
               .hints = kNeighborHints + 1 + kMemories,
               .aspects = {256, 64, 256, 128},
-              .tableBits = 19}) {}
+              .tableBits = 19,
+              .forecasts = 1}) {}
 
 void PictureCoder::code(GifFrame& frame) {
   const std::size_t width = frame.width;
@@ -35,6 +61,8 @@ void PictureCoder::code(GifFrame& frame) {
   uint64_t palette = 0;
   for (const uint32_t color : frame.palette) palette = hashOf({palette, color});
 
+  std::array<uint32_t, 256> frequency{};
+  std::array<std::size_t, 256> last{};
   Colors colors(width * frame.height);
   const Colors& before = latest_[{width, frame.height}];
   std::size_t agreed = 0;  // for how many pixels it has been the same as the previous picture of this size
@@ -124,9 +152,51 @@ void PictureCoder::code(GifFrame& frame) {
                   before.empty() ? uint64_t{2} : uint64_t{old(0, 0) == w}}) >>
               56,
           longest};
-      model_.begin(contexts, hints, aspects);
       const std::size_t place = y * width + x;
+      const uint64_t predicted = gradient(w, n, nw);
+      const uint64_t previous = old(0, 0);
+      const uint64_t contrast = distance(w, n);
+      const uint64_t edge = hashOf({contrast, distance(w, nw), distance(n, ne)});
+      const auto active = std::clamp<std::size_t>(frame.palette.size(), 1, 256);
+      for (uint32_t i = 0; i < active; ++i) {
+        const uint64_t color = frame.palette.empty() ? kOutside : frame.palette[i];
+        const uint64_t west = distance(color, w), north = distance(color, n);
+        const uint64_t corner = distance(color, nw), aboveRight = distance(color, ne);
+        const uint64_t grad = distance(color, predicted), oldColor = distance(color, previous);
+        const uint64_t uses = static_cast<uint64_t>(std::bit_width(frequency[i]));
+        const uint64_t age = last[i] ? static_cast<uint64_t>(std::bit_width(place + 1 - last[i])) : 32;
+        const uint64_t near = (w == color) + 2u * (n == color) + 4u * (nw == color) + 8u * (ne == color);
+        scores_.score(i, {hashOf({grad}),
+                          hashOf({west}),
+                          hashOf({north}),
+                          hashOf({corner}),
+                          hashOf({aboveRight}),
+                          hashOf({west, north}),
+                          hashOf({west, contrast, north}),
+                          hashOf({grad, contrast, uses}),
+                          hashOf({distance(ww, color), west}),
+                          hashOf({distance(nn, color), north}),
+                          hashOf({near, pattern}),
+                          hashOf({age, paletteBits}),
+                          hashOf({uses, paletteBits}),
+                          hashOf({oldColor, std::min<std::size_t>(agreed, 8)}),
+                          hashOf({grad, edge}),
+                          hashOf({near, oldColor, old(-1, 0) == w, old(0, -1) == n}),
+                          hashOf({near, color == GifFrame::kTransparent}),
+                          hashOf({uses, age, near}),
+                          hashOf({color, w}),
+                          hashOf({color, n}),
+                          hashOf({palette, color}),
+                          hashOf({age, grad, paletteBits}),
+                          hashOf({near, contrast}),
+                          hashOf({i, paletteBits})});
+      }
+      const std::array<std::span<const float>, 1> forecasts = {scores_.probabilities(1, active)};
+      model_.begin(contexts, hints, aspects, forecasts);
       const auto pixel = static_cast<std::uint8_t>(coder_.codeWith(model_, frame.pixels[place]));
+      scores_.learn(pixel);
+      ++frequency[pixel];
+      last[pixel] = place + 1;
       frame.pixels[place] = pixel;
       const uint32_t color = pixel < frame.palette.size() ? frame.palette[pixel] : kOutside;
       colors[place] = color;

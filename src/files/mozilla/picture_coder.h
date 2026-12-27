@@ -10,6 +10,7 @@
 
 #include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/mozilla/field_scores.h"
 #include "files/mozilla/gif.h"
 
 namespace silpack::mozilla {
@@ -27,6 +28,7 @@ class PictureCoder {
 
   SymbolCoder& coder_;
   BlendedSymbolModel model_;
+  FieldScores<256, 24> scores_;
   // The latest picture of each size.
   std::map<std::pair<std::size_t, std::size_t>, Colors> latest_;
   // What came after the same surroundings before, in any picture.

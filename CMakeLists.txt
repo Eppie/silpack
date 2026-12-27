@@ -82,6 +82,7 @@ add_library(silpack_files
   src/files/mozilla/package.cpp
   src/files/mozilla/picture_coder.cpp
   src/files/mozilla/record_coder.cpp
+  src/files/mozilla/register_forecast.cpp
   src/files/mozilla/relocation_coder.cpp
   src/files/mozilla/text_model.cpp
   src/files/mozilla/type_library.cpp
