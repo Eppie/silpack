@@ -78,7 +78,7 @@ Estimate Calibration::predict(std::size_t x, std::size_t y, Estimate estimate, f
     *input++ = 4 * naturalLog(previous.spread * scale);
   }
   for (float& value : next_.inputs()) value = std::clamp(value, -4.0f, 4.0f);
-  network_.run(next_);
+  network_.predict(next_);
   mixture_ = mixtureOf(next_.outputs());
   float shift = 0, variance = 0;
   for (const auto& part : mixture_) shift += part.weight * part.shift;
@@ -120,7 +120,10 @@ void Calibration::learn(float pixel) {
     }
   }
   network_.findGradients(batch_);
-  network_.learn(std::span(&batch_, 1), kLearningRate, workers_);
+  // Average over roughly 100 batches. This smooths out pixel noise while
+  // still tracking changes in brightness across the image.
+  network_.learn(std::span(&batch_, 1), kLearningRate, workers_, 0.99f);
+  network_.publish();
 }
 
 }  // namespace silpack::xray

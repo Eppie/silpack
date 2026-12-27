@@ -62,9 +62,11 @@ class Trainer {
   using Gradients = std::vector<std::vector<float>>;
   static Gradients makeGradients(std::span<const DenseLayer> layers);
 
-  /// The gradients of all parts are added up.
+  static constexpr float kKeepSteady = 0.9995f;
+  /// The gradients of all parts are added up. keepSteady limits the share
+  /// of older weights retained for prediction after each update.
   void learn(std::span<DenseLayer> layers, std::span<const Gradients* const> parts, std::size_t examples,
-             float rate, WorkerPool& workers);
+             float rate, WorkerPool& workers, float keepSteady = kKeepSteady);
 
  private:
   float fadeAverages_ = 1.0f;  // how much the averages still remember of the zeros they began as

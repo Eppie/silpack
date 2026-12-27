@@ -54,7 +54,8 @@ class NeuralNet {
   /// Works out how the error changes with each weight.
   void findGradients(Shard& shard) const;
   /// Adjusts the weights to make the errors in all these shards smaller.
-  void learn(std::span<const Shard> shards, float rate, WorkerPool& workers);
+  void learn(std::span<const Shard> shards, float rate, WorkerPool& workers,
+             float keepSteady = Trainer::kKeepSteady);
 
  private:
   std::vector<DenseLayer> layers_;

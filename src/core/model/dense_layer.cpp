@@ -14,7 +14,6 @@ constexpr std::size_t kTogether = 4;  // examples, or blocks of one example, tha
 
 constexpr float kKeepAverage = 0.9f;
 constexpr float kKeepSquare = 0.995f;
-constexpr float kKeepSteady = 0.9995f;
 constexpr float kShrink = 0.1f;       // how fast weights that are not needed go to zero, times the rate
 constexpr std::size_t kChunk = 8192;  // weights that one thread adjusts at a time
 
@@ -161,12 +160,12 @@ Trainer::Gradients Trainer::makeGradients(std::span<const DenseLayer> layers) {
 }
 
 void Trainer::learn(std::span<DenseLayer> layers, std::span<const Gradients* const> parts,
-                    std::size_t examples, float rate, WorkerPool& workers) {
+                    std::size_t examples, float rate, WorkerPool& workers, float keepSteady) {
   fadeAverages_ *= kKeepAverage;
   fadeSquares_ *= kKeepSquare;
   lessons_ += 1.0f;
   // At first, only the most recent weights are any good.
-  const Float4 catchUp = Float4::all(1.0f - std::min(kKeepSteady, (1.0f + lessons_) / (10.0f + lessons_)));
+  const Float4 catchUp = Float4::all(1.0f - std::min(keepSteady, (1.0f + lessons_) / (10.0f + lessons_)));
   const Float4 step = Float4::all(rate / (1.0f - fadeAverages_));
   const Float4 squareScale = Float4::all(1.0f / (1.0f - fadeSquares_));
   const Float4 share = Float4::all(1.0f / static_cast<float>(examples));

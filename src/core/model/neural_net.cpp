@@ -68,14 +68,14 @@ void NeuralNet::findGradients(Shard& shard) const {
   }
 }
 
-void NeuralNet::learn(std::span<const Shard> shards, float rate, WorkerPool& workers) {
+void NeuralNet::learn(std::span<const Shard> shards, float rate, WorkerPool& workers, float keepSteady) {
   std::vector<const Trainer::Gradients*> parts;
   std::size_t examples = 0;
   for (const Shard& shard : shards) {
     parts.push_back(&shard.gradients_);
     examples += shard.examples_;
   }
-  trainer_.learn(layers_, parts, examples, rate, workers);
+  trainer_.learn(layers_, parts, examples, rate, workers, keepSteady);
 }
 
 }  // namespace silpack
