@@ -1,6 +1,7 @@
 #pragma once
 
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 #include "core/symbols/number_model.h"
@@ -45,6 +46,7 @@ class MoleculeCoder {
   Molecule previous_;
 
   NumberModel number_;
+  NumberModel registry_;
   NumberModel minute_;
   NumberModel serial_;
   NumberModel count_;
@@ -76,7 +78,9 @@ class MoleculeCoder {
 
   SymbolModel belowZero_{{.bits = 1, .contexts = 3}};
   NumberModel property_;
-  SymbolModel hash_{{.bits = 8, .contexts = 1}};
+  std::unordered_map<std::string, std::uint64_t> seen_;
+  SymbolModel repeat_{{.bits = 1, .contexts = 1}};
+  SymbolModel catalog_{{.bits = 2, .contexts = 3}};
 };
 
 }  // namespace silpack::nci

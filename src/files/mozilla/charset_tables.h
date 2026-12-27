@@ -23,6 +23,14 @@ std::vector<CharsetTable> takeCharsetTables(Bytes& bytes);
 /// Inverse of takeCharsetTables().
 void putCharsetTables(Bytes& bytes, const std::vector<CharsetTable>& tables);
 
+/// The flat, two-byte-to-Unicode lookup tables implied by the compressed maps.
+/// Train the constants model on them so that only differences cost space.
+Bytes reverseGrids(const std::vector<CharsetTable>& tables);
+
+/// Replace predictable entries of a flat GBK table with differences, and undo that.
+void prepareData(Bytes& data);
+void restoreData(Bytes& data);
+
 // Codes tables in either direction. Most of them come in pairs that are inverse to each other, so
 // that the second one follows from the first.
 class CharsetCoder {

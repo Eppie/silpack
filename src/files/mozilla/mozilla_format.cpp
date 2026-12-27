@@ -107,13 +107,12 @@ class TextStream final : public FileFormat {
     encoder.finish();
     return output;
   }
-  Bytes decompress(ByteView input) const {
+  void decompress(ByteView input) const {
     std::size_t size = 0;
     for (const File* file : files_) size += file->contents.size();
     ArithmeticDecoder decoder(input);
     Bytes text = decode(decoder, size);
     split(text, files_);
-    return text;
   }
 
  private:
@@ -204,6 +203,13 @@ void codeIds(SymbolCoder& symbols, std::vector<TypeLibrary>& libraries, ByteView
   for (TypeLibrary& library : libraries) coder.code(library);
 }
 
+Bytes constantExamples(Package& package, const std::vector<CharsetTable>& tables) {
+  Bytes examples = listWords(join(package.filesOf(Kind::kText)));
+  const Bytes grids = reverseGrids(tables);
+  examples.insert(examples.end(), grids.begin(), grids.end());
+  return examples;
+}
+
 Bytes encodePart(Package& package, Part part) {
   switch (part) {
     case kTextPart: return TextStream(package).compress();
@@ -237,8 +243,10 @@ Bytes encodePart(Package& package, Part part) {
       });
     case kNamePart:
       return encodeStream(objects.takeNames(), part, namesOfMethods(readTypeLibraries(package)));
-    case kConstantPart: return encodeStream(constants, part, listWords(join(package.filesOf(Kind::kText))));
-    case kDataPart: return encodeStream(data, part, constants);
+    case kConstantPart: return encodeStream(constants, part, constantExamples(package, dataTables));
+    case kDataPart:
+      prepareData(data);
+      return encodeStream(data, part, constants);
     case kCharsetPart:
       return encodeStage([&](SymbolCoder& symbols) {
         CharsetCoder coder(symbols);
@@ -318,9 +326,10 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
   Bytes constants;
   Bytes data;
   auto textAndData = start([&] {
-    const Bytes text = TextStream(package).decompress(parts[kTextPart]);
-    constants = decodeStream(parts[kConstantPart], kConstantPart, listWords(text));
+    TextStream(package).decompress(parts[kTextPart]);
+    constants = decodeStream(parts[kConstantPart], kConstantPart, constantExamples(package, dataTables));
     data = decodeStream(parts[kDataPart], kDataPart, constants);
+    restoreData(data);
     putCharsetTables(constants, constantTables);
     putCharsetTables(data, dataTables);
   });
