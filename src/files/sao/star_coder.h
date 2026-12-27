@@ -1,6 +1,7 @@
 #pragma once
 
 #include <array>
+#include <cstddef>
 #include <cstdint>
 
 #include "core/symbols/guided_model.h"
@@ -26,13 +27,18 @@ class StarCoder {
   std::int64_t codeStep(std::int64_t step);
   /// All but the last digits.
   void codePosition(Star& star);
+  bool codeCompanion(Star& star);
   void codeSpectrum(Star& star);
   void codeMagnitude(Star& star);
   void codeMotion(Star& star);
   void codeLastDigits(Star& star, std::array<int, 2> digits);
 
   SymbolCoder& coder_;
-  Star last_;
+  std::array<Star, 4> recent_{};
+  std::size_t known_ = 0;
+  const Star* companion_ = nullptr;
+  std::uint64_t distance_ = 0;
+  SymbolModel sameType_{{.bits = 1, .contexts = 4}};
   std::uint64_t degree_ = 0;  // of declination, from 0 at the south pole
   std::uint64_t zone_ = 0;    // 5 degrees of declination
 

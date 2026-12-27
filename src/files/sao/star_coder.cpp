@@ -51,7 +51,9 @@ void StarCoder::code(Star& star) {
   codeSpectrum(star);
   codeMotion(star);
   codeLastDigits(star, digits);
-  last_ = star;
+  std::move_backward(recent_.begin(), recent_.end() - 1, recent_.end());
+  recent_[0] = star;
+  known_ = std::min(known_ + 1, recent_.size());
 }
 
 // Stars are nearly in order in each strip of sky. Random positions with a slowly changing
@@ -74,9 +76,14 @@ std::int64_t StarCoder::codeStep(std::int64_t step) {
 }
 
 void StarCoder::codePosition(Star& star) {
-  const std::int64_t lastRa = last_.rightAscension / 10;
+  const std::int64_t lastRa = recent_[0].rightAscension / 10;
   star.rightAscension = (lastRa + codeStep(star.rightAscension / 10 - lastRa)) * 10;
 
+  if (codeCompanion(star)) {
+    degree_ = static_cast<std::uint64_t>(star.declination + kRightAngle) / kUnitsPerDegree;
+    zone_ = degree_ / 5;
+    return;
+  }
   const auto hour = static_cast<std::uint64_t>(star.rightAscension / (kFullCircle / 24));
   const auto fromPole = static_cast<std::uint32_t>(star.declination + kRightAngle);
   degree_ = coder_.code(degreeModel_, fromPole / kUnitsPerDegree, {0, hour});
@@ -95,7 +102,74 @@ void StarCoder::codePosition(Star& star) {
       static_cast<std::int64_t>(degree_) * kUnitsPerDegree + (group * 32 + rest) * 10 - kRightAngle;
 }
 
+// Close doubles are more common than chance alignment would suggest. Once the
+// right ascension is known, ask whether the declination is near a recent star.
+bool StarCoder::codeCompanion(Star& star) {
+  constexpr int kRadius = 30;           // arc seconds in either direction
+  constexpr int kReach = 10 * kRadius;  // the last digit of the position is still unknown
+  constexpr int kPlaces = 2 * kReach + 1;
+  using Sums = std::array<double, kPlaces + 1>;
+  // A uniform density of unrelated stars, plus a peak that falls off roughly
+  // with the square of the distance. Tabulate the peak at each horizontal offset.
+  static const auto kPeaks = [] {
+    std::array<Sums, kRadius + 1> peaks{};
+    for (std::size_t i = 0; i < peaks.size(); ++i) {
+      const double east = static_cast<double>(i);
+      for (std::size_t j = 0; j < kPlaces; ++j) {
+        const double north = (static_cast<double>(j) - kReach) / 10;
+        peaks[i][j + 1] = peaks[i][j] + 1 / (49 + east * east + north * north);
+      }
+    }
+    return peaks;
+  }();
+
+  companion_ = nullptr;
+  for (std::size_t i = 0; i < known_; ++i) {
+    const Star& near = recent_[i];
+    const double scale = cosine(static_cast<double>(near.declination) * (kPi / 2) / kRightAngle);
+    const double east = static_cast<double>(star.rightAscension - near.rightAscension) * 0.015 * scale;
+    if (std::abs(east) > kRadius) continue;
+    const Sums& peak = kPeaks[static_cast<std::size_t>(std::abs(east) + 0.5)];
+
+    // Pairs stand out in sparse parts of the sky, and for the brightest stars.
+    const int mag = near.magnitude;
+    const double strength = mag < 600    ? 6500
+                            : mag < 750  ? 3500
+                            : mag < 800  ? 2000
+                            : mag < 900  ? 1100
+                            : mag < 1000 ? 1800
+                            : mag < 1200 ? 5500
+                                         : 1700;
+    const double weight = strength * std::clamp(meanStep_ * 0.15 * scale / 50, 0.3, 3.0);
+    const double extra = weight * peak.back();
+    const double chance = (kPlaces + extra) / (kUnitsPerDegree + extra);  // per 10-degree strip
+    const auto center = (near.declination + kRightAngle) / 10 - kRightAngle / 10;
+    const auto offset = star.declination / 10 - center;
+    if (!coder_.codeBit(std::abs(offset) <= kReach, static_cast<Probability>(chance * 4294967296.0)))
+      continue;
+
+    Sums sums;
+    for (std::size_t j = 0; j < sums.size(); ++j) sums[j] = static_cast<double>(j) + weight * peak[j];
+    const auto index = coder_.codeWeighted(sums, static_cast<std::size_t>(offset + kReach));
+    const auto delta = static_cast<std::int64_t>(index) - kReach;
+    star.declination = (center + delta) * 10;
+    const double north = static_cast<double>(delta) / 10;
+    distance_ = static_cast<std::uint64_t>(std::sqrt(east * east + north * north) / 10);
+    companion_ = &near;
+    return true;
+  }
+  return false;
+}
+
 void StarCoder::codeSpectrum(Star& star) {
+  if (companion_) {
+    const auto mag = static_cast<std::uint64_t>(std::clamp((star.magnitude - 700) / 100, 0, 4));
+    if (coder_.code(sameType_, star.spectrum == companion_->spectrum,
+                    {0, distance_, companion_->spectrum[0], mag})) {
+      star.spectrum = companion_->spectrum;
+      return;
+    }
+  }
   // The star's brightness helps identify both its type and whether a catalog gave it one.
   const auto brightness = static_cast<std::uint64_t>(star.magnitude + 32768);
   const auto halfMagnitude = brightness / 50;
