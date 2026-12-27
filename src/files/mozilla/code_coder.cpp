@@ -105,7 +105,7 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
       std::size_t{predicts || slotField} + (registerField || offsetField || unit == kOperation);
   // Integer operations use the operand byte for either a register or a literal.
   const bool score = registerField && (unit != kOperand || current_.units[1] < 128);
-  static constexpr std::array<std::size_t, 9> kAspects = {64, 128, 32, 256, 256, 256, 16, 256, 256};
+  static constexpr std::array<std::size_t, 5> kAspects = {64, 128, 32, 256, 256};
   if (!models_[unit]) {
     models_[unit].emplace(BlendedSymbolModel::Options{.bits = kShapes[unit].bits,
                                                       .contexts = contexts_.values().size(),
@@ -120,19 +120,13 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
     if (hints[i].value) matched = i * 32 + std::min<std::size_t>(matches_[i].length, 31);
   }
   const auto chances = predicts ? forecast(unit) : slotField ? forecastSlot(unit) : std::span<const float>{};
-  const auto confidence = !chances.empty() ? *std::max_element(chances.begin(), chances.end()) : 0.0f;
-  const std::array<std::size_t, 9> aspects = {
+  const std::array<std::size_t, 5> aspects = {
       current_.count == 0 ? past(1).units[0] : std::size_t{current_.units[0]},
       matched,
       current_.count < 2 ? address_ / 4 % 4 + (std::min<std::size_t>(sinceCall_, 7)) * 4
                          : std::size_t{current_.units[1] & 31u},
       hashOf({past(1).operation, current_.count}) >> 56,
-      hashOf({past(1).units[0], past(2).units[0], current_.count}) >> 56,
-      current_.count < 2 ? unread_[0] * 8 + std::min<std::size_t>(sinceCall_, 7)
-                         : hashOf({current_.units[0], current_.units[1], current_.count}) >> 56,
-      std::min<std::size_t>(static_cast<std::size_t>(confidence * 16), 15),
-      hashOf({current_.isLabel, arguments_, std::min<std::size_t>(sinceCall_, 8)}) >> 56,
-      hashOf({current_.units[0], current_.units[2], unread_[0], unread_[1]}) >> 56};
+      hashOf({past(1).units[0], past(2).units[0], current_.count}) >> 56};
   BlendedSymbolModel& model = *models_[unit];
   std::array<std::span<const float>, 2> forecasts = {chances, std::span<const float>{}};
   if (unit == kOperation) forecasts[1] = forecastOperation();
