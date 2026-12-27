@@ -18,9 +18,9 @@
 
 #include "core/bytes.h"
 #include "core/codec.h"
+#include "core/hash.h"
 #include "core/input/tar.h"
 #include "core/model/byte_network.h"
-#include "core/hash.h"
 #include "core/model/context_predictor.h"
 #include "core/model/match_model.h"
 #include "core/model/mixer_layer.h"
