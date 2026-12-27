@@ -15,11 +15,11 @@ file is needed to decode an archive.
 | `osdb` | 10,085,684 | 76 | 0.429 | 23,535,849 | 0.055 | 183,731,008 |
 | `reymont` | 6,627,202 | 515,267 | 399.780 | 16,577 | 353.657 | 18,739 |
 | `samba` | 21,606,400 | 1,449,712 | 491.066 | 43,999 | 467.444 | 46,222 |
-| `sao` | 7,251,944 | 1,806,640 | 10.702 | 677,613 | 11.671 | 621,381 |
+| `sao` | 7,251,944 | 1,806,541 | 11.215 | 646,653 | 11.432 | 634,365 |
 | `webster` | 41,458,703 | 4,108,980 | 530.237 | 78,189 | 495.215 | 83,719 |
 | `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
 | `xml` | 5,345,280 | 210,513 | 249.994 | 21,382 | 214.417 | 24,929 |
-| **Total** | **211,938,580** | **19,606,432** | | | | |
+| **Total** | **211,938,580** | **19,606,333** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
@@ -50,7 +50,7 @@ The last column is the original measurement with only the shared core enabled.
 | `osdb` | 76 | 0 | 2,139,972 |
 | `reymont` | 533,231 | 17,964 | 825,270 |
 | `samba` | 1,502,164 | 52,452 | 2,825,991 |
-| `sao` | 1,817,625 | 10,985 | 4,326,252 |
+| `sao` | 1,817,625 | 11,084 | 4,326,252 |
 | `webster` | 4,267,254 | 158,274 | 5,275,554 |
 | `x-ray` | 3,396,052 | 1,489 | 3,604,154 |
 | `xml` | 214,146 | 3,633 | 280,901 |
@@ -424,6 +424,7 @@ the same way when unpacking. The few places where the original program did somet
 - **Positions** use the local density of stars and the area of the sky at each declination.
   The average spacing in right ascension scales with the width of each new strip.
   For close pairs, the first star helps predict the separation and spectrum of the second.
+  The first bit of the brightness code splits the usual range at magnitude 8.5.
   The spectral type also depends on brightness and the star’s latitude in the Galaxy.
 - **`MotionModel`** uses location, spectrum and brightness to predict both components of
   motion together. For close pairs it also considers whether the two stars are
