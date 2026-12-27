@@ -1,6 +1,8 @@
 #include "files/mozilla/relocation_coder.h"
 
 #include <algorithm>
+#include <bit>
+#include <numeric>
 
 #include "core/hash.h"
 
@@ -63,6 +65,122 @@ void RelocationCoder::code(std::vector<Relocation>& relocations, const Library& 
   }
 }
 
+// Sorting depends only on the symbols. Each group with one symbol can be
+// permuted independently, and most groups need no correction at all.
+void RelocationCoder::codeOrder(std::vector<Relocation>& records, std::span<const uint32_t> positions) {
+  const auto ordered = records;
+  std::vector<uint32_t> actual(records.size()), index(records.size()), ranks(records.size());
+  std::iota(actual.begin(), actual.end(), 0u);
+  std::ranges::stable_sort(actual, {}, [&](uint32_t i) { return ordered[i].symbol; });
+  for (uint32_t i = 0; i < actual.size(); ++i) index[actual[i]] = i;
+  for (uint32_t i = 0; i < positions.size(); ++i) ranks[i] = index[positions[i]];
+  for (std::size_t first = 0; first < actual.size();) {
+    std::size_t end = first;
+    bool displaced = false;
+    while (end < actual.size() && ordered[actual[first]].symbol == ordered[actual[end]].symbol) {
+      displaced |= ranks[actual[end]] != end;
+      ++end;
+    }
+    const auto entries = std::span(actual).subspan(first, end - first);
+    if (entries.size() > 1 && coder_.codeEvenly(displaced, 1)) {
+      codePermutation(records, ordered, ranks, entries, static_cast<uint32_t>(first));
+    } else {
+      for (const auto i : entries) records[i] = ordered[i];
+    }
+    first = end;
+  }
+}
+
+void RelocationCoder::codePermutation(std::vector<Relocation>& records,
+                                      const std::vector<Relocation>& ordered,
+                                      const std::vector<uint32_t>& ranks, std::span<const uint32_t> entries,
+                                      uint32_t first) {
+  const auto n = static_cast<uint32_t>(entries.size());
+  std::vector<bool> used(n);
+  uint32_t low = 0, high = 0, expected = 0;
+  uint32_t run = 0;
+  uint64_t recent = 0;
+  for (uint32_t i = 0; i < n; ++i) {
+    const std::size_t slot = entries[i];
+    const uint32_t rank = ranks[slot] - first;
+    // Expect the next unused entry following the last one we chose.
+    uint32_t j = expected;
+    while (j < n && used[j]) ++j;
+    if (j >= n) j = low;
+    const uint32_t shift = j > i ? j - i : i - j;
+    const auto bucket = [](uint32_t x) { return static_cast<uint64_t>(std::bit_width(x)); };
+    const uint64_t width = bucket(n);
+    const uint64_t relation = (j > i) + (j == i) * 2u + (j == low) * 4u + (j == high) * 8u;
+    const uint64_t history = recent & 0xFFFFFF;
+    const uint64_t size = std::min(run, 15u);
+    const uint64_t moves = bucket(high - low);
+    const std::array<std::optional<uint64_t>, 12> facts = {relation,
+                                                           hashOf({relation, size}),
+                                                           hashOf({width, relation, size}),
+                                                           hashOf({relation, bucket(shift)}),
+                                                           hashOf({relation, moves}),
+                                                           hashOf({size, bucket(shift)}),
+                                                           recent & 255,
+                                                           recent & 65535,
+                                                           history,
+                                                           recent & 0xFFFFFFFF,
+                                                           hashOf({relation, size, recent & 255}),
+                                                           hashOf({ordered[entries[j]].symbol, size})};
+    const std::array<std::size_t, 3> aspects = {size, relation, width};
+    orderModel_.begin(facts, {}, aspects);
+    // Interleave positive and negative distances. Leave the last code for
+    // more distant entries, and skip all values ruled out by earlier choices.
+    const auto offsetCode = [&](uint32_t pos) { return pos >= j ? (pos - j) * 2 : (j - pos) * 2 - 1; };
+    const uint32_t delta = offsetCode(rank);
+    std::array<bool, 512> possible{};
+    const auto allow = [&](uint32_t code) {
+      for (uint32_t b = 256 + code; b; b >>= 1) possible[b] = true;
+    };
+    const uint32_t begin = j > 127 ? j - 127 : 0;
+    const uint32_t end = std::min(n, j + 128);
+    uint32_t options = 0;
+    for (uint32_t pos = begin; pos < end; ++pos) {
+      if (used[pos]) continue;
+      allow(offsetCode(pos));
+      ++options;
+    }
+    if (n - i > options) allow(255);
+    const uint32_t code = coder_.codePossible(orderModel_, std::min(delta, 255u), possible);
+    uint32_t value = 0;
+    if (code == 255) {
+      std::vector<uint32_t> remaining;
+      remaining.reserve(n - i - options);
+      uint32_t chosen = 0;
+      for (uint32_t pos = low; pos < n; ++pos) {
+        if (used[pos] || (pos >= begin && pos < end)) continue;
+        if (pos == rank) chosen = static_cast<uint32_t>(remaining.size());
+        remaining.push_back(pos);
+      }
+      // All remaining positions outside this window have equal weight.
+      std::size_t from = 0, to = remaining.size();
+      while (to > from + 1) {
+        const auto mid = from + (to - from) / 2;
+        const auto chance = static_cast<Probability>(((to - mid) * 4294967296ULL) / (to - from));
+        if (coder_.codeBit(chosen >= mid, chance))
+          from = mid;
+        else
+          to = mid;
+      }
+      value = remaining[from];
+    } else {
+      value = (code & 1) ? j - (code + 1) / 2 : j + code / 2;
+    }
+
+    records[slot] = ordered[entries[value]];
+    used[value] = 1;
+    while (low < n && used[low]) ++low;
+    high = std::max(high, value + 1);
+    expected = value + 1;
+    recent = (recent << 8) | code;
+    run = code == 0 ? run + 1 : 0;
+  }
+}
+
 uint32_t RelocationCoder::codeUnit(BlendedSymbolModel& model, uint32_t value,
                                    std::initializer_list<uint64_t> contexts,
                                    std::array<std::optional<uint32_t>, kMatches> hints) {
@@ -77,7 +195,7 @@ uint32_t RelocationCoder::codeUnit(BlendedSymbolModel& model, uint32_t value,
     longest = i * 16 + 1 + std::min<std::size_t>(matches_[i].length / 2, 14);
   }
   const std::array<std::size_t, 1> aspects = {longest};
-  model.begin(std::span(all).first(count), weighted, aspects);
+  model.begin(all, weighted, aspects);
   return coder_.codeWith(model, value);
 }
 

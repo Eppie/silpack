@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
+#include <span>
 #include <unordered_map>
 #include <vector>
 
@@ -25,6 +26,9 @@ class RelocationCoder {
 
   /// `relocations` must have the right size already. `constants` are the contents of .rconst.
   void code(std::vector<Relocation>& relocations, const Library& library, ByteView constants);
+
+  /// Restore the exact input to the linker after coding the more regular guess.
+  void codeOrder(std::vector<Relocation>& records, std::span<const std::uint32_t> positions);
 
  private:
   static constexpr std::size_t kSections = 32;
@@ -67,6 +71,11 @@ class RelocationCoder {
   const Past& past(std::size_t age) const { return history_[history_.size() - age]; }
   /// The string behind the one that starts at an address.
   std::optional<std::uint64_t> nextString(std::uint64_t address) const;
+
+  void codePermutation(std::vector<Relocation>& records, const std::vector<Relocation>& ordered,
+                       const std::vector<std::uint32_t>& ranks, std::span<const std::uint32_t> entries,
+                       std::uint32_t first);
+  BlendedSymbolModel orderModel_{{.bits = 8, .contexts = 12, .aspects = {16, 16, 33}, .tableBits = 15}};
 
   SymbolCoder& coder_;
   BlendedSymbolModel gaps_, sections_, kinds_, steps_;

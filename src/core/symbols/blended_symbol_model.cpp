@@ -33,12 +33,14 @@ BlendedSymbolModel::BlendedSymbolModel(const Options& options)
       trust_(options.contexts),
       hints_(options.hints),
       hintChances_(options.hints * Hint::kGroups * 8 * 2),
-      inputs_(roundUp(options.contexts * ContextPredictor::kInputs + options.hints * kHintInputs + 1)),
+      inputs_(roundUp(options.contexts * ContextPredictor::kInputs + options.hints * kHintInputs + 1 +
+                      options.forecasts * 2)),
       aspectValues_(options.aspects.size()),
       results_(roundUp(options.aspects.size() + 2)),
       refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
       lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)) {
-  for (std::size_t i = 0; i < options.contexts; ++i) contexts_.emplace_back(false, options.tableBits);
+  for (std::size_t i = 0; i < options.contexts; ++i)
+    contexts_.emplace_back(false, options.tableBits, options.forecasts ? 8 : 2);
   const float firstWeight = 0.6f / static_cast<float>(options.contexts + 1);
   mixers_.emplace_back(inputs_.size(), 256, firstWeight);
   mixers_.emplace_back(inputs_.size(), (options.contexts + 1) * 8, firstWeight);
@@ -50,7 +52,9 @@ BlendedSymbolModel::BlendedSymbolModel(const Options& options)
 }
 
 void BlendedSymbolModel::begin(std::span<const std::optional<std::uint64_t>> contexts,
-                               std::span<const Hint> hints, std::span<const std::size_t> aspects) {
+                               std::span<const Hint> hints, std::span<const std::size_t> aspects,
+                               std::span<const std::span<const float>> forecasts) {
+  forecasts_ = forecasts;
   for (std::size_t i = 0; i < contexts_.size(); ++i) {
     contexts_[i].setContext(contexts[i] ? std::optional(hashOf({i, *contexts[i]})) : std::nullopt);
   }
@@ -98,7 +102,26 @@ void BlendedSymbolModel::predict() {
   toLogits(std::span(inputs_).first(trust_.size() * ContextPredictor::kInputs));
   for (std::size_t i = 0; i < trust_.size(); ++i) inputs_[i * ContextPredictor::kInputs] *= trust_[i];
   addHints(next);
-  next[hints_.size() * kHintInputs] = kBias;
+  next += hints_.size() * kHintInputs;
+  *next++ = kBias;
+  for (const auto forecast : forecasts_) {
+    if (forecast.empty()) {
+      next[0] = next[1] = 0;
+      next += 2;
+      continue;
+    }
+    // Restrict the forecast to the values with the right leading bits.
+    const std::size_t half = std::size_t{1} << (bits_ - bitsSeen_ - 1);
+    const std::size_t start = (partial_ - (std::size_t{1} << bitsSeen_)) * 2 * half;
+    float zeros = 1e-7f, ones = 1e-7f;
+    for (std::size_t i = start; i < start + half; ++i) {
+      zeros += forecast[i];
+      ones += forecast[i + half];
+    }
+    next[0] = naturalLog(ones / zeros);
+    next[1] = (ones / (ones + zeros) - 0.5f) * 2.0f;
+    next += 2;
+  }
 
   const auto position = static_cast<std::size_t>(bitsSeen_);
   results_[0] = mixers_[0].mix(inputs_, partial_);
@@ -121,7 +144,13 @@ void BlendedSymbolModel::predict() {
 }
 
 void BlendedSymbolModel::update(int bit) {
-  for (Mixer& mixer : mixers_) mixer.update(inputs_, bit, boostedRate(mixer, kFirstRate));
+  // With extra forecasts, the mixers settle on smaller updates after enough training.
+  for (Mixer& mixer : mixers_) {
+    float rate = boostedRate(mixer, kFirstRate);
+    if (!forecasts_.empty())
+      rate *= 0.2f + 0.8f / (1.0f + static_cast<float>(mixer.timesTrained()) / 12000.0f);
+    mixer.update(inputs_, bit, rate);
+  }
   for (Mixer& mixer : mainMixers_) mixer.update(results_, bit, kSecondRate);
   for (Refiner& refiner : refiners_) refiner.update(bit);
   lastMixer_.update(opinions_, bit, kLastRate);

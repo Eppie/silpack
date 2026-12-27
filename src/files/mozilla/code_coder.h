@@ -10,8 +10,12 @@
 #include <vector>
 
 #include "core/hash.h"
+#include "core/model/sequence_network.h"
 #include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/mozilla/field_match.h"
+#include "files/mozilla/field_scores.h"
+#include "files/mozilla/register_forecast.h"
 
 namespace silpack::mozilla {
 
@@ -60,7 +64,7 @@ class CodeCoder {
  private:
   static constexpr std::size_t kMaxUnits = 10;
   static constexpr std::size_t kRegisters = 32;
-  static constexpr std::size_t kMatches = 2;
+  static constexpr std::size_t kMatches = 4;
 
   // The kinds of units. Each has a model.
   enum Unit : std::size_t {
@@ -99,8 +103,9 @@ class CodeCoder {
     std::uint8_t resolved = 0;    // the first of these branches
     std::uint64_t operation = 0;  // hash of what it does, without its registers and constants
     std::uint64_t registers = 0;
-    std::uint64_t all = 0;   // hash of everything
-    std::size_t callee = 0;  // the number of the procedure that it calls, or 0
+    std::uint64_t skeleton = 0;  // omits registers and addresses
+    std::uint64_t all = 0;       // hash of everything
+    std::size_t callee = 0;      // the number of the procedure that it calls, or 0
   };
 
   // A procedure that code in the same library may call directly.
@@ -114,6 +119,7 @@ class CodeCoder {
   // The last place where the latest instructions occurred before.
   struct Match {
     std::size_t minLength = 0;
+    bool ignoresRegisters = false;
     std::vector<std::uint32_t> lastSeen;
     std::size_t position = 0;  // 0 for none
     std::size_t length = 0;
@@ -174,6 +180,54 @@ class CodeCoder {
   SymbolCoder& coder_;
   std::array<std::optional<BlendedSymbolModel>, kUnits> models_;
   Contexts contexts_;
+
+  // Each step of the network predicts an instruction field. It sees the earlier fields
+  // and facts about the registers, branches and the instructions that came before.
+  std::span<const float> forecast(Unit unit);
+  static constexpr std::uint32_t kValues = 256;
+  static constexpr std::uint32_t kFactValues = 2048;
+  static constexpr std::uint32_t kTokens = kUnits * (kValues + 1) + 16 * kFactValues;
+  SequenceNetwork network_{
+      {.tokens = kTokens, .cells = 192, .horizon = 64, .rate = 0.002f, .outputRate = 0.025f}};
+  std::array<std::size_t, kUnits> outputs_{};
+  std::vector<std::uint32_t> tokens_;
+
+  // This network sees entire instructions, so the same number of steps covers
+  // several times as much code.
+  SequenceNetwork operationNetwork_{
+      {.tokens = 32768, .cells = 192, .horizon = 48, .rate = 0.002f, .outputRate = 0.02f}};
+  std::size_t operationOutput_ = operationNetwork_.addOutput(64);
+  std::span<const float> forecastOperation();
+  std::span<const float> forecastRegister(Unit unit);
+  RegisterForecast registers_;
+  struct Offset {
+    std::uint64_t base = 0;
+    std::uint32_t offset = 0, clock = 0, op = 0, reg = 0;
+  };
+  std::array<Offset, 1024> offsets_{};
+  FieldScores<64, 28> offsetScores_;
+  FieldMatch<64> offsetMatch_;
+  std::span<const float> offsetChances_;
+  std::span<const float> forecastOffset();
+
+  static constexpr std::size_t kCandidates = 96;
+  struct SlotUse {
+    std::uint32_t reg = 32;
+    std::size_t latest = 0, count = 0;
+    bool included = false;
+  };
+  std::vector<SlotUse> slotUse_;
+  std::vector<std::size_t> recentSlots_;
+  std::vector<std::size_t> candidates_;
+  FieldScores<kCandidates, 24> slotScores_;
+  std::span<const float> slotChances_;
+  std::array<float, kValues> slotForecast_{};
+  void chooseSlots(std::uint32_t a, std::span<const Hint> guesses, std::uint64_t owner);
+  std::span<const float> forecastSlot(Unit unit);
+  void rememberSlot(std::uint32_t id, std::uint32_t reg);
+  // The symbol table says which slot identities can occur in the library.
+  using Prefixes = std::array<bool, 512>;
+  std::vector<Prefixes> possible_;
 
   CodeSection* section_ = nullptr;
   std::unordered_map<std::uint32_t, std::uint32_t> slotOf_;  // by identity

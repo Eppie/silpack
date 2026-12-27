@@ -1,6 +1,7 @@
 #include "files/mozilla/code_coder.h"
 
 #include <algorithm>
+#include <bit>
 
 #include "core/hash.h"
 #include "files/mozilla/alpha.h"
@@ -18,6 +19,9 @@ constexpr int kMatchTableBits = 22;
 CodeCoder::CodeCoder(SymbolCoder& coder) : coder_(coder) {
   matches_[0].minLength = 4;
   matches_[1].minLength = 12;
+  matches_[2].minLength = 6;
+  matches_[3].minLength = 14;
+  matches_[2].ignoresRegisters = matches_[3].ignoresRegisters = true;
   for (Match& match : matches_) match.lastSeen.resize(std::size_t{1} << kMatchTableBits);
   history_.resize(16);
 }
@@ -25,6 +29,15 @@ CodeCoder::CodeCoder(SymbolCoder& coder) : coder_(coder) {
 void CodeCoder::code(CodeSection& section) {
   section_ = &section;
   slotOf_.clear();
+  slotUse_.assign(section.slots.size(), {});
+  recentSlots_.clear();
+  possible_.assign(257, {});
+  const auto allow = [&](uint32_t id) {
+    for (uint32_t high = (id >> 8) + 256; high; high >>= 1) possible_[256][high] = true;
+    for (uint32_t low = (id & 255) + 256; low; low >>= 1) possible_[id >> 8][low] = true;
+  };
+  allow(0xFFFF);
+  for (const auto& slot : section.slots) allow(slot.identity & 0xFFFF);
   for (std::size_t i = 0; i < section.slots.size(); ++i)
     slotOf_.emplace(section.slots[i].identity, static_cast<uint32_t>(i));
   isUsed_.assign(std::max<std::size_t>(section.slots.size(), 1), 0);
@@ -58,9 +71,11 @@ std::optional<Hint> CodeCoder::hintFrom(const Match& match, Unit unit) const {
   if (unit == kLabel) return Hint{guess.isLabel, group};
   if (unit == kResolved) return Hint{guess.resolved, group};
   if (unit > kResolved) return std::nullopt;
-  // The guess only makes sense if the instruction agrees up to here.
+  // Exact matches must agree up to this field. Matches on the instruction
+  // skeleton need only agree on the operation.
   const auto end = guess.units.begin() + static_cast<std::ptrdiff_t>(current_.count);
-  if (guess.count <= current_.count || !std::equal(guess.units.begin(), end, current_.units.begin()))
+  const auto compared = match.ignoresRegisters && current_.count > 0 ? guess.units.begin() + 1 : end;
+  if (guess.count <= current_.count || !std::equal(guess.units.begin(), compared, current_.units.begin()))
     return std::nullopt;
   return Hint{guess.units[current_.count], group};
 }
@@ -81,19 +96,32 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
                                                          {8, 18}, {8, 19}, {8, 18}, {8, 18}, {5, 14}, {8, 17},
                                                          {8, 18}, {8, 15}, {1, 17}, {8, 18}, {2, 14}, {1, 16},
                                                          {1, 18}, {4, 16}, {1, 16}, {2, 14}, {8, 14}}};
-  static constexpr std::array<std::size_t, 6> kAspects = {64, 64, 32, 256, 256, 256};
+  const bool slotField = unit == kSlotHigh || unit == kSlotLow;
+  const bool predicts = unit <= kLowByte || unit == kResolved || unit == kForward;
+  const bool registerField =
+      unit == kFirstRegister || unit == kSecondRegister || unit == kOperand || unit == kResult;
+  const bool offsetField = unit == kLowByte;
+  const std::size_t forecastCount =
+      std::size_t{predicts || slotField} + (registerField || offsetField || unit == kOperation);
+  // Integer operations use the operand byte for either a register or a literal.
+  const bool score = registerField && (unit != kOperand || current_.units[1] < 128);
+  static constexpr std::array<std::size_t, 9> kAspects = {64, 128, 32, 256, 256, 256, 16, 256, 256};
   if (!models_[unit]) {
     models_[unit].emplace(BlendedSymbolModel::Options{.bits = kShapes[unit].bits,
                                                       .contexts = contexts_.values().size(),
                                                       .hints = hints.size(),
                                                       .aspects = {kAspects.begin(), kAspects.end()},
-                                                      .tableBits = kShapes[unit].tableBits});
+                                                      .tableBits = kShapes[unit].tableBits,
+                                                      .forecasts = forecastCount});
+    if (predicts) outputs_[unit] = network_.addOutput(std::size_t{1} << kShapes[unit].bits);
   }
   std::size_t matched = 0;  // the length of the longest match that has a guess
   for (std::size_t i = 0; i < kMatches; ++i) {
     if (hints[i].value) matched = i * 32 + std::min<std::size_t>(matches_[i].length, 31);
   }
-  const std::array<std::size_t, 6> aspects = {
+  const auto chances = predicts ? forecast(unit) : slotField ? forecastSlot(unit) : std::span<const float>{};
+  const auto confidence = !chances.empty() ? *std::max_element(chances.begin(), chances.end()) : 0.0f;
+  const std::array<std::size_t, 9> aspects = {
       current_.count == 0 ? past(1).units[0] : std::size_t{current_.units[0]},
       matched,
       current_.count < 2 ? address_ / 4 % 4 + (std::min<std::size_t>(sinceCall_, 7)) * 4
@@ -101,12 +129,165 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
       hashOf({past(1).operation, current_.count}) >> 56,
       hashOf({past(1).units[0], past(2).units[0], current_.count}) >> 56,
       current_.count < 2 ? unread_[0] * 8 + std::min<std::size_t>(sinceCall_, 7)
-                         : hashOf({current_.units[0], current_.units[1], current_.count}) >> 56};
+                         : hashOf({current_.units[0], current_.units[1], current_.count}) >> 56,
+      std::min<std::size_t>(static_cast<std::size_t>(confidence * 16), 15),
+      hashOf({current_.isLabel, arguments_, std::min<std::size_t>(sinceCall_, 8)}) >> 56,
+      hashOf({current_.units[0], current_.units[2], unread_[0], unread_[1]}) >> 56};
   BlendedSymbolModel& model = *models_[unit];
-  model.begin(contexts_.values(), hints, aspects);
-  value = coder_.codeWith(model, value);
+  std::array<std::span<const float>, 2> forecasts = {chances, std::span<const float>{}};
+  if (unit == kOperation) forecasts[1] = forecastOperation();
+  if (score) forecasts[1] = forecastRegister(unit);
+  if (offsetField) forecasts[1] = forecastOffset();
+  model.begin(contexts_.values(), hints, aspects, std::span(forecasts).first(forecastCount));
+  if (slotField) {
+    value = coder_.codePossible(model, value, possible_[unit == kSlotHigh ? 256 : current_.units[3]]);
+  } else {
+    value = coder_.codeWith(model, value);
+  }
+  if (unit == kOperation) operationNetwork_.learn(value);
+  if (score) registers_.learn(value);
+  if (offsetField) {
+    offsetScores_.learn(value);
+    offsetMatch_.learn(offsetChances_, value);
+    const uint32_t offset = (uint32_t{current_.units[3]} << 8) | value;
+    offsets_[(offset / 4) & 1023] = {values_[current_.units[2]], offset,
+                                     static_cast<uint32_t>(sinceStart_ + 1), current_.units[0],
+                                     current_.units[1]};
+  }
+  if (predicts) network_.learn(value);
+  tokens_.push_back(static_cast<uint32_t>(unit) * kValues + value);
   if (unit < kFirstOutside) current_.units[current_.count++] = static_cast<std::uint8_t>(value);
   return value;
+}
+
+std::span<const float> CodeCoder::forecastRegister(Unit unit) {
+  const uint32_t op = current_.units[0];
+  const bool hasFunction = isInteger(op) || isFloat(op) || op == kJump;
+  const uint32_t function = hasFunction ? current_.units[1] : 0;
+  const uint32_t a = current_.units[hasFunction ? 2 : 1];
+  const uint32_t second = current_.units[hasFunction ? 3 : 2];
+  const bool load = (op >= kLoadAddress && op <= 0x0C) || (op >= 0x28 && op < 0x2C);
+  const RegisterForecast::Field field = {op,
+                                         function,
+                                         unit == kFirstRegister ? 32 : a,
+                                         unit == kResult ? second / 8 : 32,
+                                         static_cast<uint32_t>(unit),
+                                         unit == kResult || (unit == kFirstRegister && load),
+                                         unit == kOperand};
+  return registers_.forecast(field);
+}
+
+// For loads, stores and address arithmetic, aligned displacements are much more
+// common. Judge the 64 multiples of four, and let the other models fill in the rest.
+std::span<const float> CodeCoder::forecastOffset() {
+  const uint32_t op = current_.units[0];
+  const uint32_t a = current_.units[1], b = current_.units[2];
+  const uint32_t high = uint32_t{current_.units[3]} << 8;
+  const bool stack = b == kStack;
+  const bool memory = op >= kLoadLong;
+  const bool store = op >= kStoreLong;
+  const uint64_t family = hashOf({op, stack, a == kProcedure});
+  const uint32_t previous = lastConstant_[b];
+  const uint32_t interval = std::min(static_cast<uint32_t>(sinceCall_), 12u);
+  const uint32_t start = std::min(static_cast<uint32_t>(sinceStart_), 20u);
+  const uint64_t base = values_[b];
+  const uint64_t kind = hashOf({op, a, b});
+  offsetMatch_.ask({op, a, b, family, stack, frameSize_, high, interval, previous, start, arguments_, kind,
+                    past(1).operation, past(1).registers, base, lastSlots_[0]});
+  for (uint32_t i = 0; i < 64; ++i) {
+    const uint32_t offset = high | i * 4;
+    const uint32_t delta = (offset - previous) & 0xFFFF;
+    const uint32_t fromEnd = (frameSize_ - offset) & 0xFFFF;
+    const uint32_t near = delta <= 64 || delta >= 0x10000 - 64 ? delta : 65;
+    const uint32_t relative = stack && fromEnd <= 128 ? fromEnd : 129;
+    const uint32_t frame = (offset < frameSize_) + 2u * (offset == frameSize_);
+    const uint32_t align = offset & 15;
+    const Offset& place = offsets_[(offset / 4) & 1023];
+    const bool seen = place.base == base && place.offset == offset && place.clock != 0;
+    const uint32_t age = seen ? std::min(static_cast<uint32_t>(sinceStart_) + 1 - place.clock, 32u) : 33;
+    const uint32_t writer = seen ? place.op : 0;
+    const float interaction = offsetMatch_.offer(
+        i, {i, near, relative, align, frame, age, writer, seen, seen ? place.reg : 32, offset == savedAt_[a],
+            hashOf({near, seen}), hashOf({relative, seen}), hashOf({near, age}), seen && place.reg == a,
+            offset == 0, static_cast<uint32_t>(std::bit_width(offset))});
+    offsetScores_.score(i,
+                        {hashOf({op, offset}),
+                         hashOf({kind, offset}),
+                         hashOf({family, offset}),
+                         hashOf({family, align}),
+                         hashOf({family, near}),
+                         hashOf({kind, near}),
+                         hashOf({family, a, offset}),
+                         hashOf({family, relative}),
+                         hashOf({family, frame, align}),
+                         hashOf({family, a, relative}),
+                         hashOf({family, writer, age}),
+                         hashOf({family, writer, seen && place.reg == a}),
+                         hashOf({family, seen, frame}),
+                         hashOf({family, a, offset == savedAt_[a]}),
+                         hashOf({stack, store, seen, align}),
+                         hashOf({family, interval, near}),
+                         hashOf({family, interval, relative}),
+                         hashOf({family, start, offset}),
+                         hashOf({family, a, frameSize_, offset}),
+                         hashOf({family, previous, offset}),
+                         hashOf({family, base, offset}),
+                         hashOf({family, base, near}),
+                         hashOf({memory, near, align}),
+                         hashOf({family, a, near, seen}),
+                         hashOf({family, near, frame}),
+                         hashOf({family, writer, near}),
+                         hashOf({family, offset, seen}),
+                         hashOf({family, a, seen})},
+                        interaction);
+  }
+  offsetChances_ = offsetScores_.probabilities(4);
+  return offsetChances_;
+}
+
+std::span<const float> CodeCoder::forecastOperation() {
+  const Past& p = past(1);
+  std::array<uint32_t, 16> tokens{};
+  std::size_t i = 0;
+  for (const uint64_t fact : std::array<uint64_t, 16>{
+           p.units[0], p.units[1], p.units[2], p.units[3], p.units[4], p.operation, p.registers, unread_[0],
+           unread_[1], arguments_, std::min<std::size_t>(sinceStart_, 32),
+           std::min<std::size_t>(sinceCall_, 16), std::min<std::size_t>(pending_.size(), 8), address_ / 4 % 4,
+           current_.isLabel, index() > 0 ? section_->words[index() - 1] >> 21 : 0}) {
+    tokens[i] = static_cast<uint32_t>(2048 * i + (hashOf({fact, i}) >> 53));
+    ++i;
+  }
+  operationNetwork_.advance(tokens);
+  return operationNetwork_.forecast(operationOutput_);
+}
+
+std::span<const float> CodeCoder::forecast(Unit unit) {
+  tokens_.push_back(kUnits * kValues + static_cast<uint32_t>(unit));
+  const auto opcode = current_.units[0];
+  const std::initializer_list<uint64_t> facts = {opcode,
+                                                 current_.units[1],
+                                                 current_.units[2],
+                                                 past(1).units[0],
+                                                 past(1).units[1],
+                                                 past(1).units[2],
+                                                 lastWritten_,
+                                                 writtenBefore_,
+                                                 unread_[0],
+                                                 unread_[1],
+                                                 arguments_,
+                                                 frameSize_,
+                                                 std::min<std::size_t>(sinceStart_, 40),
+                                                 std::min<std::size_t>(sinceCall_, 16),
+                                                 std::min<std::size_t>(pending_.size(), 8),
+                                                 address_ / 4 % 4};
+  uint32_t start = kUnits * (kValues + 1);
+  for (const uint64_t fact : facts) {
+    tokens_.push_back(start + static_cast<uint32_t>(hashOf({fact, start}) % kFactValues));
+    start += kFactValues;
+  }
+  network_.advance(tokens_);
+  tokens_.clear();
+  return network_.forecast(outputs_[unit]);
 }
 
 uint32_t CodeCoder::codeWord(uint32_t word) {
@@ -233,6 +414,20 @@ uint32_t CodeCoder::codeOperation(uint32_t operation) {
   contexts_.add({method_, std::min<std::size_t>(sinceStart_, 100)});
   contexts_.add({method_, operations_[3]});
   contexts_.add({method_ != 0, isCalled_, std::min<std::size_t>(sinceStart_, 30), p1.all});
+  const uint32_t raw = index() > 0 ? section_->words[index() - 1] : 0;
+  const uint32_t prefix = raw >> 26 >= kFirstBranch ? raw >> 21 : raw >> 16;
+  const bool padding = raw == kNoOperation1 || raw == kNoOperation2;
+  contexts_.add({prefix, place, call, label});
+  contexts_.add({padding, place, label, p1.operation});
+  contexts_.add({prefix, sinceStart_ == 0, p1.operation});
+  contexts_.add({p1.operation, values_[unread_[0]], label});
+  contexts_.add({p1.operation, values_[unread_[1]], label});
+  contexts_.add({label, call, place, pending_.empty(), arguments_});
+  contexts_.add({label, call, lastWritten_, unread_[0], arguments_});
+  contexts_.add({label, call, p1.operation, arguments_});
+  contexts_.add({operations_[3], arguments_, place});
+  contexts_.add({operations_[3], lastWritten_, unread_[0]});
+  contexts_.add({place, all_[3]});
   return codeUnit(kOperation, operation);
 }
 
@@ -401,12 +596,13 @@ std::optional<uint32_t> CodeCoder::codeCall(uint32_t distance) {
 
   const Past& last = past(1);
   const std::size_t previous = called_.empty() ? 0 : called_.front();
-  const std::array<uint64_t, 2> situations = {hashOf({all_[2], libraryStart_}),
+  const std::array<uint64_t, 4> situations = {hashOf({all_[2], libraryStart_}), hashOf({all_[1], previous}),
+                                              hashOf({arguments_, last.operation}),
                                               hashOf({previous, last.operation, arguments_})};
   std::array<Hint, kMatches> hints;
   for (std::size_t i = 0; i < kMatches; ++i) {
     std::size_t guess = 0;
-    if (matches_[1 - i].position > libraryStart_) guess = history_[matches_[1 - i].position].callee;
+    if (matches_[i ^ 1].position > libraryStart_) guess = history_[matches_[i ^ 1].position].callee;
     if (guess == 0) {
       const auto found = calleeAfter_.find(situations[i]);
       if (found != calleeAfter_.end()) guess = found->second;
@@ -589,6 +785,106 @@ uint32_t CodeCoder::codePointerPart(uint32_t value, uint32_t operation, uint32_t
   return ((high << 8 | codeByte(difference & 0xFF, high)) + expected) & 0xFFFF;
 }
 
+// A first use tends to be near the last first use. Repeated references tend to
+// be to a few recent slots. Estimate both probabilities together, using the symbol's
+// identity in other libraries too.
+void CodeCoder::chooseSlots(uint32_t a, std::span<const Hint> guesses, uint64_t owner) {
+  candidates_.clear();
+  const auto& slots = section_->slots;
+  const auto add = [&](std::size_t i) {
+    if (i < slots.size() && candidates_.size() < kCandidates && !slotUse_[i].included) {
+      slotUse_[i].included = true;
+      candidates_.push_back(i);
+    }
+  };
+  for (const auto& guess : guesses) {
+    if (!guess.value) continue;
+    const auto found = slotOf_.find(*guess.value);
+    if (found != slotOf_.end()) add(found->second);
+  }
+  for (std::size_t delta = 1; delta <= 8; ++delta) {
+    add(lastFirstUse_ + delta);
+    add(lastFirstUse_ - delta);
+    add(lastLocalSlot_ + delta);
+  }
+  for (const std::size_t slot : recentSlots_) add(slot);
+  const bool call = a == kProcedure;
+  for (uint32_t i = 0; i < candidates_.size(); ++i) {
+    const std::size_t pos = candidates_[i];
+    const auto& slot = slots[pos];
+    const auto& use = slotUse_[pos];
+    const bool local = slot.identity >= GlobalSlot::kUnnamed;
+    const auto id = slot.identity;
+    const uint64_t gap = index() - use.latest;
+    const uint64_t age = use.count ? std::min<std::size_t>(gap, 20) : 21;
+    const uint64_t level = use.count ? static_cast<uint64_t>(std::bit_width(gap)) : 30;
+    const uint64_t count = static_cast<uint64_t>(std::bit_width(use.count));
+    const uint64_t distance = pos - (local ? lastLocalSlot_ : lastFirstUse_);
+    const uint64_t near = distance + 16 <= 32 ? distance + 16 : 33;
+    const uint64_t predicted = id == guesses[0].value   ? 1
+                               : id == guesses[1].value ? 2
+                               : id == guesses[2].value ? 3
+                               : id == guesses[3].value ? 4
+                                                        : 0;
+    slotScores_.score(i, {hashOf({id, call}),
+                          hashOf({a, use.reg, local}),
+                          hashOf({predicted, firstUses_ & 15, call}),
+                          hashOf({call, local, near, count == 0}),
+                          hashOf({call, level, count}),
+                          hashOf({call, age}),
+                          hashOf({call, slot.owner == owner, owner == 0}),
+                          hashOf({call, local, level}),
+                          hashOf({id, arguments_}),
+                          hashOf({id, lastSlots_[0]}),
+                          hashOf({id, lastSlots_[1]}),
+                          hashOf({id, values_[16]}),
+                          hashOf({id, values_[17]}),
+                          hashOf({id, past(1).operation}),
+                          hashOf({id, all_[1]}),
+                          hashOf({id, method_}),
+                          hashOf({call, local, use.reg == a, count}),
+                          hashOf({predicted, age}),
+                          hashOf({call, age, arguments_}),
+                          hashOf({id, use.reg}),
+                          hashOf({call, near, level}),
+                          hashOf({predicted, call, use.reg == a}),
+                          hashOf({call, predicted, count}),
+                          hashOf({call, count, gap <= sinceStart_})});
+  }
+  if (!candidates_.empty()) slotChances_ = slotScores_.probabilities(1, candidates_.size());
+}
+
+std::span<const float> CodeCoder::forecastSlot(Unit unit) {
+  slotForecast_.fill(0.0f);
+  for (std::size_t i = 0; i < candidates_.size(); ++i) {
+    const auto id = section_->slots[candidates_[i]].identity & 0xFFFF;
+    if (unit == kSlotHigh) {
+      slotForecast_[id >> 8] += slotChances_[i];
+    } else if (id >> 8 == current_.units[3]) {
+      slotForecast_[id & 0xFF] += slotChances_[i];
+    }
+  }
+  return slotForecast_;
+}
+
+void CodeCoder::rememberSlot(uint32_t id, uint32_t reg) {
+  for (uint32_t i = 0; i < candidates_.size(); ++i) {
+    const std::size_t pos = candidates_[i];
+    slotUse_[pos].included = false;
+    if (section_->slots[pos].identity == id) slotScores_.learn(i);
+  }
+  const auto found = slotOf_.find(id);
+  if (found == slotOf_.end()) return;
+  const std::size_t pos = found->second;
+  SlotUse& use = slotUse_[pos];
+  use.reg = reg;
+  ++use.count;
+  use.latest = index();
+  if (use.count > 1) std::erase(recentSlots_, pos);
+  recentSlots_.insert(recentSlots_.begin(), pos);
+  if (recentSlots_.size() > kCandidates) recentSlots_.pop_back();
+}
+
 uint32_t CodeCoder::codeSlot(uint32_t value, uint32_t a) {
   constexpr uint32_t kNoSlot = 0xFFFF;
   const auto& slots = section_->slots;
@@ -656,8 +952,10 @@ uint32_t CodeCoder::codeSlot(uint32_t value, uint32_t a) {
     }
     return codeUnit(unit, byte, hints);
   };
+  chooseSlots(a, guesses, owner);
   const uint32_t high = codeByte(kSlotHigh, identity >> 8, 0x100);
   const uint32_t coded = high << 8 | codeByte(kSlotLow, identity & 0xFF, high);
+  rememberSlot(coded, a);
   lastSlots_ = {coded, lastSlots_[0], lastSlots_[1]};
   for (const uint64_t situation : situations) {
     auto& known = slotsAfter_[situation];
@@ -775,6 +1073,8 @@ std::size_t CodeCoder::codeOtherFunction(std::size_t number, bool wasSkipped) {
 }
 
 void CodeCoder::beginProcedure() {
+  registers_.reset();
+  offsets_ = {};
   for (uint32_t r = 0; r < kRegisters; ++r) values_[r] = hashOf({r, 0x55});
   unread_ = {kZero, kZero};
   savedAt_.fill(0);
@@ -789,6 +1089,7 @@ void CodeCoder::finishWord(uint32_t word) {
   const uint32_t operation = word >> 26, a = field(word, 21, 5), b = field(word, 16, 5);
   if (operation == kBranch || (operation == kJump && field(word, 14, 2) != 1)) ended_ = true;
   updateValues(word);
+  registers_.observe(word);
   ++sinceStart_;
   ++sinceCall_;
   if (operation == kBranchToProcedure || (operation == kJump && field(word, 14, 2) == 1)) {
@@ -808,14 +1109,17 @@ void CodeCoder::finishWord(uint32_t word) {
   current_.all = 0;
   for (std::size_t i = 0; i < current_.count; ++i) current_.all = hashOf({current_.all, current_.units[i]});
   if (operation >= kFirstBranch) current_.all = hashOf({operation, a});
+  current_.skeleton = hashOf(
+      {current_.operation, a == kZero, a == kProcedure, a == kStack, operation < kFirstBranch && b == kZero});
   history_.push_back(current_);
   for (Match& match : matches_) updateMatch(match);
 }
 
 void CodeCoder::updateMatch(Match& match) {
+  const auto key = [&](const Past& word) { return match.ignoresRegisters ? word.skeleton : word.all; };
   const std::size_t size = history_.size();
   if (match.position > 0) {
-    if (history_[match.position].all == history_.back().all) {
+    if (key(history_[match.position]) == key(history_.back())) {
       ++match.length;
       if (match.length > 16) match.misses = 0;
     } else {
@@ -826,12 +1130,12 @@ void CodeCoder::updateMatch(Match& match) {
     if (match.misses > 8) match.position = 0;
   }
   uint64_t hash = 0;
-  for (std::size_t age = 1; age <= match.minLength; ++age) hash = hashOf({hash, past(age).all});
+  for (std::size_t age = 1; age <= match.minLength; ++age) hash = hashOf({hash, key(past(age))});
   uint32_t& lastSeen = match.lastSeen[hash >> (64 - kMatchTableBits)];
   if (lastSeen > 0 && (match.position == 0 || match.length < match.minLength)) {
     std::size_t length = 0;
     while (length < 64 && lastSeen > length &&
-           history_[lastSeen - 1 - length].all == history_[size - 1 - length].all)
+           key(history_[lastSeen - 1 - length]) == key(history_[size - 1 - length]))
       ++length;
     if (length >= match.minLength) {
       match.position = lastSeen;
