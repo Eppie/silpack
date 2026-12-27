@@ -21,18 +21,27 @@ constexpr float kFirstKeepBias = 1.0f;
 constexpr float kMaxInput = 20.0f;
 constexpr float kMinLogit = -30.0f;
 
-/// The sum of a[i] * b[i]. `count` must be a multiple of 16.
-float dotProduct(const float* a, const float* b, std::size_t count) {
-  Float4 s0 = Float4::zero(), s1 = s0, s2 = s0, s3 = s0;
+// Multiply one or two rows by the same vector. Keep the same four partial
+// sums and reduction order for each row. The vector length is a multiple of 16.
+template <std::size_t Rows>
+std::array<float, Rows> dotProducts(std::array<const float*, Rows> rows, const float* x, std::size_t count) {
+  std::array<std::array<Float4, 4>, Rows> partial{};
   for (std::size_t i = 0; i < count; i += 16) {
-    s0 = s0.plusProduct(Float4::load(a + i), Float4::load(b + i));
-    s1 = s1.plusProduct(Float4::load(a + i + 4), Float4::load(b + i + 4));
-    s2 = s2.plusProduct(Float4::load(a + i + 8), Float4::load(b + i + 8));
-    s3 = s3.plusProduct(Float4::load(a + i + 12), Float4::load(b + i + 12));
+    for (std::size_t j = 0; j < 4; ++j) {
+      const auto at = i + 4 * j;
+      const auto v = Float4::load(x + at);
+      for (std::size_t r = 0; r < Rows; ++r)
+        partial[r][j] = partial[r][j].plusProduct(Float4::load(rows[r] + at), v);
+    }
   }
-  std::array<float, 4> sums;
-  ((s0 + s1) + (s2 + s3)).store(sums.data());
-  return (sums[0] + sums[1]) + (sums[2] + sums[3]);
+  std::array<float, Rows> products;
+  for (std::size_t r = 0; r < Rows; ++r) {
+    const auto& a = partial[r];
+    std::array<float, 4> sums;
+    ((a[0] + a[1]) + (a[2] + a[3])).store(sums.data());
+    products[r] = (sums[0] + sums[1]) + (sums[2] + sums[3]);
+  }
+  return products;
 }
 
 /// Adds factor * x to y.
@@ -43,23 +52,34 @@ void addScaled(float factor, const float* x, float* y, std::size_t count) {
   }
 }
 
-/// Adds the rows of a matrix to y, each times its factor. The rows are `stride` apart.
+// Read the original weight once for both the state error and the weight update.
+void learnRow(float error, float rate, const float* state, float* weights, float* into, std::size_t count) {
+  const auto e = Float4::all(error);
+  const auto scaled = Float4::all(error * rate);
+  for (std::size_t i = 0; i < count; i += 4) {
+    const auto w = Float4::load(weights + i);
+    Float4::load(into + i).plusProduct(e, w).store(into + i);
+    w.plusProduct(scaled, Float4::load(state + i)).store(weights + i);
+  }
+}
+
+constexpr std::size_t kRows = 8;
+
+/// Add weighted rows of a matrix to y, loading and storing y only once per batch.
 void addRows(std::span<const float> factors, const float* matrix, std::size_t stride, float* y,
              std::size_t count) {
-  // Four at a time, to load and store y less often.
-  for (std::size_t j = 0; j < factors.size(); j += 4) {
+  std::size_t j = 0;
+  for (; j + kRows <= factors.size(); j += kRows) {
     const float* const row = matrix + j * stride;
-    const Float4 f0 = Float4::all(factors[j]), f1 = Float4::all(factors[j + 1]);
-    const Float4 f2 = Float4::all(factors[j + 2]), f3 = Float4::all(factors[j + 3]);
+    std::array<Float4, kRows> f;
+    for (std::size_t k = 0; k < kRows; ++k) f[k] = Float4::all(factors[j + k]);
     for (std::size_t i = 0; i < count; i += 4) {
-      Float4::load(y + i)
-          .plusProduct(f0, Float4::load(row + i))
-          .plusProduct(f1, Float4::load(row + stride + i))
-          .plusProduct(f2, Float4::load(row + 2 * stride + i))
-          .plusProduct(f3, Float4::load(row + 3 * stride + i))
-          .store(y + i);
+      auto sum = Float4::load(y + i);
+      for (std::size_t k = 0; k < kRows; ++k) sum = sum.plusProduct(f[k], Float4::load(row + k * stride + i));
+      sum.store(y + i);
     }
   }
+  for (; j < factors.size(); ++j) addScaled(factors[j], matrix + j * stride, y, count);
 }
 
 float gate(float input) { return logistic(std::clamp(input, -kMaxInput, kMaxInput)); }
@@ -221,7 +241,7 @@ std::span<const float> SequenceNetwork::forecast(std::size_t output) {
   const Output& o = outputs_[output];
   float* const p = chances_.data();
   for (std::size_t i = 0; i < o.values; ++i)
-    p[i] = dotProduct(&o.weights[i * cells_], state_.data(), cells_) + o.biases[i];
+    p[i] = dotProducts<1>({&o.weights[i * cells_]}, state_.data(), cells_)[0] + o.biases[i];
   const float highest = *std::max_element(p, p + o.values);
   for (std::size_t i = 0; i < o.values; ++i) p[i] = exponential(std::max(p[i] - highest, kMinLogit));
   float sum = 0.0f;
@@ -238,8 +258,7 @@ void SequenceNetwork::learn(std::uint32_t value) {
     const float error = (i == value ? 1.0f : 0.0f) - chances_[i];
     if (std::abs(error) < kMinError) continue;
     float* const weights = &o.weights[i * cells_];
-    addScaled(error, weights, outputError_.data(), cells_);
-    addScaled(error * outputRate_, state_.data(), weights, cells_);
+    learnRow(error, outputRate_, state_.data(), weights, outputError_.data(), cells_);
     o.biases[i] += error * outputRate_;
   }
   if (stepsMade_ > 0) addScaled(1.0f, outputError_.data(), steps_[stepsMade_ - 1].error.data(), cells_);
@@ -256,7 +275,8 @@ std::span<const float> SequenceNetwork::forecastAmong(std::span<const std::uint3
   itemChances_.resize(items.size());
   float* const p = itemChances_.data();
   for (std::size_t i = 0; i < items.size(); ++i)
-    p[i] = dotProduct(&items_.weights[items[i] * cells_], state_.data(), cells_) + items_.biases[items[i]];
+    p[i] = dotProducts<1>({&items_.weights[items[i] * cells_]}, state_.data(), cells_)[0] +
+           items_.biases[items[i]];
   const float highest = items.empty() ? 0.0f : *std::max_element(p, p + items.size());
   float sum = 0.0f;
   for (std::size_t i = 0; i < items.size(); ++i) {
@@ -274,8 +294,7 @@ void SequenceNetwork::learnAmong(std::size_t chosen) {
     if (std::abs(error) < kMinError) continue;
     if (lastItems_[i] < sharedItems_.size()) sharedItems_[lastItems_[i]] = 1;
     float* const weights = &items_.weights[lastItems_[i] * cells_];
-    addScaled(error, weights, outputError_.data(), cells_);
-    addScaled(error * outputRate_, state_.data(), weights, cells_);
+    learnRow(error, outputRate_, state_.data(), weights, outputError_.data(), cells_);
     items_.biases[lastItems_[i]] += error * outputRate_;
   }
   if (stepsMade_ > 0) addScaled(1.0f, outputError_.data(), steps_[stepsMade_ - 1].error.data(), cells_);
@@ -283,7 +302,28 @@ void SequenceNetwork::learnAmong(std::size_t chosen) {
 
 void SequenceNetwork::learnFromSteps() {
   std::vector<float> error(cells_);
-  for (; stepsMade_ > 0; --stepsMade_) goBack(steps_[stepsMade_ - 1], error);
+  // Propagating errors uses the weights, not their accumulated gradients.
+  // Keep a few steps of input gradients and update the large recurrent
+  // matrix in batches, still adding in reverse chronological order.
+  const std::size_t stride = 3 * cells_;
+  std::vector<float> inputs(kRows * stride);
+  while (stepsMade_ > 0) {
+    const auto count = std::min(kRows, stepsMade_);
+    for (std::size_t s = 0; s < count; ++s)
+      goBack(steps_[stepsMade_ - 1 - s], error, inputs.data() + s * stride);
+    for (std::size_t i = 0; i < cells_; ++i) {
+      std::array<float, kRows> before, kept;
+      for (std::size_t s = 0; s < count; ++s) {
+        const Step& step = steps_[stepsMade_ - 1 - s];
+        before[s] = step.before[i];
+        kept[s] = step.kept[i];
+      }
+      float* row = fromCells_.gradients.data() + i * stride;
+      addRows(std::span(before).first(count), inputs.data(), stride, row, 2 * cells_);
+      addRows(std::span(kept).first(count), inputs.data() + 2 * cells_, stride, row + 2 * cells_, cells_);
+    }
+    stepsMade_ -= count;
+  }
 
   averagesFade_ *= kAveragesDecay;
   squaresFade_ *= kSquaresDecay;
@@ -298,27 +338,30 @@ void SequenceNetwork::learnFromSteps() {
   tokensToTrain_.clear();
 }
 
-void SequenceNetwork::goBack(const Step& step, std::vector<float>& error) {
+void SequenceNetwork::goBack(const Step& step, std::vector<float>& error, float* d) {
   const std::size_t n = cells_;
   const float* const weights = fromCells_.values.data();
-  float* const gradients = fromCells_.gradients.data();
   float* const e = error.data();
-  float* const d = input_.data();  // how the input should have been different
   addScaled(1.0f, step.error.data(), e, n);
   for (std::size_t i = 0; i < n; ++i) {
     d[i] = e[i] * (step.content[i] - step.before[i]) * step.update[i] * (1.0f - step.update[i]);
     d[2 * n + i] = e[i] * step.update[i] * (1.0f - step.content[i] * step.content[i]);
     e[i] *= 1.0f - step.update[i];
   }
-  for (std::size_t i = 0; i < n; ++i) {
-    const float kept = dotProduct(&weights[i * 3 * n + 2 * n], d + 2 * n, n);
-    d[n + i] = kept * step.before[i] * step.keep[i] * (1.0f - step.keep[i]);
-    e[i] += kept * step.keep[i];
+  for (std::size_t i = 0; i < n; i += 2) {
+    const float* row = weights + i * 3 * n + 2 * n;
+    const auto kept = dotProducts<2>({row, row + 3 * n}, d + 2 * n, n);
+    for (std::size_t j = 0; j < 2; ++j) {
+      const auto k = i + j;
+      d[n + k] = kept[j] * step.before[k] * step.keep[k] * (1.0f - step.keep[k]);
+      e[k] += kept[j] * step.keep[k];
+    }
   }
-  for (std::size_t i = 0; i < n; ++i) {
-    e[i] += dotProduct(&weights[i * 3 * n], d, 2 * n);
-    addScaled(step.before[i], d, &gradients[i * 3 * n], 2 * n);
-    addScaled(step.kept[i], d + 2 * n, &gradients[i * 3 * n + 2 * n], n);
+  for (std::size_t i = 0; i < n; i += 2) {
+    const auto* row = weights + i * 3 * n;
+    const auto grad = dotProducts<2>({row, row + 3 * n}, d, 2 * n);
+    e[i] += grad[0];
+    e[i + 1] += grad[1];
   }
   addScaled(1.0f, d, constant_.gradients.data(), 3 * n);
   for (const std::uint32_t token : step.tokens)

@@ -14,6 +14,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <vector>
 
 #include "core/bytes.h"
 #include "core/codec.h"
@@ -23,6 +24,7 @@
 #include "core/model/match_model.h"
 #include "core/model/mixer_layer.h"
 #include "core/model/review_network.h"
+#include "core/model/sequence_network.h"
 #include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/value_history.h"
@@ -246,6 +248,34 @@ bool sharedCounters() {
   second.publish();
   begin(second, 21);
   return second.seenBefore();
+}
+
+// Extending a window by steps with no loss leaves its gradients unchanged.
+// The extension shifts the boundaries between batches when going backward.
+bool partialGradientBatch() {
+  using silpack::SequenceNetwork;
+  SequenceNetwork a({.tokens = 16, .cells = 32, .horizon = 11});
+  SequenceNetwork b({.tokens = 16, .cells = 32, .horizon = 16});
+  const auto outA = a.addOutput(7), outB = b.addOutput(7);
+  constexpr std::array<std::uint32_t, 3> items = {0, 1, 3};
+  for (std::uint32_t pass = 0; pass < 5; ++pass) {
+    for (std::uint32_t i = 0; i < 11; ++i) {
+      const std::array<std::uint32_t, 2> tokens = {i, (i + pass) % 16};
+      a.advance(tokens);
+      b.advance(tokens);
+      if (!std::ranges::equal(a.forecast(outA), b.forecast(outB))) return false;
+      a.learn(i % 7);
+      b.learn(i % 7);
+      if (!std::ranges::equal(a.forecastAmong(items), b.forecastAmong(items))) return false;
+      a.learnAmong(i % 3);
+      b.learnAmong(i % 3);
+    }
+    for (int i = 0; i < 5; ++i) b.advance({});
+    std::vector<float> emptyA, emptyB;
+    a.exchangeState(emptyA);
+    b.exchangeState(emptyB);
+  }
+  return true;
 }
 
 // With zero passes the wrapper must forecast exactly like the original
@@ -825,6 +855,7 @@ int main(int argc, char** argv) {
     };
     check(sharedMatches(), "matches across block boundaries");
     check(sharedCounters(), "shared counters with a pending byte");
+    check(partialGradientBatch(), "recurrent gradients across partial and complete batches");
     check(replay(), "repeatable review of past training windows");
     check(fieldHistory(), "whole-value history at multiple field widths");
     check(packedCounters(), "compact upper and lower nibble histories");

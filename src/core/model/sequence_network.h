@@ -93,7 +93,8 @@ class SequenceNetwork {
   void learnFromSteps();
   /// Adds up the gradients of one step. `error` is that of the cells after the step, and
   /// becomes that of the cells before it.
-  void goBack(const Step& step, std::vector<float>& error);
+  /// The input gradient is kept until the batch of rows is complete.
+  void goBack(const Step& step, std::vector<float>& error, float* inputGradient);
   void train(Parameters& parameters, std::size_t start, std::size_t count);
 
   std::vector<std::uint8_t> sharedTokens_;
