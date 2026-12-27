@@ -15,8 +15,8 @@
 namespace silpack::mr {
 namespace {
 
-constexpr std::size_t kSteps = 6;
-constexpr std::size_t kState = 64;            // numbers for each pixel
+constexpr std::size_t kSteps = 7;
+constexpr std::size_t kState = 96;            // numbers for each pixel
 constexpr std::size_t kSummary = kSteps + 1;  // the last two layers
 constexpr std::size_t kOutput = kSteps + 2;
 
@@ -36,7 +36,7 @@ constexpr std::size_t kTileSide = 16;
 constexpr std::size_t kTilePixels = kTileSide * kTileSide;
 constexpr std::size_t kScans = 6;  // to pick tiles from
 constexpr std::size_t kLessonsPerScan = 32;
-constexpr float kRate = 0.002f;
+constexpr float kRate = 0.0015f;
 constexpr float kLastRate = 0.000001f;
 constexpr float kWarmUp = 200.0f;  // lessons
 
@@ -150,7 +150,10 @@ void NoiseNetwork::practice(const Placement& placement, std::size_t slices, std:
       const std::uint64_t pick = hashOf({lesson, t});
       const SimulatedScan& scan = scans[(pick >> 48) % kScans];
       const std::size_t top = (pick >> 32) % 65536 % kPlaces;
-      const std::size_t left = (pick >> 16) % 65536 % kPlaces;
+      // The scanner's wider column step leaves the outer eighths nearly blank.
+      // Keep a few tiles there to learn the edges, but spend most work in the image.
+      const std::size_t margin = t == 0 ? 0 : kPlaces / 8;
+      const std::size_t left = margin + (pick >> 16) % 65536 % (kPlaces - 2 * margin);
       Tile& tile = tiles[t];
       for (std::size_t i = 0; i < kTilePixels; ++i) {
         const std::size_t y = top + i / kTileSide;
