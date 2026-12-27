@@ -71,8 +71,8 @@ class BlendedPredictor final : public Predictor {
   void takeForecasts();
   /// The chance that the next bit is 1, by a forecast.
   float forecastP1(const Forecast& forecast) const;
-  /// How sure the first forecast is of the next byte, on a scale from 0 to kForecastLevels - 1.
-  std::size_t forecastLevel() const;
+  /// How sure a forecast is of the next byte, on a scale from 0 to kForecastLevels - 1.
+  std::size_t forecastLevel(std::size_t which) const;
   static constexpr std::size_t kForecastInputs = 2;
   static constexpr std::size_t kForecastLevels = 12;
 

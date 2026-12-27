@@ -10,7 +10,6 @@
 namespace silpack {
 namespace {
 
-constexpr float kRate = 0.002f;
 constexpr float kMinError = 0.0005f;  // of an output: less is not worth the time
 constexpr float kAveragesDecay = 0.9f;
 constexpr float kSquaresDecay = 0.999f;
@@ -82,6 +81,7 @@ class Scatter {
 
 SequenceNetwork::SequenceNetwork(const Options& options)
     : cells_(options.cells),
+      rate_(options.rate),
       outputRate_(options.outputRate),
       fromTokens_(options.tokens * 3 * cells_),
       fromCells_(cells_ * 3 * cells_),
@@ -245,7 +245,7 @@ void SequenceNetwork::train(Parameters& parameters, std::size_t start, std::size
   for (std::size_t i = 0; i < count; ++i) {
     averages[i] = kAveragesDecay * averages[i] + (1.0f - kAveragesDecay) * gradients[i];
     squares[i] = kSquaresDecay * squares[i] + (1.0f - kSquaresDecay) * gradients[i] * gradients[i];
-    values[i] += kRate * (averages[i] * averagesScale) / (std::sqrt(squares[i] * squaresScale) + kTiny);
+    values[i] += rate_ * (averages[i] * averagesScale) / (std::sqrt(squares[i] * squaresScale) + kTiny);
     gradients[i] = 0.0f;
   }
 }

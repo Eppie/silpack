@@ -114,8 +114,8 @@ std::vector<Aspect> BlendedPredictor::firstLayerAspects() const {
       {"column", 64, [this] { return std::min<std::size_t>(history_.column() / 2, 63); }},
       {"length of the plain-text match", 5, [this] { return plainTextMatch(); }, Detail::kMatchAndBitsSoFar},
   };
-  if (!forecasts_.empty()) {
-    aspects.push_back({"sureness of the forecast", kForecastLevels, [this] { return forecastLevel(); },
+  for (std::size_t which = 0; which < forecasts_.size(); ++which) {
+    aspects.push_back({"sureness of a forecast", kForecastLevels, [this, which] { return forecastLevel(which); },
                        Detail::kBitsSoFar});
   }
   std::ranges::move(model_->aspects(), std::back_inserter(aspects));
@@ -275,8 +275,8 @@ float BlendedPredictor::forecastP1(const Forecast& forecast) const {
   return all > 0.0f ? (forecast.sums[high] - forecast.sums[middle]) / all : 0.5f;
 }
 
-std::size_t BlendedPredictor::forecastLevel() const {
-  const auto level = static_cast<std::size_t>(forecasts_[0].highest * static_cast<float>(kForecastLevels));
+std::size_t BlendedPredictor::forecastLevel(std::size_t which) const {
+  const auto level = static_cast<std::size_t>(forecasts_[which].highest * static_cast<float>(kForecastLevels));
   return std::min(level, kForecastLevels - 1);
 }
 

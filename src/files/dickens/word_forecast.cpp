@@ -20,7 +20,7 @@ constexpr std::uint32_t kByteAfterStart = kItemTokensStart + kItemTokens;
 constexpr std::uint32_t kByteBetweenStart = kByteAfterStart + 256;
 constexpr std::uint32_t kTokens = kByteBetweenStart + 256;
 
-constexpr SequenceNetwork::Options kNetwork = {.tokens = kTokens, .cells = 256, .horizon = 64, .outputRate = 0.05f};
+constexpr SequenceNetwork::Options kNetwork = {.tokens = kTokens, .cells = 256, .horizon = 128, .outputRate = 0.05f};
 
 constexpr std::size_t kCountSlots = 1 << 16;
 constexpr float kMaxCount = 1000.0f;

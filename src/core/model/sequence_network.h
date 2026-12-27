@@ -21,6 +21,7 @@ class SequenceNetwork {
     std::size_t tokens = 256;  // how many different ones there are
     std::size_t cells = 128;   // a multiple of 16
     std::size_t horizon = 16;  // how many steps back it looks for causes when it learns
+    float rate = 0.002f;       // how fast the cells learn
     float outputRate = 0.02f;  // how fast the outputs learn
   };
 
@@ -78,6 +79,7 @@ class SequenceNetwork {
   void train(Parameters& parameters, std::size_t start, std::size_t count);
 
   std::size_t cells_;
+  float rate_;
   float outputRate_;
   std::vector<Output> outputs_;
   Output items_;  // a row for each item number

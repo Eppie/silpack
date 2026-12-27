@@ -23,7 +23,7 @@ constexpr std::size_t kWordBuckets = 1024;
 }  // namespace
 
 EnglishModel::EnglishModel(const History& history)
-    : FileModel(history), bytes_({.tokens = 256, .cells = 128, .horizon = 16, .outputRate = 0.05f}) {
+    : FileModel(history), bytes_({.tokens = 0, .cells = 192, .horizon = 64, .outputRate = 0.05f}) {
   next('\n');
 }
 
@@ -60,12 +60,19 @@ FileModel::LearningRates EnglishModel::learningRates() const {
 
 std::vector<Context> EnglishModel::refinerContexts() const {
   const WordForecast& forecast = wordForecast_;
-  return {
+  std::vector<Context> refiners = {
       {"word so far, word before", [&] { return hashOf({english_.current(), english_.word(1)}); }},
       {"class before, last byte",
        [&] { return hashOf({english_.wordClass(1), english_.lastByte(), english_.letters() > 0}); }},
       {"favorite of the forecast", [&] { return hashOf({forecast.favorite(), forecast.sureness()}); }},
   };
+  refiners.push_back({"favorite of the byte network", [&] {
+    const std::span<const float> chances = bytes_.chances();
+    const auto best = std::max_element(chances.begin(), chances.end());
+    const auto sureness = std::min(static_cast<std::uint64_t>(*best * 8.0f), std::uint64_t{7});
+    return hashOf({static_cast<std::uint64_t>(best - chances.begin()), sureness});
+  }});
+  return refiners;
 }
 
 std::size_t EnglishModel::situation() const {
@@ -85,7 +92,13 @@ std::vector<Aspect> EnglishModel::aspects() const {
 }
 
 std::vector<Aspect> EnglishModel::mainAspects() const {
-  return {{"letters, last byte", kSituations, [this] { return situation(); }}};
+  return {
+      {"letters, last byte", kSituations, [this] { return situation(); }},
+      {"word so far", 4096, [this] { return static_cast<std::size_t>(english_.current() >> 52); },
+       Aspect::Detail::kNone},
+      {"sureness of the word forecast", 8, [this] { return wordForecast_.sureness(); }, Aspect::Detail::kBitsSoFar},
+      {"class before", 128, [this] { return static_cast<std::size_t>(english_.wordClass(1) & 127); }},
+  };
 }
 
 }  // namespace silpack::dickens
