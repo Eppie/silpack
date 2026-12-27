@@ -27,7 +27,7 @@ class MoleculeCoder {
 
   // Regular molecules, piece by piece.
   Skeleton codeSkeleton(Molecule& molecule);
-  void codeAtom(Skeleton& skeleton, const Skeleton& whole, int i);
+  void codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, int left);
   void codeBondList(const Skeleton& skeleton, std::vector<Bond>& bonds);
   void codeHydrogens(const Skeleton& skeleton, const std::vector<int>& parents, Molecule& molecule);
 
@@ -50,37 +50,37 @@ class MoleculeCoder {
   NumberModel minute_;
   NumberModel serial_;
   NumberModel count_;
-  SymbolModel comment_{{.bits = 7, .contexts = 4}};
-  SymbolModel cas_{{.bits = 7, .contexts = 4}};
+  SymbolModel comment_{{.bits = 7, .contexts = 4, .guides = 2}};
+  SymbolModel cas_{{.bits = 7, .contexts = 4, .guides = 2}};
   SmilesCoder smiles_;
-  SymbolModel smilesText_{{.bits = 7, .contexts = 6, .tableBits = 20}};
+  SymbolModel smilesText_{{.bits = 7, .contexts = 6, .tableBits = 20, .guides = 2}};
 
   SymbolModel regular_{{.bits = 1, .contexts = 1}};
-  SymbolModel links_{{.bits = 3, .contexts = 5}};
-  SymbolModel linkBack_{{.bits = 8, .contexts = 5}};
-  SymbolModel linkedElement_{{.bits = 7, .contexts = 6, .tableBits = 18}};
-  SymbolModel linkOrder_{{.bits = 2, .contexts = 6, .tableBits = 18}};
-  SymbolModel linkedCharge_{{.bits = 3, .contexts = 3}};
-  SymbolModel linkedParity_{{.bits = 2, .contexts = 3}};
-  SymbolModel bondRank_{{.bits = 8, .contexts = 3}};
-  SymbolModel bondFlipped_{{.bits = 1, .contexts = 3}};
-  SymbolModel hydrogens_{{.bits = 3, .contexts = 3}};
+  SymbolModel links_{{.bits = 3, .contexts = 13, .guides = 2}};
+  SymbolModel linkBack_{{.bits = 8, .contexts = 12, .guides = 2}};
+  SymbolModel linkedElement_{{.bits = 7, .contexts = 15, .tableBits = 18, .guides = 2}};
+  SymbolModel linkOrder_{{.bits = 2, .contexts = 12, .tableBits = 18, .guides = 2}};
+  SymbolModel linkedCharge_{{.bits = 3, .contexts = 3, .guides = 2}};
+  SymbolModel linkedParity_{{.bits = 2, .contexts = 3, .guides = 2}};
+  SymbolModel bondRank_{{.bits = 8, .contexts = 3, .guides = 2}};
+  SymbolModel bondFlipped_{{.bits = 1, .contexts = 3, .guides = 2}};
+  SymbolModel hydrogens_{{.bits = 3, .contexts = 3, .guides = 2}};
   LayoutCoder layout_;
 
-  SymbolModel element_{{.bits = 7, .contexts = 4}};
+  SymbolModel element_{{.bits = 7, .contexts = 4, .guides = 2}};
   SymbolModel charge_{{.bits = 3, .contexts = 2}};
   SymbolModel parity_{{.bits = 2, .contexts = 2}};
   NumberModel x_{18};
   NumberModel y_{18};
   NumberModel bondFrom_{18};
   NumberModel bondTo_{18};
-  SymbolModel order_{{.bits = 2, .contexts = 3}};
+  SymbolModel order_{{.bits = 2, .contexts = 3, .guides = 2}};
 
-  SymbolModel belowZero_{{.bits = 1, .contexts = 3}};
+  SymbolModel belowZero_{{.bits = 1, .contexts = 3, .guides = 2}};
   NumberModel property_;
   std::unordered_map<std::string, std::uint64_t> seen_;
   SymbolModel repeat_{{.bits = 1, .contexts = 1}};
-  SymbolModel catalog_{{.bits = 2, .contexts = 3}};
+  SymbolModel catalog_{{.bits = 2, .contexts = 3, .guides = 2}};
 };
 
 }  // namespace silpack::nci

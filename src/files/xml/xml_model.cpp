@@ -72,4 +72,17 @@ std::size_t XmlModel::placeInUnit() const {
   return std::min<std::size_t>(words.letters().size(), 15) * 8 + separator * 2 + (words.previous(1) != 0);
 }
 
+void XmlModel::next(std::uint8_t byte) {
+  document_.next(byte);
+  const WordState& words = document_.words();
+  advance(byte, words, hashOf({part(), elementClass(), fileKind()}));
+}
+
+std::vector<Context> XmlModel::refinerContexts() const {
+  const WordState& words = document_.words();
+  return refiners(words, {"setting and last byte", [&] {
+                            return hashOf({part(), elementClass(), fileKind(), history_.lastBytes() & 255});
+                          }});
+}
+
 }  // namespace silpack::xml

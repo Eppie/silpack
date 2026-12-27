@@ -103,6 +103,14 @@ void OpcodeCoder::describeRegisters(CandidateScorer& scorer, uint64_t kind, uint
     const uint64_t identity = m.identity(i), isLive = m.isLive(i), rank = m.rank(i), writer = m.writer(i);
     const uint64_t uses = m.uses(i), user = m.lastUser(i), age = atMost(m.age(i), 10);
     features_.insert(features_.end(), {
+                                          hashOf({kind, r}),
+                                          hashOf({kind, rank}),
+                                          hashOf({kind, isLive, r, uses}),
+                                          hashOf({kind, age, rank}),
+                                          hashOf({r, rank, writer, uses}),
+                                          hashOf({r, rank, a.opcode, isLive}),
+                                          hashOf({kind, r, writer}),
+                                          hashOf({r, rank, isLive, age, uses}),
                                           hashOf({kind, identity, isLive}),
                                           hashOf({kind, identity, isLive, a.canonical}),
                                           hashOf({kind, identity, isLive, rank}),

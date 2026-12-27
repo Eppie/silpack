@@ -1,0 +1,66 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <vector>
+
+#include "core/model/dense_layer.h"
+#include "files/mr/scanner.h"
+
+namespace silpack::mr {
+
+// Predicts the pixels of dark areas, where there is nothing but noise. The scanner computes its
+// images from waves, so even noise is not entirely random.
+//
+// This is a neural network that learns all it knows before the first pixel, from simulated scans.
+// For each pixel it works out a list of numbers, the state, and improves it in a few steps. Each step
+// looks at the states of the pixel itself and of its nearest neighbors as the step before left them.
+class NoiseNetwork {
+ public:
+  /// The number of values that it tells apart. The last one stands for all higher ones too.
+  static constexpr std::size_t kValues = 48;
+  using Chances = std::array<float, kValues>;
+
+  /// Practices for a scan with this many slices, of `width` pixels wide. With `lessons` around
+  /// 20,000, this takes minutes.
+  NoiseNetwork(const Placement& placement, std::size_t width, std::size_t slices, std::size_t lessons);
+
+  /// Looks at the pixels before the one at `at`. To be called for all pixels of a slice, in order.
+  void visit(const float* at, std::size_t y, std::size_t x, const Origin& origin);
+  /// How likely each value is for the pixel of the last visit.
+  Chances expect() const;
+
+ private:
+  // The states of all pixels in a part of an image, with a border of zeros.
+  class Grid {
+   public:
+    Grid(std::size_t width, std::size_t height);
+    float* at(std::size_t y, std::size_t x);
+    const float* at(std::size_t y, std::size_t x) const;
+    void clear();
+    /// Makes the first row the one above, in the border.
+    void moveUp();
+    /// Puts the states of the neighbors of a pixel one after another.
+    void gather(std::size_t y, std::size_t x, float* to) const;
+    /// Adds these numbers to the neighbors.
+    void scatter(std::size_t y, std::size_t x, const float* from);
+
+   private:
+    std::size_t stride_;
+    std::vector<float> values_;
+  };
+  struct Tile;
+
+  void practice(const Placement& placement, std::size_t slices, std::size_t lessons);
+  /// Works out how the weights should change to predict the pixels of this tile better.
+  void study(Tile& tile) const;
+
+  // The first one looks at pixels, then there is one for each step. The last two turn a state into
+  // chances.
+  std::vector<DenseLayer> layers_;
+  std::vector<std::ptrdiff_t> offsets_;  // of the pixels to look at
+  std::vector<Grid> states_;             // before each step and after the last, for one row
+  std::size_t x_ = 0;
+};
+
+}  // namespace silpack::mr

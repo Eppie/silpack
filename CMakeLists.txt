@@ -32,6 +32,7 @@ add_library(silpack_core
   src/core/model/blended_predictor.cpp
   src/core/model/byte_network.cpp
   src/core/model/context_predictor.cpp
+  src/core/model/dense_layer.cpp
   src/core/model/match_model.cpp
   src/core/model/mixer.cpp
   src/core/model/mixer_layer.cpp
@@ -93,8 +94,10 @@ add_library(silpack_files
   src/files/mr/local_least_squares.cpp
   src/files/mr/logistic_mixture.cpp
   src/files/mr/mr_format.cpp
+  src/files/mr/noise_network.cpp
   src/files/mr/pixel_network.cpp
   src/files/mr/scanner.cpp
+  src/files/mr/simulated_scan.cpp
   src/files/mr/slice_coder.cpp
   src/files/mr/split_model.cpp
   src/files/mr/wave_forecaster.cpp
@@ -159,6 +162,7 @@ add_library(silpack_files
   src/files/samba/text_contexts.cpp
   src/files/samba/text_model.cpp
   src/files/samba/text_state.cpp
+  src/files/sao/digit_model.cpp
   src/files/sao/motion_model.cpp
   src/files/sao/sao_format.cpp
   src/files/sao/source_grid.cpp
@@ -172,6 +176,7 @@ add_library(silpack_files
   src/files/webster/spelling_guide.cpp
   src/files/webster/syllable_marks.cpp
   src/files/webster/webster_format.cpp
+  src/files/xray/calibration.cpp
   src/files/xray/equations.cpp
   src/files/xray/image_coder.cpp
   src/files/xray/interference.cpp
@@ -205,6 +210,7 @@ enable_testing()
 add_executable(silpack_tests tests/tests.cpp)
 target_link_libraries(silpack_tests PRIVATE silpack_files)
 add_test(NAME edge_cases COMMAND silpack_tests)
+add_test(NAME dickens COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../dickens")
 add_test(NAME xml COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../xml")
 add_test(NAME mr COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../mr")
 add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")

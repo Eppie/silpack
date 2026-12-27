@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstdint>
+#include <unordered_map>
 #include <vector>
 
 #include "core/symbols/number_model.h"
@@ -46,12 +47,13 @@ class LayoutCoder {
     static constexpr std::size_t kSideContexts = 6;
 
     std::vector<Shape> shapes = {Shape{}};  // number 0 stands for a new shape
-    SymbolModel idHigh{{.bits = 6, .contexts = kIdContexts, .tableBits = 17}};
-    SymbolModel idLow{{.bits = 6, .contexts = kIdContexts, .tableBits = 17}};
-    SymbolModel side{{.bits = 1, .contexts = kSideContexts, .tableBits = 17}};
+    SymbolModel idHigh{{.bits = 6, .contexts = kIdContexts, .tableBits = 17, .guides = 2}};
+    SymbolModel idLow{{.bits = 6, .contexts = kIdContexts, .tableBits = 17, .guides = 2}};
+    SymbolModel side{{.bits = 1, .contexts = kSideContexts, .tableBits = 17, .guides = 2}};
     NumberModel along{17};
     NumberModel across{17};
-    SymbolModel error{{.bits = 4, .contexts = 4}};
+    SymbolModel error{{.bits = 4, .contexts = 10, .guides = 2}};
+    std::unordered_map<int, unsigned> coordinates;
     NumberModel largeError;
   };
 

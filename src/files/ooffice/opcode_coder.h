@@ -23,7 +23,7 @@ class OpcodeCoder {
  private:
   using Guess = FieldModel::Guess;
 
-  static constexpr std::size_t kRegisterFeatures = 24;
+  static constexpr std::size_t kRegisterFeatures = 32;
 
   std::uint32_t codeRegister(std::uint32_t reg, int operand);
   std::uint32_t codeOperand(std::uint32_t operand, int reg);

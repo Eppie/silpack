@@ -27,7 +27,8 @@ void putCharsetTables(Bytes& bytes, const std::vector<CharsetTable>& tables);
 /// Train the constants model on them so that only differences cost space.
 Bytes reverseGrids(const std::vector<CharsetTable>& tables);
 
-/// Replace predictable entries of a flat GBK table with differences, and undo that.
+/// Encode frequency ranks by character order and the GBK extension by its base table.
+/// Both transforms are undone before the data is put back in the libraries.
 void prepareData(Bytes& data);
 void restoreData(Bytes& data);
 

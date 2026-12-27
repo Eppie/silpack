@@ -42,7 +42,7 @@ class CandidateScorer {
   bool isActive() const { return bitsLeft_ > 0; }
 
   /// How many mixer inputs predict() writes.
-  std::size_t inputs() const { return 2 * options_.features; }
+  std::size_t inputs() const { return 2 * options_.features + 2; }
   void predict(float* inputs);
   void update(int bit);
 
@@ -53,6 +53,16 @@ class CandidateScorer {
     std::uint16_t chance = 0;  // scaled by 2^16
     std::uint8_t count = 0;
   };
+
+  // A second view of the same features. Fit a single distribution over all candidates,
+  // so that a feature that says nothing new receives less weight.
+  struct Weight {
+    float value = 0;
+    float squares = 0;
+  };
+  std::vector<Weight> coefficients_{1 << 21};
+  std::vector<std::size_t> indices_;
+  std::vector<float> probabilities_;
 
   Score& find(std::size_t feature, std::uint64_t hash);
   bool agrees(std::uint32_t candidate) const;

@@ -28,7 +28,6 @@ constexpr std::size_t kWaves = kWavesDown * kWavesAcross;
 // How strong the waves are in what was scanned, compared to the noise. High frequencies are weaker.
 constexpr std::array<double, WaveForecaster::kForecasts> kSignals = {1000.0, 100.0, 10000.0};
 constexpr double kBend = 8.0;
-constexpr double kNoise = 38.4;              // the average square
 constexpr double kRoundingNoise = 1.0 / 12;  // of a number that was rounded
 constexpr double kAnyBrightness = 40000.0;
 
@@ -110,7 +109,7 @@ std::array<Strengths, WaveForecaster::kForecasts> findStrengths() {
     const double falloff = 1.0 + x * x + y * y;
     for (std::size_t f = 0; f < strengths.size(); ++f) {
       const double strength = noise[i] * (1.0 + kSignals[f] / (falloff * std::sqrt(falloff)));
-      strengths[f][2 * i] = strengths[f][2 * i + 1] = strength * kNoise / total;
+      strengths[f][2 * i] = strengths[f][2 * i + 1] = strength * Scanner::kNoise / total;
     }
   }
   return strengths;

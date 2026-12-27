@@ -5,25 +5,25 @@
 #include <span>
 #include <vector>
 
+#include "core/model/dense_layer.h"
 #include "core/model/worker_pool.h"
 
 namespace silpack {
 
 // A small neural network: layers of numbers, each a weighted sum of all the numbers in the layer
-// before it. Between the layers, negative numbers are brought close to 0, which is what lets the
-// network learn more than weighted sums.
+// before it, with an activation in between.
 //
 // It learns from examples in batches. Shards of a batch can be handled by different threads.
 class NeuralNet {
  public:
   /// The width of every layer but the first must be a multiple of this.
-  static constexpr std::size_t kBlock = 16;
+  static constexpr std::size_t kBlock = DenseLayer::kBlock;
 
   /// The layers from the inputs to the outputs. `seed` makes one network different from another.
-  NeuralNet(std::vector<std::size_t> widths, std::uint64_t seed);
+  NeuralNet(const std::vector<std::size_t>& widths, std::uint64_t seed);
 
-  std::size_t inputs() const { return widths_.front(); }
-  std::size_t outputs() const { return widths_.back(); }
+  std::size_t inputs() const { return layers_.front().inputs(); }
+  std::size_t outputs() const { return layers_.back().outputs(); }
 
   /// Where a shard of examples is worked out.
   class Shard {
@@ -31,15 +31,15 @@ class NeuralNet {
     /// To be filled in by the caller, one example after another.
     std::span<float> inputs() { return values_.front(); }
     std::span<const float> outputs() const { return values_.back(); }
-    /// How the error changes with each output. Also to be filled in, before learn().
+    /// How the error changes with each output. Also to be filled in, before findGradients().
     std::span<float> slopes() { return slopes_; }
 
    private:
     friend class NeuralNet;
     std::size_t examples_ = 0;
-    std::vector<std::vector<float>> values_;     // by layer
-    std::vector<std::vector<float>> bends_;      // how fast the values changed as negative ones shrank
-    std::vector<std::vector<float>> gradients_;  // by layer, as the weights
+    std::vector<std::vector<float>> values_;  // by layer
+    std::vector<std::vector<float>> bends_;   // the slopes of the activations
+    Trainer::Gradients gradients_;
     std::vector<float> slopes_;
     std::vector<float> nextSlopes_;
   };
@@ -57,25 +57,8 @@ class NeuralNet {
   void learn(std::span<const Shard> shards, float rate, WorkerPool& workers);
 
  private:
-  // The weights between two layers. They are in blocks for kBlock numbers of the later layer. A
-  // block has one row for each number of the earlier layer, and another that is simply added.
-  struct Layer {
-    std::size_t from = 0;
-    std::size_t to = 0;
-    std::vector<float> weights;
-    std::vector<float> averages;  // of the gradients
-    std::vector<float> squares;   // the same for their squares
-    std::vector<float> steady;    // the average of the weights
-    std::vector<float> published;
-  };
-
-  void run(Shard& shard, std::vector<float> Layer::* weights) const;
-
-  std::vector<std::size_t> widths_;
-  std::vector<Layer> layers_;
-  float fadeAverages_ = 1.0f;  // how much the averages still remember of the zeros they began as
-  float fadeSquares_ = 1.0f;
-  float lessons_ = 0.0f;  // how often it has learned
+  std::vector<DenseLayer> layers_;
+  Trainer trainer_;
 };
 
 }  // namespace silpack

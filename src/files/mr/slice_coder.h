@@ -11,6 +11,7 @@
 #include "files/mr/dicom.h"
 #include "files/mr/error_shape.h"
 #include "files/mr/local_least_squares.h"
+#include "files/mr/noise_network.h"
 #include "files/mr/pixel_network.h"
 #include "files/mr/scanner.h"
 #include "files/mr/split_model.h"
@@ -65,7 +66,7 @@ class SliceCoder {
 
   bool isBlank(const float* at) const;
   std::uint32_t codeBlank(std::uint32_t value, std::size_t x);
-  std::uint32_t codePixel(std::uint32_t value, std::size_t y, std::size_t x);
+  std::uint32_t codePixel(std::uint32_t value, std::size_t y, std::size_t x, const Origin& origin);
   std::uint32_t codeInRange(std::uint32_t value, const LogisticMixture& expected);
   std::uint32_t findSplit(const LogisticMixture& expected, const Range& range, std::uint32_t low,
                           std::uint32_t high) const;
@@ -82,6 +83,7 @@ class SliceCoder {
   std::vector<LocalLeastSquares> fits_;
   std::vector<Record> records_;      // of the wave forecasts, then of the fits
   std::vector<Forecast> forecasts_;  // the same
+  NoiseNetwork noise_;
   PixelNetwork network_;
   std::vector<Range> ranges_;  // by forecast, then that of the network
   SplitModel split_;

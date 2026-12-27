@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 
 #include "core/hash.h"
 #include "core/model/logistic.h"
@@ -45,13 +46,27 @@ void CandidateScorer::describe(std::span<const std::uint32_t> candidates,
 void CandidateScorer::begin(std::uint64_t key) {
   scores_.resize(features_.size());
   weights_.resize(features_.size());
+  indices_.resize(features_.size());
+  probabilities_.assign(candidates_.size(), 0.0f);
   for (std::size_t i = 0; i < features_.size(); ++i) {
     const std::size_t feature = i % options_.features;
-    scores_[i] = &find(feature, hashOf({features_[i], key, feature}));
+    const auto hash = hashOf({features_[i], key, feature});
+    scores_[i] = &find(feature, hash);
+    indices_[i] = hash % coefficients_.size();
+    probabilities_[i / options_.features] += coefficients_[indices_[i]].value;
     weights_[i] = static_cast<float>(scores_[i]->chance) + kMinWeight;
   }
   for (std::size_t i = 0; i < options_.features; ++i) {
     missWeights_[i] = missChances_[i * options_.situations + situation_].p1() * kScale + 1.0f;
+  }
+  if (!probabilities_.empty()) {
+    const float best = *std::max_element(probabilities_.begin(), probabilities_.end());
+    float sum = 0;
+    for (float& p : probabilities_) {
+      p = exponential(std::max(p - best, -30.0f));
+      sum += p;
+    }
+    for (float& p : probabilities_) p /= sum;
   }
   soFar_ = 0;
   bitsLeft_ = bits_;
@@ -76,16 +91,21 @@ bool CandidateScorer::agrees(std::uint32_t candidate) const {
 void CandidateScorer::predict(float* inputs) {
   const std::size_t features = options_.features;
   if (!isActive()) {
-    std::fill_n(inputs, 2 * features, 0.0f);
+    std::fill_n(inputs, this->inputs(), 0.0f);
     return;
   }
+  std::array<float, 2> joint = {1e-6f, 1e-6f};
   std::array<float, kMaxFeatures> zeros{};
   std::array<float, kMaxFeatures> ones{};
   for (std::size_t j = 0; j < candidates_.size(); ++j) {
     if (!agrees(candidates_[j])) continue;
-    auto& sums = candidates_[j] >> (bitsLeft_ - 1) & 1 ? ones : zeros;
+    const std::uint32_t bit = candidates_[j] >> (bitsLeft_ - 1) & 1;
+    joint[bit] += probabilities_[j];
+    auto& sums = bit ? ones : zeros;
     for (std::size_t i = 0; i < features; ++i) sums[i] += weights_[j * features + i];
   }
+  inputs[2 * features] = naturalLog(joint[1] / joint[0]);
+  inputs[2 * features + 1] = (joint[1] - joint[0]) / (joint[1] + joint[0]);
   // A number that is not among the candidates can be anything. Fewer of those agree with every
   // further bit.
   const int bitsSeen = bits_ - bitsLeft_;
@@ -115,10 +135,25 @@ void CandidateScorer::update(int bit) {
 
 void CandidateScorer::learn() {
   const std::uint32_t mask = bits_ == 32 ? ~0u : (1u << bits_) - 1;
+  float right = 0;
+  for (std::size_t j = 0; j < candidates_.size(); ++j) {
+    if ((candidates_[j] & mask) == soFar_) right += probabilities_[j];
+  }
   bool missed = true;
   for (std::size_t j = 0; j < candidates_.size(); ++j) {
     const bool isRight = (candidates_[j] & mask) == soFar_;
     if (isRight) missed = false;
+    if (right > 0) {
+      // Several addresses can share the same low byte. Split its credit between them.
+      const float error = (isRight ? probabilities_[j] / right : 0.0f) - probabilities_[j];
+      if (std::abs(error) > 0.0001f) {
+        for (std::size_t i = 0; i < options_.features; ++i) {
+          Weight& weight = coefficients_[indices_[j * options_.features + i]];
+          weight.squares = std::min(100.0f, weight.squares + error * error);
+          weight.value += 0.125f * error / std::sqrt(0.5f + weight.squares);
+        }
+      }
+    }
     for (std::size_t i = 0; i < options_.features; ++i) {
       Score& score = *scores_[j * options_.features + i];
       const auto chance = static_cast<float>(score.chance);
