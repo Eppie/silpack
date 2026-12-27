@@ -5,9 +5,10 @@
 #include <unordered_map>
 #include <vector>
 
+#include "core/model/sequence_network.h"
+#include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
-#include "core/symbols/symbol_model.h"
 #include "files/nci/molecule.h"
 #include "files/nci/skeleton.h"
 
@@ -47,12 +48,20 @@ class LayoutCoder {
     static constexpr std::size_t kSideContexts = 6;
 
     std::vector<Shape> shapes = {Shape{}};  // number 0 stands for a new shape
-    SymbolModel idHigh{{.bits = 6, .contexts = kIdContexts, .tableBits = 17, .guides = 2}};
-    SymbolModel idLow{{.bits = 6, .contexts = kIdContexts, .tableBits = 17, .guides = 2}};
-    SymbolModel side{{.bits = 1, .contexts = kSideContexts, .tableBits = 17, .guides = 2}};
+    // Predict a shape and its orientation from the sequence of previous
+    // placements, the local topology and the free space on each side.
+    SequenceNetwork sequence{{.tokens = 8192, .cells = 96, .horizon = 64, .outputRate = 0.04f}};
+    std::array<std::size_t, 3> outputs{sequence.addOutput(64), sequence.addOutput(64), sequence.addOutput(2)};
+    std::uint32_t previous = 0;
+    BlendedSymbolModel idHigh{
+        {.bits = 6, .contexts = kIdContexts, .aspects = {32, 16}, .tableBits = 16, .forecasts = 1}};
+    BlendedSymbolModel idLow{
+        {.bits = 6, .contexts = kIdContexts, .aspects = {32, 16}, .tableBits = 16, .forecasts = 1}};
+    BlendedSymbolModel side{
+        {.bits = 1, .contexts = kSideContexts, .aspects = {32, 16}, .tableBits = 16, .forecasts = 1}};
     NumberModel along{17};
     NumberModel across{17};
-    SymbolModel error{{.bits = 4, .contexts = 17, .guides = 2}};
+    BlendedSymbolModel error{{.bits = 4, .contexts = 17, .aspects = {5, 18, 16}, .tableBits = 16}};
     std::unordered_map<int, unsigned> coordinates;
     NumberModel largeError;
   };

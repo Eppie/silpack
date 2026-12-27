@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <optional>
 
 #include "core/hash.h"
 
@@ -191,14 +192,27 @@ Point LayoutCoder::codeShape(ShapeSet& set, Placement& placement, Clues& clues, 
     }
   }
 
-  const auto codeId = [&](SymbolModel& model, int value, std::uint64_t high) {
-    std::array<std::uint64_t, ShapeSet::kIdContexts> c;
-    for (std::size_t i = 0; i < c.size(); ++i) c[i] = hashOf({clues.id[i], high});
-    return static_cast<int>(
-        coder_.code(model, static_cast<std::uint32_t>(value), {c[0], c[1], c[2], c[3], c[4], c[5], c[6]}));
+  const auto field = [&]<std::size_t N>(BlendedSymbolModel& model, unsigned which, int value,
+                                         std::uint64_t high, const std::array<std::uint64_t, N>& cluesForField) {
+    const std::array<std::uint32_t, 7> tokens = {
+        set.previous, 192 + which, 200 + static_cast<std::uint32_t>(high),
+        300 + static_cast<std::uint32_t>(cluesForField[0] & 1023),
+        1400 + static_cast<std::uint32_t>(cluesForField[1] & 2047),
+        3500 + static_cast<std::uint32_t>(cluesForField[2] & 2047),
+        5600 + static_cast<std::uint32_t>(cluesForField[4] & 2047)};
+    set.sequence.advance(tokens);
+    const std::array forecasts = {set.sequence.forecast(set.outputs[which])};
+    const std::array<std::size_t, 2> aspects = {cluesForField[0] & 31, high & 15};
+    std::array<std::optional<std::uint64_t>, N> contexts;
+    for (std::size_t i = 0; i < contexts.size(); ++i) contexts[i] = hashOf({cluesForField[i], high});
+    model.begin(contexts, {}, aspects, forecasts);
+    const auto result = coder_.codeWith(model, static_cast<std::uint32_t>(value));
+    set.previous = 64 * which + result;
+    set.sequence.learn(result);
+    return static_cast<int>(result);
   };
-  const int high = codeId(set.idHigh, id >> 6, 0);
-  id = high << 6 | codeId(set.idLow, id & 63, u(high) + 1);
+  const int high = field(set.idHigh, 0, id >> 6, 0, clues.id);
+  id = high << 6 | field(set.idLow, 1, id & 63, u(high) + 1, clues.id);
 
   Shape shape = set.shapes[z(id)];
   if (id == 0) {
@@ -220,7 +234,7 @@ Point LayoutCoder::codeShape(ShapeSet& set, Placement& placement, Clues& clues, 
     auto& c = clues.side;
     c[4] = hashOf({c[4], u(crowding)});
     c[1] = hashOf({c[1], u(crowding), u(id)});
-    const bool isLeft = coder_.code(set.side, actualAcross > 0, {c[0], c[1], c[2], c[3], c[4], c[5]});
+    const bool isLeft = field(set.side, 2, actualAcross > 0, u(id & 63), c);
     placement.side = isLeft ? 1 : -1;
   }
   // Most bond lengths are either one unit or 0.62 units and angles are
@@ -285,15 +299,17 @@ int LayoutCoder::codeError(ShapeSet& set, double predicted, int actual, int uses
   const auto position = hashOf({u(cell), u(trust)});
   int error = actual - rounded;
   const int symbol = std::abs(error) <= kCenter ? error + kCenter : kLarge;
-  const int coded = static_cast<int>(coder_.code(
-      set.error, static_cast<std::uint32_t>(symbol),
+  const std::array<std::optional<std::uint64_t>, 17> contexts =
       {hashOf({u(trust), u(lastError)}), hashOf({u(trust), u(fraction)}),
        hashOf({u(trust), u(fraction), u(lastError)}), u(fraction), hashOf({line, share}),
        hashOf({u(fraction), line, share}), hashOf({u(rounded), u(trust)}), hashOf({u(units), u(trust)}),
        hashOf({u(rounded), u(units)}), hashOf({u(rounded), u(fraction)}),
        hashOf({nearby, u(fraction), u(trust)}), hashOf({nearby, line, u(fraction)}),
        hashOf({u(key), u(units * sign), u(sign)}), hashOf({nearby, u(lastError)}), position,
-       hashOf({position, nearby}), hashOf({u(key), nearby, u(sign)})}));
+       hashOf({position, nearby}), hashOf({u(key), nearby, u(sign)})};
+  const std::array<std::size_t, 3> aspects = {u(trust), u(std::clamp(fraction + 1, 0, 17)), u(lastError)};
+  set.error.begin(contexts, {}, aspects);
+  const int coded = static_cast<int>(coder_.codeWith(set.error, static_cast<std::uint32_t>(symbol)));
   error = coded == kLarge ? static_cast<int>(set.largeError.code(coder_, error)) : coded - kCenter;
   lastError = coded;
   localLines_[key] = sign * error;
