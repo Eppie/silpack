@@ -71,7 +71,7 @@ std::int64_t StarCoder::codeStep(std::int64_t step) {
     gap = 2 * gap + coder_.codeBit(static_cast<int>((step >> b) & 1), p);
   }
   const float observation = std::min(static_cast<float>(gap), meanStep_ * 10.0f);
-  meanStep_ = std::max(1.0f, meanStep_ + (observation - meanStep_) / 100);
+  meanStep_ = std::max(1.0f, meanStep_ + (observation - meanStep_) / 128);
   return gap;
 }
 
@@ -86,6 +86,12 @@ std::uint32_t StarCoder::codeDegree(const Star& star) {
   }
 
   if (strip != strip_) {
+    // The same arc on the sky spans a longer interval in right ascension
+    // near the poles. Carry the estimated density across adjacent strips.
+    if (strip_ == strip + 1 && strip_ < 18) {
+      const auto width = [](std::uint32_t band) { return cosine((band * 10.0 - 85) * kPi / 180); };
+      meanStep_ *= static_cast<float>(width(strip_) / width(strip));
+    }
     strip_ = strip;
     nearby_.fill(0.0);
     // A degree covers less sky near the poles. Start with counts in proportion to area.

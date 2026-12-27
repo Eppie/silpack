@@ -43,7 +43,7 @@ class StarCoder {
   std::uint64_t degree_ = 0;  // of declination, from 0 at the south pole
   std::uint64_t zone_ = 0;    // 5 degrees of declination
 
-  float meanStep_ = 800.0f;
+  float meanStep_ = 3200.0f;
   SymbolModel backwards_{{.bits = 1, .contexts = 1}};
   NumberModel reverseStep_;
   SymbolModel otherStrip_{{.bits = 1, .contexts = 1}};
