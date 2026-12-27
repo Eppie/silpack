@@ -43,6 +43,14 @@ std::string asPdfNumber(double number) {
   return {buffer.data(), end.ptr};
 }
 
+// Some producers put the text on a new line. HTMLDOC puts it on the same line
+// as a command to move the pen, set character spacing, change the font or set a color.
+bool startsString(std::string_view line) {
+  while (line.ends_with(' ')) line.remove_suffix(1);
+  return line.empty() || line.ends_with(" Td") || line.ends_with(" Tc") || line.ends_with(" Tf") ||
+         line.ends_with(" rg");
+}
+
 double roundToPixels(double tenths) { return std::floor(tenths * 4096.0 + 0.5) / 4096.0; }
 
 }  // namespace
@@ -95,7 +103,9 @@ void PdfPage::next(std::uint8_t byte) {
   if (c == '\n') {
     finishLine();
     line_.clear();
-  } else if (c == '(' && line_.empty()) {
+  } else if (c == '(' && startsString(line_)) {
+    // Let LetterMatch follow a new line of text in the original manual.
+    if (!line_.empty()) wasGapWide_ = true;
     insideString_ = true;
     width_ = 0.0;
     lastString_ = 0;
