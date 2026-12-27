@@ -1,6 +1,7 @@
 #include "core/input/english_words.h"
 
 #include <algorithm>
+#include <bit>
 
 #include "core/hash.h"
 
@@ -20,9 +21,23 @@ std::size_t EnglishWords::slotOfOne() const { return hashOf({previous(1), 1}) >>
 std::size_t EnglishWords::slotOfTwo() const { return hashOf({previous(1), previous(2)}) >> (64 - kSlotBits); }
 
 void EnglishWords::letter(std::uint8_t lower) {
-  if (letters_.empty()) word_ = 0;
+  if (letters_.empty()) {
+    word_ = 0;
+  } else {
+    noteStart(lower);
+  }
   word_ = hashOf({word_, lower});
   letters_ += static_cast<char>(lower);
+  findStart();
+}
+
+void EnglishWords::noteStart(std::uint8_t next) { starts_[word_ >> (64 - 22)] = {wordsCounted_ + 1, next}; }
+
+void EnglishWords::findStart() {
+  const Start& start = starts_[word_ >> (64 - 22)];
+  recentLetter_ = start.next;
+  recentDistance_ =
+      std::min<std::size_t>(static_cast<std::size_t>(std::bit_width(wordsCounted_ + 1 - start.word)), 15);
 }
 
 void EnglishWords::separator(std::uint8_t byte) {
@@ -48,6 +63,8 @@ bool EnglishWords::countWord() {
 
 void EnglishWords::endWord() {
   if (letters_.empty()) return;
+  noteStart(1);
+  recentLetter_ = 0;
   addFollower(afterOne_[slotOfOne()], word_);
   addFollower(afterTwo_[slotOfTwo()], word_);
   std::copy_backward(previous_.begin(), previous_.end() - 1, previous_.end());

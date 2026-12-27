@@ -30,6 +30,18 @@ Hash plainText(const EntryState& s) {
   return History::hashOfEnd(s.plainText(), count);
 }
 
+/// What to expect if the word goes on like `model`, and how well that worked so far.
+Hash likeWord(const SpellingGuide& guide, std::string_view model, uint64_t extra) {
+  return hashOf({SpellingGuide::letterAt(model, guide.position()),
+                 SpellingGuide::letterAt(model, guide.position() + 1), guide.record(), extra});
+}
+
+/// The word so far, together with something about the entry.
+template <auto extra>
+Hash wordAnd(const EntryState& s) {
+  return hashOf({s.words().current(), extra(s)});
+}
+
 constexpr bool kIgnoreCase = true;
 
 constexpr std::array kContexts = {
@@ -73,6 +85,98 @@ constexpr std::array kContexts = {
         "headword, word",
         [](const EntryState& s) -> Hash { return hashOf({hashText(s.headword()), s.words().current(), 5}); },
         kIgnoreCase},
+    Entry{"spelled like the headword",
+          [](const EntryState& s) -> Hash {
+            if (s.element() == Element::kHeadword) return std::nullopt;
+            return likeWord(s.likeHeadword(), s.headword(), s.place());
+          },
+          kIgnoreCase},
+    Entry{"spelled like the headword, last byte",
+          [](const EntryState& s) -> Hash {
+            if (s.element() == Element::kHeadword) return std::nullopt;
+            return likeWord(s.likeHeadword(), s.headword(), s.history().lastBytes() & 0xFF);
+          },
+          kIgnoreCase},
+    Entry{
+        "spelled like the foreign word",
+        [](const EntryState& s) -> Hash { return likeWord(s.likeForeignWord(), s.foreignWord(), s.place()); },
+        kIgnoreCase},
+    Entry{"spelled like both",
+          [](const EntryState& s) -> Hash {
+            return hashOf({SpellingGuide::letterAt(s.headword(), s.likeHeadword().position()),
+                           SpellingGuide::letterAt(s.foreignWord(), s.likeForeignWord().position()),
+                           s.likeHeadword().record() & 7, s.likeForeignWord().record() & 7,
+                           s.history().lastBytes() & 0xFF});
+          },
+          kIgnoreCase},
+    Entry{"spelled like the headword before",
+          [](const EntryState& s) -> Hash {
+            if (s.element() == Element::kHeadword) return std::nullopt;
+            return likeWord(s.likeEarlierHeadword(), s.earlierHeadword(), s.place());
+          },
+          kIgnoreCase},
+    // As in "Proceeding" after "p. pr.".
+    Entry{"spelled like the headword, part of speech",
+          [](const EntryState& s) -> Hash {
+            if (s.element() == Element::kHeadword) return std::nullopt;
+            return hashOf({SpellingGuide::letterAt(s.headword(), s.likeHeadword().position()),
+                           s.likeHeadword().record() & 3, s.partOfSpeech(), s.history().lastBytes() & 0xFF,
+                           static_cast<uint64_t>(s.inlineElement())});
+          },
+          kIgnoreCase},
+    Entry{"word as headword",
+          [](const EntryState& s) -> Hash {
+            if (s.element() != Element::kHeadword && s.inlineElement() != Element::kReference)
+              return std::nullopt;
+            return s.sinceTag();
+          },
+          kIgnoreCase},
+    Entry{"italics so far, last byte",
+          [](const EntryState& s) -> Hash {
+            return hashOf(
+                {s.italicsSeen(), s.place(), s.history().lastBytes() & 0xFF, s.words().previous(1), 10});
+          }},
+    Entry{"italics so far, word",
+          wordAnd<[](const EntryState& s) { return hashOf({s.italicsSeen(), s.place(), 11}); }>, kIgnoreCase},
+    Entry{"next known word",
+          [](const EntryState& s) -> Hash {
+            if (s.element() != Element::kHeadword) return std::nullopt;
+            const std::size_t at = s.headword().size();
+            return hashOf({SpellingGuide::letterAt(s.nextKnownWord(), at),
+                           SpellingGuide::letterAt(s.nextKnownWord(), at + 1), s.isLikePreviousHeadword(),
+                           s.history().lastBytes() & 0xFF});
+          },
+          kIgnoreCase},
+    Entry{"word, language", wordAnd<[](const EntryState& s) {
+            return hashOf({s.language(), s.insideBrackets(), static_cast<uint64_t>(s.inlineElement()), 1});
+          }>,
+          kIgnoreCase},
+    Entry{"last 3 bytes, language",
+          [](const EntryState& s) -> Hash {
+            return hashOf({s.history().lastBytes() & 0xFFFFFF, s.insideBrackets() ? s.language() : 0, 2});
+          }},
+    Entry{"word, ending of headword, word before", wordAnd<[](const EntryState& s) {
+            return hashOf({s.headwordEnding(), s.words().previous(1), s.place(), 3});
+          }>,
+          kIgnoreCase},
+    Entry{"word, ending of headword, place in definition", wordAnd<[](const EntryState& s) {
+            return hashOf(
+                {s.headwordEnding(), std::min<std::size_t>(s.words().wordsInSentence(), 6), s.place(), 4});
+          }>,
+          kIgnoreCase},
+    Entry{"word, part of speech, place in definition", wordAnd<[](const EntryState& s) {
+            return hashOf(
+                {s.partOfSpeech(), std::min<std::size_t>(s.words().wordsInSentence(), 6), s.place(), 5});
+          }>,
+          kIgnoreCase},
+    Entry{"word, kind of paragraph", wordAnd<[](const EntryState& s) {
+            return hashOf({s.paragraphKind(), s.place(), s.words().punctuation(), 6});
+          }>,
+          kIgnoreCase},
+    Entry{"last 2 bytes, kind of paragraph",
+          [](const EntryState& s) -> Hash {
+            return hashOf({s.history().lastBytes() & 0xFFFF, s.paragraphKind(), s.place(), 7});
+          }},
     Entry{"last 3 bytes of plain text", plainText<3>, kIgnoreCase},
     Entry{"last 4 bytes of plain text", plainText<4>, kIgnoreCase},
     Entry{"last 5 bytes of plain text", plainText<5>, kIgnoreCase},

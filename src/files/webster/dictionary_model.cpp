@@ -34,7 +34,24 @@ std::vector<Aspect> DictionaryModel::aspects() const {
        }},
       {"last tag", 256 * 4,
        [&] { return state_.tags(1) * 4 + std::min<std::size_t>(state_.lengthSinceTag(), 3); }, Detail::kNone},
+      {"how the word follows the headword", 32 * 8,
+       [&] {
+         const std::size_t kind = state_.element() == Element::kHeadword       ? 0
+                                  : state_.inlineElement() == Element::kNone   ? 1
+                                  : state_.inlineElement() == Element::kItalic ? 2
+                                                                               : 3;
+         return ((state_.likeHeadword().record() & 31) * 4 + kind) * 2 + (words.length() > 0);
+       }},
+      {"how long ago a word started like this", 16 * 4,
+       [&] { return words.recentDistance() * 4 + std::min<std::size_t>(words.length(), 3); },
+       Detail::kMatchAndPosition},
+      {"kind of paragraph, punctuation", 256,
+       [&] { return toBits(hashOf({state_.paragraphKind(), words.punctuation()}), 8); }},
+      {"place, last byte", 4096,
+       [&] { return toBits(hashOf({state_.place(), state_.history().lastBytes() & 0xFF}), 12); },
+       Detail::kNone},
       {"last word", 1024, [&] { return toBits(words.previous(1), 10); }, Detail::kMatch},
+      {"word before the last", 1024, [&] { return toBits(words.previous(2), 10); }, Detail::kNone},
   };
 }
 

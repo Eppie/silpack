@@ -35,6 +35,12 @@ class EnglishWords {
   /// latest. At most kMaxAge.
   std::uint64_t previousRare(std::size_t age) const { return previousRare_[age - 1]; }
 
+  /// The letter that came next the last time a word started like the current one, or 0 if none
+  /// has. 1 stands for the end of the word.
+  std::uint8_t recentLetter() const { return recentLetter_; }
+  /// How many words ago that was, on a logarithmic scale from 0 to 15.
+  std::size_t recentDistance() const { return recentDistance_; }
+
   /// Hash of the last few words that came after the latest word, or after the latest two.
   std::uint64_t followersOfOne() const { return afterOne_[slotOfOne()]; }
   std::uint64_t followersOfTwo() const { return afterTwo_[slotOfTwo()]; }
@@ -59,6 +65,9 @@ class EnglishWords {
   std::size_t slotOfTwo() const;
   /// Counts the word that just ended, and returns whether it is rare so far.
   bool countWord();
+  /// Notes how the start of a word goes on.
+  void noteStart(std::uint8_t next);
+  void findStart();
 
   std::string letters_;
   std::uint64_t word_ = 0;
@@ -69,6 +78,14 @@ class EnglishWords {
   std::uint32_t wordsCounted_ = 0;
   std::vector<std::uint64_t> afterOne_ = std::vector<std::uint64_t>(std::size_t{1} << kSlotBits);
   std::vector<std::uint64_t> afterTwo_ = std::vector<std::uint64_t>(std::size_t{1} << kSlotBits);
+  // For each start of a word: the letter that came next last time, and in which word that was.
+  struct Start {
+    std::uint32_t word = 0;
+    std::uint8_t next = 0;
+  };
+  std::vector<Start> starts_ = std::vector<Start>(std::size_t{1} << 22);
+  std::uint8_t recentLetter_ = 0;
+  std::size_t recentDistance_ = 0;
   std::uint8_t punctuation_ = 0;
   std::size_t wordsSincePunctuation_ = 0;
   std::uint64_t firstOfSentence_ = 0;

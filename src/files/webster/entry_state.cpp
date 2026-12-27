@@ -1,5 +1,6 @@
 #include "files/webster/entry_state.h"
 
+#include <algorithm>
 #include <utility>
 
 #include "core/hash.h"
@@ -46,45 +47,84 @@ void EntryState::next(std::uint8_t byte) {
   }
 }
 
-void EntryState::takeTag(std::uint8_t tag) {
+void EntryState::endWord() {
+  if (words_.length() > 0) {
+    if (inlineElement_ != Element::kNone) foreignWord_ = words_.letters();
+    if (element_ != Element::kHeadword) knownWords_.add(words_.letters());
+  }
   words_.endWord();
+  likeHeadword_.beginWord();
+  likeEarlierHeadword_.beginWord();
+  likeForeignWord_.beginWord();
+}
+
+void EntryState::takeTag(std::uint8_t tag) {
+  endWord();
   if (tag == kNewParagraph) {
     element_ = inlineElement_ = Element::kNone;
     insideBrackets_ = insideParentheses_ = false;
     tagsOfParagraph_ = 0;
+    paragraphKind_ = 0;
+    italicsSeen_ = 0;
     words_.startSentence();
     return;
   }
   const Element element = elementOf(tag);
+  if (paragraphKind_ == 0) paragraphKind_ = tag;
+  if (tag == closingTag(Element::kHeadword)) endHeadword();
+  if (tag == closingTag(Element::kPartOfSpeech)) partOfSpeech_ = sinceTag_;
   if (isInline(element)) {
+    if (tag == closingTag(Element::kItalic) && italicsSeen_ < 3) ++italicsSeen_;
     inlineElement_ = isOpeningTag(tag) ? element : Element::kNone;
     return;
   }
   element_ = isOpeningTag(tag) ? element : Element::kNone;
   inlineElement_ = Element::kNone;
+  italicsSeen_ = 0;
   words_.startSentence();
-  if (tag == 128 + 2 * static_cast<int>(Element::kHeadword)) beginHeadword();
+  if (tag == openingTag(Element::kHeadword)) beginHeadword();
 }
 
 void EntryState::beginHeadword() {
   previousMarkedHeadword_ = std::exchange(markedHeadword_, {});
+  if (headword_ != earlierHeadword_) earlierHeadword_ = headword_;
   headword_.clear();
   isLikePrevious_ = true;
   subject_ = 0;
+  foreignWord_.clear();
+  nextKnownWord_ = knownWords_.findAfter(previousHeadword_, {});
+}
+
+void EntryState::endHeadword() {
+  constexpr std::size_t kEnding = 4;
+  previousHeadword_ = headword_;
+  knownWords_.add(headword_);
+  headwordEnding_ =
+      hashText(std::string_view(headword_).substr(headword_.size() - std::min(kEnding, headword_.size())));
 }
 
 void EntryState::takeText(std::uint8_t byte) {
   const std::uint8_t letter = asLetter(byte);
   if (element_ == Element::kHeadword) {
-    if (letter != 0) headword_ += static_cast<char>(letter);
+    if (letter != 0) {
+      headword_ += static_cast<char>(letter);
+      nextKnownWord_ = knownWords_.findAfter(previousHeadword_, headword_);
+    }
     const std::size_t at = markedHeadword_.size();
     if (at >= previousMarkedHeadword_.size() || previousMarkedHeadword_[at] != static_cast<char>(byte))
       isLikePrevious_ = false;
     markedHeadword_ += static_cast<char>(byte);
   }
   if (letter != 0) {
+    likeHeadword_.next(headword_, letter);
+    likeEarlierHeadword_.next(earlierHeadword_, letter);
+    likeForeignWord_.next(foreignWord_, letter);
     words_.letter(letter);
   } else if (!(isSyllableMark(byte) && words_.length() > 0)) {
+    if (insideBrackets_ && inlineElement_ == Element::kNone && byte == '.' && words_.length() > 0)
+      language_ = words_.current();
+    if (paragraphKind_ == 0 && words_.length() > 0) paragraphKind_ = words_.current();
+    endWord();
     words_.separator(byte);
   }
   if (byte == '[') insideBrackets_ = true;

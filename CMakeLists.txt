@@ -140,6 +140,8 @@ add_library(silpack_files
   src/files/webster/entry_state.cpp
   src/files/webster/line_wrapping.cpp
   src/files/webster/markup_codes.cpp
+  src/files/webster/spelling_guide.cpp
+  src/files/webster/syllable_marks.cpp
   src/files/webster/webster_format.cpp
   src/files/xray/equations.cpp
   src/files/xray/image_coder.cpp

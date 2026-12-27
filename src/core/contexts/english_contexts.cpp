@@ -84,6 +84,18 @@ constexpr std::array kContexts = {
               return hashOf({w.current(), w.previous(1), rare, 10});
             },
             kIgnoreCase},
+    English{"recent letter, how long ago",
+            [](const EnglishWords& w) -> Hash {
+              return hashOf({w.recentLetter(), w.recentDistance(), std::min<std::size_t>(w.length(), 8), 11});
+            },
+            kIgnoreCase},
+    English{"recent letter, last letter",
+            [](const EnglishWords& w) -> Hash {
+              return hashOf({w.recentLetter(), w.recentDistance() / 2,
+                             w.length() > 0 ? static_cast<std::uint8_t>(w.letters().back()) : 0u,
+                             w.length() > 3, 12});
+            },
+            kIgnoreCase},
     English{"lengths of words",
             [](const EnglishWords& w) -> Hash {
               return hashOf({w.length(), w.lengthOf(1), w.lengthOf(2), w.punctuation(),

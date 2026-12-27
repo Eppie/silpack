@@ -46,6 +46,10 @@ inline constexpr std::size_t kElements = static_cast<std::size_t>(Element::kNone
 constexpr bool isTag(std::uint8_t byte) { return byte >= 128 && byte < 128 + 2 * kElements; }
 constexpr bool isOpeningTag(std::uint8_t tag) { return tag % 2 == 0; }
 constexpr Element elementOf(std::uint8_t tag) { return static_cast<Element>((tag - 128) / 2); }
+constexpr std::uint8_t openingTag(Element element) {
+  return static_cast<std::uint8_t>(128 + 2 * static_cast<int>(element));
+}
+constexpr std::uint8_t closingTag(Element element) { return openingTag(element) + 1; }
 constexpr bool isInline(Element element) { return element >= Element::kGreek; }
 
 /// Between two paragraphs. This is how most of them end and begin.
