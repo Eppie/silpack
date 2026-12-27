@@ -35,6 +35,11 @@ std::vector<Context> EnglishModel::contexts() const {
   return contexts;
 }
 
+FileModel::LearningRates EnglishModel::learningRates() const {
+  // A long, even text: the mixers do better learning slowly.
+  return {.first = 0.0006f, .firstLate = 0.0006f, .second = 0.0016f};
+}
+
 std::size_t EnglishModel::situation() const {
   return std::min<std::size_t>(english_.letters(), 7) * 5 + kindOf(english_.lastByte());
 }

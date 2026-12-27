@@ -11,6 +11,7 @@
 #include "files/reymont/reymont_format.h"
 #include "files/samba/samba_format.h"
 #include "files/sao/sao_format.h"
+#include "files/webster/webster_format.h"
 #include "files/xml/xml_format.h"
 #include "files/xray/xray_format.h"
 
@@ -27,9 +28,11 @@ FormatList allFormats() {
   static const ooffice::OofficeFormat kOoffice;
   static const mozilla::MozillaFormat kMozilla;
   static const reymont::ReymontFormat kReymont;
+  static const webster::WebsterFormat kWebster;
   static const dickens::DickensFormat kDickens;
-  static const std::array<const FileFormat*, 11> kFormats = {
-      &kXml, &kNci, &kSao, &kOsdb, &kSamba, &kXray, &kMr, &kOoffice, &kMozilla, &kReymont, &kDickens};
+  static const std::array<const FileFormat*, 12> kFormats = {
+      &kXml,     &kNci,     &kSao,      &kOsdb,     &kSamba,   &kXray, &kMr,
+      &kOoffice, &kMozilla, &kReymont, &kWebster, &kDickens};
   return kFormats;
 }
 

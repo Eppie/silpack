@@ -57,10 +57,12 @@ std::span<const float> MixerLayer::mix(std::span<const float> inputs, const BitP
   return results_;
 }
 
-void MixerLayer::update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost) {
+void MixerLayer::update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost,
+                        MixerSlowing slowing) {
   for (Mixer& mixer : mixers_) {
     const auto trained = static_cast<float>(mixer.timesTrained());
-    mixer.update(inputs, bit, learningRate * (1.0f + newSetBoost / (1.0f + trained / kNewSetFade)));
+    const float slower = slowing.late + (1.0f - slowing.late) * slowing.halfway / (slowing.halfway + trained);
+    mixer.update(inputs, bit, learningRate * slower * (1.0f + newSetBoost / (1.0f + trained / kNewSetFade)));
   }
 }
 

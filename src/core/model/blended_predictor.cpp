@@ -12,11 +12,9 @@ namespace silpack {
 namespace {
 
 constexpr float kFirstInitialWeight = 0.02f;
-constexpr float kFirstRate = 0.0015f;
 constexpr float kFirstRateBoost = 2.0f;     // extra rate at the start of the file, fading out
 constexpr float kFirstRateFade = 50000.0f;  // bytes
 constexpr float kFirstNewSetBoost = 1.0f;
-constexpr float kSecondRate = 0.004f;
 constexpr float kLastRate = 0.0001f;
 constexpr float kBias = 0.4f;
 constexpr float kMinProbability = 1.0f / (1 << 22);
@@ -29,9 +27,10 @@ std::size_t refinerSlot(std::uint64_t situation, std::uint32_t partialByte) {
   return hashOf({situation, partialByte}) >> (64 - kRefinerBits);
 }
 
-std::vector<ContextPredictor> makePredictors(const std::vector<Context>& contexts, int tableBits) {
+std::vector<ContextPredictor> makePredictors(const std::vector<Context>& contexts, const FileModel& model) {
   std::vector<ContextPredictor> predictors;
-  for (const Context& context : contexts) predictors.emplace_back(context.ignoresCase, tableBits);
+  for (const Context& context : contexts)
+    predictors.emplace_back(context.ignoresCase, model.tableBitsOf(context.name), model.tableWays());
   return predictors;
 }
 
@@ -50,8 +49,9 @@ std::size_t inputCount(std::size_t contexts, std::size_t matches) {
 
 BlendedPredictor::BlendedPredictor(const FileFormat& format)
     : model_(format.makeModel(history_)),
+      rates_(model_->learningRates()),
       contexts_(allContexts()),
-      contextPredictors_(makePredictors(contexts_, model_->tableBits())),
+      contextPredictors_(makePredictors(contexts_, *model_)),
       matches_{MatchModel(5, 2), MatchModel(12, 2), MatchModel(24, 2)},
       plainTextMatches_(makePlainTextMatches(*model_)),
       trust_(contexts_.size()),
@@ -59,8 +59,10 @@ BlendedPredictor::BlendedPredictor(const FileFormat& format)
       firstLayer_(firstLayerAspects(), inputs_.size(), kFirstInitialWeight),
       secondLayer_(secondLayerAspects(), firstLayer_.results().size(),
                    1.0f / static_cast<float>(firstLayer_.size())),
-      refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
-      lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)) {
+      refinerContexts_(model_->refinerContexts()),
+      refinerContextValues_(refinerContexts_.size()),
+      refiners_(kRefiners + refinerContexts_.size(), Refiner(std::size_t{1} << kRefinerBits, rates_.refiner)),
+      lastMixer_(Mixer::kLanes, 256, 1.0f / static_cast<float>(1 + refiners_.size())) {
   beginByte();
   predict();
 }
@@ -129,10 +131,11 @@ Probability BlendedPredictor::p1() const {
 
 void BlendedPredictor::update(int bit) {
   const auto bytes = static_cast<float>(history_.bytes().size());
-  const float scale = model_->mixerRateScale();
-  const float firstRate = scale * kFirstRate * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
-  firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost);
-  secondLayer_.update(firstLayer_.results(), bit, scale * kSecondRate);
+  const float slowing = (rates_.first - rates_.firstLate) / (1.0f + bytes / rates_.firstHalfway);
+  const float firstRate = (rates_.firstLate + slowing) * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
+  firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost,
+                     {.late = rates_.firstSetLate, .halfway = rates_.firstSetHalfway});
+  secondLayer_.update(firstLayer_.results(), bit, rates_.second);
   for (Refiner& refiner : refiners_) refiner.update(bit);
   lastMixer_.update(opinions_, bit, kLastRate);
 
@@ -166,6 +169,8 @@ void BlendedPredictor::endByte() {
 void BlendedPredictor::beginByte() {
   for (std::size_t i = 0; i < contexts_.size(); ++i) contextPredictors_[i].setContext(contexts_[i].value());
   for (ContextPredictor& context : contextPredictors_) context.beginByte();
+  for (std::size_t i = 0; i < refinerContexts_.size(); ++i)
+    refinerContextValues_[i] = hashOf({refinerContexts_[i].value().value_or(0), i});
   firstLayer_.beginByte();
   secondLayer_.beginByte();
 }
@@ -182,8 +187,10 @@ void BlendedPredictor::predict() {
 
   const auto situations = refinerSituations();
   opinions_[0] = blend;
-  for (std::size_t i = 0; i < kRefiners; ++i) {
-    const float refined = refiners_[i].refine(blend, situations[i]);
+  for (std::size_t i = 0; i < refiners_.size(); ++i) {
+    const std::size_t situation =
+        i < kRefiners ? situations[i] : refinerSlot(refinerContextValues_[i - kRefiners], at_.partialByte);
+    const float refined = refiners_[i].refine(blend, situation);
     opinions_[i + 1] = logit(std::clamp(refined, kMinProbability, 1.0f - kMinProbability));
   }
   p_ = std::clamp(logistic(lastMixer_.mix(opinions_, at_.partialByte)), kMinProbability,

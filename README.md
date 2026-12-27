@@ -8,13 +8,14 @@ matters for design decisions.
 |---|---|---|---|
 | `xml` | 5,345,280 | 214,146 | 280,901 |
 | `nci` | 33,553,445 | 270,016 | 942,544 |
-| `mozilla` | 51,220,480 | 4,846,232 | 11,208,073 |
+| `mozilla` | 51,220,480 | 4,775,063 | 11,208,073 |
 | `mr` | 9,970,564 | 1,271,475 | 2,087,333 |
 | `ooffice` | 6,152,192 | 1,039,278 | 1,839,235 |
 | `osdb` | 10,085,684 | 76 | 2,139,972 |
 | `reymont` | 6,627,202 | 533,231 | 825,270 |
 | `samba` | 21,606,400 | 1,543,533 | 2,825,991 |
 | `sao` | 7,251,944 | 1,817,625 | 4,326,252 |
+| `webster` | 41,458,703 | 4,267,254 | 5,275,554 |
 | `x-ray` | 8,474,240 | 3,396,052 | 3,604,154 |
 
 These have code of their own. Every other file goes through the shared core alone.
@@ -31,8 +32,8 @@ build/silpack d xml.xpk xml.out     # decompress
 
 `xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds,
 `sao` takes 6, and `osdb` less than one. `reymont` takes half a minute and 14 GB, `mr` about two minutes and 2 GB, `x-ray` 2 to 3
-minutes and 0.5 GB, `ooffice` 4 to 5 minutes and 16 GB, `mozilla` 3 to 4 minutes and 15 GB, and
-`samba` 10 minutes and 26 GB.
+minutes and 0.5 GB, `ooffice` 4 to 5 minutes and 16 GB, `mozilla` 4 to 5 minutes and 18 GB, 
+`samba` 10 minutes and 26 GB, and `webster` 18 to 20 minutes and 26 GB.
 
 ## How it works
 
@@ -80,9 +81,12 @@ number share statistics. Every file gets the contexts in `shared_contexts`. Thos
    this can start empty.
 4. Add the format to the end of the list in `src/files/all_formats.cpp`.
 
-A file that is better described by facts than by bytes can override `encode()` and
-`decode()` of `FileFormat` instead of steps 2 and 3, and code the facts with a
-`SymbolCoder`. All but `xml` do this. `samba` does both.
+If the input resembles something that the decompressor knows by then, return that from
+`example()` of `FileFormat`. The model learns from it before the first byte.
+
+Some files are smaller when only their contents are stored, such as names and numbers, and the
+bytes are worked out from those. For these, override `encode()` and `decode()` of `FileFormat`
+instead of steps 2 and 3, and code the contents with a `SymbolCoder`. All but `xml` do this. `samba` does both.
 
 ### `xml`
 
@@ -108,11 +112,18 @@ inside, and codes each kind of content in a stream of its own:
 - **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names. The linker
   sorted the relocations with an old, unstable quicksort. `findLinkOrder()` searches for the
   order they had before, which is much easier to predict, and sorting again restores the file.
+- **`InterfaceCoder`** codes type libraries, which tell scripts what methods the components have.
+  `readTypeLibrary()` drops all positions, since they follow from the rest. `InterfaceIdCoder`
+  finds most of the random-looking ids among the constants of the programs.
 - **`PictureCoder`** codes GIF pictures as pixels. `packGif()` repeats the choices of the
   original encoder, so the same bytes come out.
 - **`CharsetCoder`** codes the tables that convert between character sets. Most come in pairs
   that are inverse to each other, so the second one follows from the first.
 - **`NameModel` and `TextModel`** add contexts for the names of C++ symbols and for text.
+
+Some streams start with an example to learn from. For the names of symbols, `namesOfMethods()`
+writes the methods of all interfaces the way a C++ compiler would. For the constants of programs,
+`listWords()` collects the strings and words of the text. The data learns from the constants.
 
 Anything that cannot be rebuilt exactly is coded as plain bytes.
 
@@ -229,6 +240,31 @@ the same way when unpacking. The few places where the original program did somet
 - **`SourceGrid`** predicts the last digit of each position. Several older catalogs had one
   digit less, and the digit was filled in when the stars were moved to where they were in 1950.
 - **`MotionModel`** predicts how a star moves from its place in the sky, type and brightness.
+
+### `webster`
+
+`webster` is Webster's Unabridged Dictionary of 1913, as a Project Gutenberg text with HTML-like
+markup. `WebsterFormat` condenses it before the core sees it:
+
+- **Line breaks** follow from the width of the lines, so `line_wrapping` codes only where they
+  differ from what that predicts.
+- **Markup**: frequent tags, tag pairs and character entities become single bytes
+  (`markup_codes`).
+- **Syllable marks** in headwords and derived words (`*`, `"`, `` ` ``) are taken out and coded by
+  a model of their own that looks at the letters around them and at the headword before
+  (`syllable_marks`).
+
+`DictionaryModel` adds contexts for the text that is left. `EntryState` follows the element that
+the text is in (headword, definition, quotation, etymology, and so on), the headword, the part of
+speech, the subject such as "(Bot.)", and the language of the etymology. `SpellingGuide`
+expects a word to be spelled like the headword, the headword before or the latest foreign
+word, and `WordList` knows the next word in alphabetical order for a new headword.
+`english_contexts` in the core follow the latest words, their stems and endings, and the letter
+that came next the last time a word started the same way.
+
+The text is long and much the same all through, so the model is set up for that: the mixers
+slow down as the file goes on and as each set of weights is trained, every half byte may go in
+any of 16 slots, and the contexts of words and long strings get twice the room.
 
 ### `x-ray`
 

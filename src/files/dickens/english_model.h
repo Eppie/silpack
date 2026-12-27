@@ -17,7 +17,7 @@ class EnglishModel final : public FileModel {
   void next(std::uint8_t byte) override;
 
   int tableBits() const override { return 22; }
-  float mixerRateScale() const override { return 0.4f; }
+  LearningRates learningRates() const override;
   std::vector<Context> contexts() const override;
   std::vector<Aspect> aspects() const override;
   std::vector<Aspect> mainAspects() const override;

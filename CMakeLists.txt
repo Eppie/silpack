@@ -19,10 +19,12 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ${CAN_INLINE_ACROSS_FILES})
 add_library(silpack_core
   src/core/codec.cpp
   src/core/coding/arithmetic_coder.cpp
+  src/core/contexts/english_contexts.cpp
   src/core/contexts/shared_contexts.cpp
   src/core/contexts/tar_contexts.cpp
   src/core/contexts/text_contexts.cpp
   src/core/file_format.cpp
+  src/core/input/english_words.cpp
   src/core/input/history.cpp
   src/core/input/tar.cpp
   src/core/input/tar_state.cpp
@@ -65,6 +67,8 @@ add_library(silpack_files
   src/files/mozilla/deflate.cpp
   src/files/mozilla/gif.cpp
   src/files/mozilla/guessed_number.cpp
+  src/files/mozilla/interface_coder.cpp
+  src/files/mozilla/interface_names.cpp
   src/files/mozilla/jump_hints.cpp
   src/files/mozilla/library.cpp
   src/files/mozilla/link_order.cpp
@@ -78,6 +82,8 @@ add_library(silpack_files
   src/files/mozilla/record_coder.cpp
   src/files/mozilla/relocation_coder.cpp
   src/files/mozilla/text_model.cpp
+  src/files/mozilla/type_library.cpp
+  src/files/mozilla/word_list.cpp
   src/files/mozilla/zip.cpp
   src/files/mr/dicom.cpp
   src/files/mr/error_shape.cpp
@@ -149,6 +155,14 @@ add_library(silpack_files
   src/files/sao/source_grid.cpp
   src/files/sao/star.cpp
   src/files/sao/star_coder.cpp
+  src/files/webster/dictionary_model.cpp
+  src/files/webster/entry_contexts.cpp
+  src/files/webster/entry_state.cpp
+  src/files/webster/line_wrapping.cpp
+  src/files/webster/markup_codes.cpp
+  src/files/webster/spelling_guide.cpp
+  src/files/webster/syllable_marks.cpp
+  src/files/webster/webster_format.cpp
   src/files/xray/equations.cpp
   src/files/xray/image_coder.cpp
   src/files/xray/interference.cpp
@@ -191,4 +205,5 @@ add_test(NAME samba COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../samba"
 add_test(NAME sao COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../sao")
 add_test(NAME mozilla COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../mozilla")
 add_test(NAME ooffice COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../ooffice")
+add_test(NAME webster COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../webster")
 add_test(NAME x-ray COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../x-ray")

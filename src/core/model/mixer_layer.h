@@ -10,6 +10,13 @@
 
 namespace silpack {
 
+/// A set of weights that has been trained `halfway` times learns at (1 + `late`) / 2 of the
+/// rate, and approaches `late` of it.
+struct MixerSlowing {
+  float late = 1.0f;
+  float halfway = 1.0f;
+};
+
 // Where we are within the current byte.
 struct BitPosition {
   std::uint32_t partialByte = 1;  // the bits of the byte so far, after a leading 1
@@ -34,7 +41,8 @@ class MixerLayer {
 
   /// Trains the weights that the last mix() used. Weights that have had little training
   /// learn faster, by up to a factor of 1 + `newSetBoost`.
-  void update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost = 0.0f);
+  void update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost = 0.0f,
+              MixerSlowing slowing = {});
 
   std::span<const float> results() const { return results_; }
 

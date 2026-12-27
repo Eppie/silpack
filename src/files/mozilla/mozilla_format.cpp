@@ -12,12 +12,16 @@
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/charset_tables.h"
 #include "files/mozilla/gif.h"
+#include "files/mozilla/interface_coder.h"
+#include "files/mozilla/interface_names.h"
 #include "files/mozilla/manifest_coder.h"
 #include "files/mozilla/name_model.h"
 #include "files/mozilla/object_coder.h"
 #include "files/mozilla/package.h"
 #include "files/mozilla/picture_coder.h"
 #include "files/mozilla/text_model.h"
+#include "files/mozilla/type_library.h"
+#include "files/mozilla/word_list.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -29,13 +33,19 @@ class SmallModel final : public FileModel {
   int tableBits() const override { return 18; }
 };
 
-// Things of one kind, one after the other.
+// Things of one kind, one after the other, and something else that resembles them.
 template <typename Model>
 class Stream final : public FileFormat {
  public:
+  explicit Stream(ByteView example) : example_(example) {}
+
   std::unique_ptr<FileModel> makeModel(const History& history) const override {
     return std::make_unique<Model>(history);
   }
+  Bytes example() const override { return {example_.begin(), example_.end()}; }
+
+ private:
+  ByteView example_;
 };
 
 // Everything is coded in parts, which can all be coded at the same time. This order is also the
@@ -46,25 +56,27 @@ enum Part : std::size_t {
   // Pictures: everything but the pixels, and then those.
   kOutlinePart,
   kPixelPart,
-  // Programs and libraries. Each part needs those before it.
+  // Interfaces: everything but their ids, and then those, which need the constants.
+  kInterfacePart,
+  kIdPart,
+  // Programs and libraries. The names resemble those of the interfaces, the constants have words
+  // from the text, and the data resembles the constants.
   kNamePart,
   kConstantPart,
+  kDataPart,
+  kCharsetPart,  // tables from among the constants and the data
+  // Each of these needs those before it, and the names. The pointers need the constants, too.
   kSymbolPart,
   kCodePart,
   kPointerPart,
-  kDataPart,
-  kCharsetPart,  // tables from among the constants and the data
   kParts
 };
 
-const FileFormat& formatOf(Part part) {
-  static const Stream<TextModel> kText;
-  static const Stream<NameModel> kNames;
-  static const Stream<SmallModel> kOthers;
+std::unique_ptr<FileFormat> formatOf(Part part, ByteView example) {
   switch (part) {
-    case kTextPart: return kText;
-    case kNamePart: return kNames;
-    default: return kOthers;
+    case kTextPart: return std::make_unique<Stream<TextModel>>(example);
+    case kNamePart: return std::make_unique<Stream<NameModel>>(example);
+    default: return std::make_unique<Stream<SmallModel>>(example);
   }
 }
 
@@ -83,19 +95,19 @@ void split(ByteView all, const std::vector<File*>& files) {
 
 constexpr int kSizeBits = 32;
 
-Bytes encodeStream(const Bytes& bytes, Part part) {
+Bytes encodeStream(const Bytes& bytes, Part part, ByteView example = {}) {
   Bytes output;
   ArithmeticEncoder encoder(output);
   SymbolEncoder(encoder).codeEvenly(static_cast<std::uint32_t>(bytes.size()), kSizeBits);
-  formatOf(part).encode(bytes, encoder);
+  formatOf(part, example)->encode(bytes, encoder);
   encoder.finish();
   return output;
 }
 
-Bytes decodeStream(ByteView input, Part part) {
+Bytes decodeStream(ByteView input, Part part, ByteView example = {}) {
   ArithmeticDecoder decoder(input);
   const std::size_t size = SymbolDecoder(decoder).codeEvenly(0, kSizeBits);
-  return formatOf(part).decode(decoder, size);
+  return formatOf(part, example)->decode(decoder, size);
 }
 
 /// Runs a stage of ObjectCoder.
@@ -147,12 +159,35 @@ void decodePictures(Package& package, ByteView outlinePart, ByteView pixelPart) 
   });
 }
 
+std::vector<TypeLibrary> readTypeLibraries(Package& package) {
+  std::vector<TypeLibrary> libraries;
+  for (const File* file : package.filesOf(Kind::kInterfaces))
+    libraries.push_back(readTypeLibrary(file->contents).value());
+  return libraries;
+}
+
+/// The libraries must have the right number, and for the ids, everything else.
+void codeInterfaces(SymbolCoder& symbols, std::vector<TypeLibrary>& libraries) {
+  InterfaceCoder coder(symbols);
+  for (TypeLibrary& library : libraries) coder.code(library);
+}
+
+void codeIds(SymbolCoder& symbols, std::vector<TypeLibrary>& libraries, ByteView constants) {
+  InterfaceIdCoder coder(symbols, constants);
+  for (TypeLibrary& library : libraries) coder.code(library);
+}
+
 Bytes encodePart(Package& package, Part part) {
   switch (part) {
     case kTextPart: return encodeStream(join(package.filesOf(Kind::kText)), part);
     case kOtherPart: return encodeStream(join(package.filesOf(Kind::kOther)), part);
     case kOutlinePart:
     case kPixelPart: return encodePictures(package, part);
+    case kInterfacePart:
+      return encodeStage([&](SymbolCoder& symbols) {
+        std::vector<TypeLibrary> libraries = readTypeLibraries(package);
+        codeInterfaces(symbols, libraries);
+      });
     default: break;
   }
   ObjectCoder objects(package.filesOf(Kind::kObject));
@@ -168,21 +203,25 @@ Bytes encodePart(Package& package, Part part) {
     dataTables = takeCharsetTables(data);
   }
   switch (part) {
-    case kNamePart: return encodeStream(objects.takeNames(), part);
-    case kConstantPart: return encodeStream(constants, part);
-    case kSymbolPart:
-      return encodeStage([&](SymbolCoder& coder) {
-        objects.codeSymbols(coder, objects.takeNames(), objects.takeConstants());
+    case kIdPart:
+      return encodeStage([&](SymbolCoder& symbols) {
+        std::vector<TypeLibrary> libraries = readTypeLibraries(package);
+        codeIds(symbols, libraries, objects.takeConstants());
       });
-    case kCodePart: return encodeStage([&](SymbolCoder& coder) { objects.codeInstructions(coder); });
-    case kPointerPart: return encodeStage([&](SymbolCoder& coder) { objects.codePointers(coder); });
-    case kDataPart: return encodeStream(data, part);
-    default:
+    case kNamePart:
+      return encodeStream(objects.takeNames(), part, namesOfMethods(readTypeLibraries(package)));
+    case kConstantPart: return encodeStream(constants, part, listWords(join(package.filesOf(Kind::kText))));
+    case kDataPart: return encodeStream(data, part, constants);
+    case kCharsetPart:
       return encodeStage([&](SymbolCoder& symbols) {
         CharsetCoder coder(symbols);
         coder.code(constantTables);
         coder.code(dataTables);
       });
+    case kSymbolPart:
+      return encodeStage([&](SymbolCoder& coder) { objects.codeSymbols(coder, objects.takeNames()); });
+    case kCodePart: return encodeStage([&](SymbolCoder& coder) { objects.codeInstructions(coder); });
+    default: return encodeStage([&](SymbolCoder& coder) { objects.codePointers(coder); });
   }
 }
 
@@ -231,18 +270,17 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
   std::array<Bytes, kParts> parts;
   for (Bytes& part : parts) part = readPart(symbols);
 
-  const auto restoreFiles = [&](Part part, Kind kind) {
-    return std::async(std::launch::async,
-                      [&, part, kind] { split(decodeStream(parts[part], part), package.filesOf(kind)); });
-  };
-  auto text = restoreFiles(kTextPart, Kind::kText);
-  auto pictures = std::async(std::launch::async,
-                             [&] { decodePictures(package, parts[kOutlinePart], parts[kPixelPart]); });
-  auto others = restoreFiles(kOtherPart, Kind::kOther);
+  // What does not depend on each other is decoded at the same time.
+  const auto start = [](auto task) { return std::async(std::launch::async, task); };
+  auto pictures = start([&] { decodePictures(package, parts[kOutlinePart], parts[kPixelPart]); });
+  auto others =
+      start([&] { split(decodeStream(parts[kOtherPart], kOtherPart), package.filesOf(Kind::kOther)); });
 
-  const auto objectFiles = package.filesOf(Kind::kObject);
-  ObjectCoder objects(objectFiles);
-  auto names = std::async(std::launch::async, [&] { return decodeStream(parts[kNamePart], kNamePart); });
+  const auto interfaceFiles = package.filesOf(Kind::kInterfaces);
+  std::vector<TypeLibrary> libraries(interfaceFiles.size());
+  decodeStage(parts[kInterfacePart], [&](SymbolCoder& coder) { codeInterfaces(coder, libraries); });
+  const Bytes methods = namesOfMethods(libraries);
+
   std::vector<CharsetTable> constantTables;
   std::vector<CharsetTable> dataTables;
   decodeStage(parts[kCharsetPart], [&](SymbolCoder& symbols) {
@@ -250,17 +288,31 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
     coder.code(constantTables);
     coder.code(dataTables);
   });
-  Bytes constants = decodeStream(parts[kConstantPart], kConstantPart);
-  putCharsetTables(constants, constantTables);
-  decodeStage(parts[kSymbolPart],
-              [&](SymbolCoder& coder) { objects.codeSymbols(coder, names.get(), constants); });
+  Bytes constants;
+  Bytes data;
+  auto textAndData = start([&] {
+    const Bytes text = decodeStream(parts[kTextPart], kTextPart);
+    split(text, package.filesOf(Kind::kText));
+    constants = decodeStream(parts[kConstantPart], kConstantPart, listWords(text));
+    data = decodeStream(parts[kDataPart], kDataPart, constants);
+    putCharsetTables(constants, constantTables);
+    putCharsetTables(data, dataTables);
+  });
+
+  const auto objectFiles = package.filesOf(Kind::kObject);
+  ObjectCoder objects(objectFiles);
+  const Bytes names = decodeStream(parts[kNamePart], kNamePart, methods);
+  decodeStage(parts[kSymbolPart], [&](SymbolCoder& coder) { objects.codeSymbols(coder, names); });
   decodeStage(parts[kCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder); });
+  textAndData.get();
+  objects.putConstants(constants);
   decodeStage(parts[kPointerPart], [&](SymbolCoder& coder) { objects.codePointers(coder); });
-  Bytes data = decodeStream(parts[kDataPart], kDataPart);
-  putCharsetTables(data, dataTables);
   objects.putRest(data);
   objects.moveTo(objectFiles);
-  text.get();
+
+  decodeStage(parts[kIdPart], [&](SymbolCoder& coder) { codeIds(coder, libraries, constants); });
+  for (std::size_t i = 0; i < libraries.size(); ++i)
+    interfaceFiles[i]->contents = writeTypeLibrary(libraries[i]);
   pictures.get();
   others.get();
   return pack(package);
