@@ -70,6 +70,7 @@ add_library(silpack_files
   src/files/mozilla/deflate.cpp
   src/files/mozilla/gif.cpp
   src/files/mozilla/guessed_number.cpp
+  src/files/mozilla/identifier_forecast.cpp
   src/files/mozilla/interface_coder.cpp
   src/files/mozilla/interface_names.cpp
   src/files/mozilla/jump_hints.cpp

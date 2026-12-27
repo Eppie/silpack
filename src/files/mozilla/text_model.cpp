@@ -44,6 +44,7 @@ std::size_t TextModel::setting() const {
 
 void TextModel::next(std::uint8_t byte) {
   state_.next(byte);
+  words_.next(state_, setting());
   const auto& code = state_.code();
   const auto shortHash = [](std::uint64_t n) { return static_cast<std::uint32_t>(hashOf({n}) >> 53); };
   const std::array<std::uint32_t, 5> hints = {
@@ -61,6 +62,10 @@ std::vector<Context> TextModel::contexts() const {
   contexts.push_back({"identifier, last statement",
                       [&] { return hashOf({code.current(), code.previousFirstToken(), code.previous(1)}); }});
   contexts.push_back({"indent and line", [&] { return hashOf({code.previousIndent(), code.line()}); }});
+  contexts.push_back({"identifier part", [&] { return hashOf({words_.part(0), setting()}); }});
+  contexts.push_back({"identifier parts", [&] { return hashOf({words_.part(0), words_.part(1)}); }});
+  contexts.push_back(
+      {"last three parts", [&] { return hashOf({words_.part(0), words_.part(1), words_.part(2)}); }});
   return contexts;
 }
 

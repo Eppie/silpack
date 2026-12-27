@@ -6,6 +6,7 @@
 
 #include "core/file_model.h"
 #include "core/model/byte_network.h"
+#include "files/mozilla/identifier_forecast.h"
 #include "files/mozilla/package.h"
 #include "files/samba/text_state.h"
 
@@ -25,12 +26,15 @@ class TextModel final : public FileModel {
   std::size_t tableWays() const override { return 8; }
   LearningRates learningRates() const override;
   std::uint64_t currentUnit() const override { return state_.code().current(); }
-  std::size_t byteForecasts() const override { return 1; }
-  std::span<const float> byteForecast(std::size_t) const override { return bytes_.chances(); }
+  std::size_t byteForecasts() const override { return 2; }
+  std::span<const float> byteForecast(std::size_t i) const override {
+    return i ? words_.chances() : bytes_.chances();
+  }
 
  private:
   std::size_t setting() const;
   samba::TextState state_;
+  IdentifierForecast words_;
   ByteNetwork bytes_{{.tokens = 8192, .cells = 144, .horizon = 64, .outputRate = 0.035f}};
 };
 
