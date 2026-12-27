@@ -376,13 +376,16 @@ void CodeCoder::codeTarget() {
     return;
   }
   if ((size == 1 || size == 4) && countsInstructions()) {
-    // A common unit lets short and long jumps share a label. Keep zero and
-    // backward distances in bytes. A forward jump over data, into the middle
-    // of an instruction, or spanning exactly 127 instructions uses an escape.
+    // Count in instructions in either direction. A target inside an
+    // instruction or outside the known code uses an explicit byte distance.
     auto count = distance;
     if (facts_ && distance > 0) {
       count = target < section_.end ? ForwardBranches::instructionCount(facts_->listing, next, target)
                                     : ForwardBranches::kByteDistance;
+    } else if (facts_ && distance < 0) {
+      const auto steps = state_.stepsBack(target);
+      count = steps == 0 || (size == 1 && steps > 128) ? ForwardBranches::kByteDistance
+                                                       : -static_cast<std::int32_t>(steps);
     }
     x.immediate = jumps_.codeDistance(count, size, next);
     if (x.immediate == ForwardBranches::kByteDistance) {
@@ -394,6 +397,10 @@ void CodeCoder::codeTarget() {
                           {.contexts = {static_cast<std::uint64_t>(i)}, .guesses = {}, .sets = {0}});
       }
       x.immediate = static_cast<std::int32_t>(raw);
+    } else if (x.immediate < 0) {
+      x.destination = state_.previousTarget(0u - static_cast<std::uint32_t>(x.immediate));
+      write(at, size, static_cast<std::int32_t>(x.destination - next));
+      return;
     } else if (x.immediate > 0) {
       x.destination = state_.labels.nextInstruction() + static_cast<std::uint32_t>(x.immediate);
       forwardBranches_.remember(x.destination, next, static_cast<unsigned>(size));

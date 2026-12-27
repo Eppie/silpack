@@ -39,6 +39,7 @@
 #include "files/mr/scanner.h"
 #include "files/mr/slice.h"
 #include "files/nci/molecule.h"
+#include "files/ooffice/code_state.h"
 #include "files/ooffice/forward_branches.h"
 #include "files/ooffice/jump_labels.h"
 #include "files/osdb/test_table.h"
@@ -86,6 +87,25 @@ bool forwardBranches() {
   jumps.resolve(100, 280, image);
   return image[9] == 11 && image[10] == 1 && image[11] == 0 && image[12] == 0 && image[8] == 0xFF &&
          image[13] == 0xFF;
+}
+
+bool backwardBranches() {
+  silpack::ooffice::CodeState state;
+  state.enterFunction(100);
+  for (auto pos : {100u, 104u, 106u, 113u}) {
+    state.beginInstruction(pos);
+    state.history.add(state.current);
+  }
+  state.beginInstruction(120);
+  std::uint32_t steps = 1;
+  for (auto target : {120u, 113u, 106u, 104u, 100u}) {
+    if (state.stepsBack(target) != steps || state.previousTarget(steps) != target) return false;
+    ++steps;
+  }
+  if (state.stepsBack(108) != 0 || state.stepsBack(130) != 0) return false;
+  state.enterFunction(128);
+  state.beginInstruction(128);
+  return state.stepsBack(113) == 0 && state.stepsBack(128) == 1;
 }
 
 bool forwardLabels() {
@@ -754,6 +774,7 @@ int main(int argc, char** argv) {
     check(sharedWeights(), "weight averaging in different worker orders");
 
     check(forwardBranches(), "forward jumps over instructions, tables, padding and partial instructions");
+    check(backwardBranches(), "backward jumps within a function and at its boundaries");
     check(forwardLabels(), "short and long jumps to the same instruction");
     check(dickensWords(), "literal and recurring words with punctuation and escapes");
     check(fieldCorrections(), "learned symbol corrections");

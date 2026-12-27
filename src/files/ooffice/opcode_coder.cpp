@@ -252,8 +252,9 @@ std::uint32_t OpcodeCoder::codeRegister(std::uint32_t reg, int operand) {
     other = m.identity(rm);
     const bool isStack = mod != 3 && rm == kEsp;
     const uint64_t ranked = hashOf({opcode, static_cast<uint64_t>(mod), isStack ? 9 : m.rank(rm)});
-    const uint64_t base = mod == 3 ? other : isStack ? Machine::kFrame : m.base(mod << 6 | rm, -1);
-    describeRegisters(registers_, hashOf({opcode, base, mod == 3}), ranked, false);
+    // Pool register allocation across objects with the same addressing mode.
+    // The field model can still distinguish their individual identities.
+    describeRegisters(registers_, hashOf({opcode, mod == 3, isStack}), ranked, false);
   } else {
     registers_.skip();
   }

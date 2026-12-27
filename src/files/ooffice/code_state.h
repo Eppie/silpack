@@ -29,6 +29,24 @@ class CodeState {
   /// Whether the function seems to be complete before this position.
   bool isFunctionComplete(std::uint32_t position) const;
 
+  /// Number of instructions back from the end of the current branch. A
+  /// branch to itself is one back. Zero means there is no such instruction.
+  std::uint32_t stepsBack(std::uint32_t target) const {
+    if (target == current.position) return 1;
+    for (std::size_t age = 1; age <= history.size() - startedAt; ++age) {
+      const auto pos = last(age).position;
+      if (pos == target) return 1 + static_cast<std::uint32_t>(age);
+      if (pos < target) break;
+    }
+    return 0;
+  }
+
+  /// Byte address of a previously coded instruction in this function.
+  std::uint32_t previousTarget(std::uint32_t steps) const {
+    if (steps <= 1 || steps - 1 > history.size() - startedAt) return current.position;
+    return last(steps - 1).position;
+  }
+
   CodeInstruction current;
   Machine machine;
   CodeHistory history;

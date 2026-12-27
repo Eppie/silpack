@@ -103,7 +103,7 @@ void JumpCoder::describeTargets(int size, std::uint32_t next) {
                    distance = coarse(next - to.position);
     if (size == 4 && !isLabel && !isAfterJump && age > kMostUnlikely) continue;
     enum Feature : uint64_t { kFirst = 1000 };
-    candidates_.push_back(to.position - next);
+    candidates_.push_back(0u - (static_cast<std::uint32_t>(age) + 1));
     features_.insert(features_.end(),
                      {
                          hashOf({s, kFirst, isLabel, isAfterJump}),
