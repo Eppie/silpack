@@ -57,7 +57,7 @@ class PictureCoder {
   SymbolModel flat_{{.bits = 1, .contexts = kFlatContexts, .tableBits = 18}};
   SymbolModel isRight_{{.bits = 1, .contexts = kRightContexts, .tableBits = 18}};
   SymbolModel shade_{
-      {.bits = 8, .contexts = kShadeContexts, .tableBits = 20, .guides = 2, .learningRate = 0.001f}};
+      {.bits = 8, .contexts = kShadeContexts, .tableBits = 18, .guides = 2, .learningRate = 0.001f}};
   std::array<Memory, 5> memories_;
   SimilarPixels similarPixels_;
 
