@@ -51,14 +51,14 @@ class TextModel final : public TextForecast {
   static constexpr std::uint32_t kTail = kStyle + 16;
   static constexpr std::uint32_t kTokens = kTail + 2048;
 
-  ReviewNetwork<1> review_{{.tokens = 256, .cells = 144, .horizon = 96, .outputRate = 0.04f}, 3};
+  ReviewNetwork<1> review_{{.tokens = 256, .cells = 224, .horizon = 96, .outputRate = 0.04f}, 3};
   ValueHistory historyModel_;
   std::vector<std::uint64_t> clues_;
   void recall(std::uint8_t byte);
   WordState words_;
   EnglishWords forms_;
   RecentWords recent_;
-  PrefixNetwork spellings_{{.tokens = kTokens, .cells = 176, .horizon = 64, .outputRate = 0.04f}};
+  PrefixNetwork spellings_{{.tokens = kTokens, .cells = 224, .horizon = 64, .outputRate = 0.04f}};
   std::uint32_t ending_ = 0;
   std::uint32_t penultimateEnding_ = 0;
   bool dialogue_ = false;
