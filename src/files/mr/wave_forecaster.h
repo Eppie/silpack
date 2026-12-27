@@ -17,11 +17,11 @@ namespace silpack::mr {
 // interpolated, because that changes the strength of each wave. There is a table with the best
 // weights for every way to interpolate.
 //
-// The weights also depend on how strong each wave is, compared to the noise. The forecasts differ
-// in what they assume about that.
+// The weights also depend on how strong each wave is, compared to the noise. Both parts of the complex wave
+// contribute to the brightness. The forecasts differ in how much of each part they expect to see.
 class WaveForecaster {
  public:
-  static constexpr std::size_t kForecasts = 3;
+  static constexpr std::size_t kForecasts = 6;
   using Forecasts = std::array<float, kForecasts>;
 
   /// Works out the table, which takes a few seconds. `width` is that of the slices.

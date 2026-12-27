@@ -236,9 +236,9 @@ the header. `SliceCoder` codes the pixels one by one:
   and computes an image from them. That image is bent, because the magnets are not perfect, so
   the scanner takes each pixel from a slightly different place and interpolates. The header says
   where the patient was, and from that follows the place for each pixel.
-- **`WaveForecaster`** forecasts a pixel as a weighted sum of 112 neighbors. The weights are not
-  learned, but follow from the waves and the interpolation. There are three such forecasts, for
-  weak to strong signals.
+- **`WaveForecaster`** makes six forecasts from 112 neighbors. It computes the covariance of the
+  scanner waves at each displacement, then applies the interpolation weights. Three forecasts
+  include a squared correlation term for the way noise affects the magnitude of a weak signal.
 - **`LocalLeastSquares`** improves these forecasts with the weights that would have worked best
   nearby, and at the same place in earlier slices. Five of these run side by side, with 12 to 80
   neighbors.
@@ -249,7 +249,9 @@ the header. `SliceCoder` codes the pixels one by one:
 - **`NoiseNetwork`** learns the distribution of background pixels from synthetic scans.
   The encoder and decoder simulate the same scanner locally. Each of the 14,500
   training steps processes nine tiles in parallel and combines their gradients
-  in a fixed order before updating the network.
+  in a fixed order before updating the network. The network sees magnitudes and their squared
+  deviations. It refines a Rayleigh distribution by assigning scores to neighboring gray levels.
+  During coding it computes only the states needed for predictions in dark areas.
 - **`SplitModel`** blends all of these. A pixel is coded by splitting the range of possible
   values in two, again and again, where the network finds both sides about equally likely.
 
