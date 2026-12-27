@@ -14,7 +14,7 @@ matters for design decisions.
 | `ooffice` | 6,152,192 | 1,039,278 | 1,839,235 |
 | `osdb` | 10,085,684 | 76 | 2,139,972 |
 | `reymont` | 6,627,202 | 533,231 | 825,270 |
-| `samba` | 21,606,400 | 1,543,533 | 2,825,991 |
+| `samba` | 21,606,400 | 1,502,164 | 2,825,991 |
 | `sao` | 7,251,944 | 1,817,625 | 4,326,252 |
 | `webster` | 41,458,703 | 4,267,254 | 5,275,554 |
 | `x-ray` | 8,474,240 | 3,396,052 | 3,604,154 |
@@ -35,8 +35,8 @@ build/silpack d xml.xpk xml.out     # decompress
 `xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds, `sao`
 takes 6, and `osdb` less than one. `reymont` takes half a minute and 14 GB, `dickens` about two
 minutes and 17 GB, `mr` a little over two minutes and 2.5 GB, `x-ray` 2 to 3 minutes and 0.5
-GB, `ooffice` 4 to 5 minutes and 16 GB, `mozilla` 4 to 5 minutes and 18 GB, `samba` 10 minutes
-and 26 GB, and `webster` 18 to 20 minutes and 26 GB.
+GB, `ooffice` 4 to 5 minutes and 16 GB, `mozilla` 4 to 5 minutes and 18 GB, `samba` 5 to 6
+minutes and 25 GB, and `webster` 18 to 20 minutes and 26 GB.
 
 ## How it works
 
@@ -250,8 +250,12 @@ do not depend on each other, and they are coded at the same time:
 - **Code pages** are lists of characters with their names. The names are looked up in the list
   of all characters that comes with Samba. `CodePageCoder` picks each character from those not
   used yet, by where it is relative to the last one, in Unicode and in other code pages.
-- **Pictures** are GIF files, mostly gray screenshots. `PictureCoder` predicts each pixel from the
-  ones around it, and from the most similar places in all pictures so far.
+- **Pictures** are GIF files, mostly gray screenshots that were scaled down to fit a page. Where
+  possible, the compressor finds the sharp screenshot that a picture was made from:
+  `screenshot_finder` works out where the samples were taken and which few shades there are, and
+  `ScreenshotSolver` the pixels. `ScreenshotCoder` stores the screenshot, `render()` scales it down
+  again, and only the pixels that differ are corrected. `PictureCoder` predicts each pixel, of
+  screenshots and of pictures, from the ones around it, and from the most similar places so far.
 
 The files that were compressed in the first place, GIF and PDF, are compressed again in exactly
 the same way when unpacking. The few places where the original program did something else are noted.
