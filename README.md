@@ -7,24 +7,26 @@ file is needed to decode an archive.
 
 | File | Original bytes | Compressed bytes | Encode s | Encode B/s | Decode s | Decode B/s |
 |---|---:|---:|---:|---:|---:|---:|
-| `dickens` | 10,192,446 | 1,781,072 | 528.234 | 19,295 | 496.202 | 20,541 |
+| `dickens` | 10,192,446 | 1,775,934 | 457.234 | 22,292 | 419.273 | 24,310 |
 | `mozilla` | 51,220,480 | 3,952,346 | 486.578 | 105,267 | 492.933 | 103,910 |
 | `mr` | 9,970,564 | 1,175,250 | 473.548 | 21,055 | 406.213 | 24,545 |
-| `nci` | 33,553,445 | 217,554 | 45.284 | 740,954 | 46.592 | 720,149 |
-| `ooffice` | 6,152,192 | 1,011,460 | 295.437 | 20,824 | 274.927 | 22,378 |
+| `nci` | 33,553,445 | 214,993 | 38.848 | 863,700 | 42.023 | 798,464 |
+| `ooffice` | 6,152,192 | 1,011,460 | 315.493 | 19,500 | 282.417 | 21,784 |
 | `osdb` | 10,085,684 | 76 | 0.429 | 23,535,849 | 0.055 | 183,731,008 |
-| `reymont` | 6,627,202 | 515,267 | 498.199 | 13,302 | 479.691 | 13,816 |
+| `reymont` | 6,627,202 | 515,267 | 399.780 | 16,577 | 353.657 | 18,739 |
 | `samba` | 21,606,400 | 1,464,507 | 441.803 | 48,905 | 448.190 | 48,208 |
-| `sao` | 7,251,944 | 1,806,847 | 19.721 | 367,727 | 18.027 | 402,288 |
+| `sao` | 7,251,944 | 1,806,640 | 10.702 | 677,613 | 11.671 | 621,381 |
 | `webster` | 41,458,703 | 4,108,980 | 530.237 | 78,189 | 495.215 | 83,719 |
 | `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
-| `xml` | 5,345,280 | 210,513 | 222.148 | 24,062 | 236.855 | 22,568 |
-| **Total** | **211,938,580** | **19,638,435** | | | | |
+| `xml` | 5,345,280 | 210,513 | 249.994 | 21,382 | 214.417 | 24,929 |
+| **Total** | **211,938,580** | **19,630,529** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
-excluding file I/O. They come from runs with varying background load. Rates use the
-original file size in both directions. Some earlier timings were rounded to hundredths
+excluding file I/O. The reported times are from individual runs under varying background
+load. Each row uses the latest verified run for that archive. Some runs predate
+speed improvements that preserved the compressed bytes. Rates use the original
+file size in both directions. Some earlier timings were rounded to hundredths
 of a second before calculating throughput.
 
 <details>
@@ -35,15 +37,15 @@ The last column is the original measurement with only the shared core enabled.
 
 | File | Earlier bytes | Saved bytes | Core alone, bytes |
 |---|---:|---:|---:|
-| `dickens` | 1,868,739 | 87,667 | 2,020,854 |
+| `dickens` | 1,868,739 | 92,805 | 2,020,854 |
 | `mozilla` | 4,775,063 | 822,717 | 11,208,073 |
 | `mr` | 1,219,311 | 44,061 | 2,087,333 |
-| `nci` | 270,016 | 52,462 | 942,544 |
+| `nci` | 270,016 | 55,023 | 942,544 |
 | `ooffice` | 1,039,278 | 27,818 | 1,839,235 |
 | `osdb` | 76 | 0 | 2,139,972 |
 | `reymont` | 533,231 | 17,964 | 825,270 |
 | `samba` | 1,502,164 | 37,657 | 2,825,991 |
-| `sao` | 1,817,625 | 10,778 | 4,326,252 |
+| `sao` | 1,817,625 | 10,985 | 4,326,252 |
 | `webster` | 4,267,254 | 158,274 | 5,275,554 |
 | `x-ray` | 3,396,052 | 1,489 | 3,604,154 |
 | `xml` | 214,146 | 3,633 | 280,901 |
@@ -176,6 +178,7 @@ and words, and knows some particular files:
 - **`word_codes`** writes each word as its class and then which word of the class it is.
   `classifyWords()` groups words by their neighbors and the punctuation between phrases.
   It accounts for the cost of scoring every word in a class on each occurrence.
+  Classes with similar predecessors get codes with common binary prefixes.
   Words seen twice have their own class. Words used only once share a code followed
   by their spelling and never enter the list of candidates for later words.
   A capital at the start of a word becomes a mark before it.
@@ -275,7 +278,9 @@ codes only what cannot be worked out:
   follow the shapes and orientations for heavy atoms and for hydrogen atoms.
   Each group has a second predictor that tracks rounding errors on both axes.
   The coordinates of the heavy atoms also narrow the range of offsets that can
-  place the entire drawing on the observed grid.
+  place the entire drawing on the observed grid. Hydrogen positions follow from
+  the printed coordinates of the parent atom and its neighbors. These give the
+  starting point and direction for each bond.
   The model corrects its forecasts as each bit reveals more of the shape or position.
 - **`SmilesCoder`** codes the SMILES as a walk through the molecule: where it starts, and
   which way it turns at each branch. The text follows from that.
@@ -401,7 +406,9 @@ the same way when unpacking. The few places where the original program did somet
 - **`SourceGrid`** predicts the last digit of each position. Several older catalogs had one
   digit less, and the digit was filled in when the stars were moved to where they were in 1950.
   For one strip of sky, undoing precession to 1900 and accounting for both stages of
-  rounding reveals the earlier grid.
+  rounding reveals the earlier grid. The model spreads each observation across
+  nearby offsets in that grid. It calculates several offsets at once by keeping
+  a second copy of the grid beside the first.
 - **Positions** use the local density of stars and the area of the sky at each declination.
   The average spacing in right ascension scales with the width of each new strip.
   For close pairs, the first star helps predict the separation and spectrum of the second.
