@@ -43,7 +43,7 @@ class SourceGrid {
   static constexpr std::size_t kKinds = 8;
 
  private:
-  static constexpr std::size_t kStepsPerDigit = 4;
+  static constexpr std::size_t kStepsPerDigit = 8;
   static constexpr std::size_t kOffsets = 10 * kStepsPerDigit;  // offsets matter only modulo 10
   static constexpr std::size_t kYears = 480;                    // in steps of 0.05 years
   static constexpr std::size_t kEntries = 1001;                 // for right ascension, in steps of 0.1
@@ -73,6 +73,7 @@ class SourceGrid {
     double total = 0;
   };
 
+  Offsets prior_{};
   std::vector<Zone> zones_;
   std::array<std::vector<Offsets>, 2> curves_;  // by coordinate, then half degree of declination
   std::vector<Years> wideYears_;                // by 5 degrees of declination
@@ -85,10 +86,12 @@ class SourceGrid {
   Zone* zone_ = nullptr;
   Years* wide_ = nullptr;
   Years* narrow_ = nullptr;
-  std::array<SignedNumber, 2> motion_;
+  std::array<double, 2> position_{};
+  std::array<double, 2> motion_{};
   std::array<double, 2> baseShift_{};  // from an older equinox
 
   // Of the coordinate at hand:
+  std::array<std::size_t, 10> places_{};  // center of each digit on the grid
   std::array<std::size_t, kYears> shiftOfYear_;     // by how much the motion shifts the digit
   std::array<std::size_t, kEntries> shiftOfEntry_;  // the same for a table entry
   Offsets entryShift_;                              // chances of the shift, from each source

@@ -18,15 +18,15 @@ constexpr double kYearZone = 1.0;
 constexpr double kCurveZone = 0.5;
 
 // How much each piece of knowledge fades with every star, because it may no longer be true.
-constexpr float kYearDrift = 0.04f;       // the year is one step more or less
+constexpr float kYearDrift = 0.02f;       // the year is one step more or less
 constexpr float kForgetWideYear = 0.05f;  // it is something else entirely
 constexpr float kAdoptWideYear = 0.25f;   // it is what the wider zone says
 constexpr float kForgetYear = 0.001f;
-constexpr float kEntryDrift = 0.01f;
-constexpr float kCurveDrift = 0.02f;
-constexpr float kForgetCorrection = 3e-4f;
+constexpr float kEntryDrift = 0.03f;
+constexpr float kCurveDrift = 0.05f;
+constexpr float kForgetCorrection = 1.2e-4f;
 
-constexpr float kDoubt = 0.005f;           // added to all chances before learning from them
+constexpr float kDoubt = 0.1f;          // added to all chances before learning from them
 constexpr double kMaxSpreadTotal = 4000;  // stars. More are forgotten gradually
 
 template <typename Chances>
@@ -101,6 +101,18 @@ std::array<double, 2> precession(double ra, double dec) {
   return {(first + deltaRa + last) / across, deltaDec / down};
 }
 
+// The catalog rounded twice. Several integer multiples of 2^-31 radians
+// per year give the same printed motion. Use their midpoint, keeping the
+// two signs of zero separate. Return the change in last digits per year.
+double motionCenter(SignedNumber motion, double scale) {
+  const auto [value, negative] = motion;
+  const double lower = value != 0 || negative ? value - 0.5 : 0.0;
+  const double upper = value != 0 || !negative ? value + 0.5 : 0.0;
+  const double first = std::ceil(lower * scale);
+  const double last = std::ceil(upper * scale) - 1;
+  return (first + last) / (20 * scale);
+}
+
 }  // namespace
 
 void SourceGrid::DigitExpectation::set(const std::array<float, 10>& chances) {
@@ -117,6 +129,9 @@ SourceGrid::SourceGrid()
     : zones_(19),
       wideYears_(static_cast<std::size_t>(180 / kWideYearZone) + 1, Years(kYears, 1.0f / kYears)),
       years_(static_cast<std::size_t>(180 / kYearZone) + 1, Years(kYears, 1.0f / kYears)) {
+  // A weak preference for a close fit helps a new region of sky where
+  // few stars have yet supplied evidence about the errors.
+  fillWithPeak(prior_, kStepsPerDigit, std::sqrt(0.5), 0.15, kDoubt);
   Offsets curve;
   fillWithPeak(curve, kStepsPerDigit, 2.0, 1.0, 1e-3);
   normalize(curve);
@@ -132,13 +147,15 @@ SourceGrid::SourceGrid()
 void SourceGrid::begin(const Star& star) {
   double ra = static_cast<double>(star.rightAscension);
   double dec = static_cast<double>(star.declination);
+  position_ = {ra, dec};
+  constexpr double perUnit = 2147483648.0 * kPi / (180 * 3600000.0);
+  motion_ = {motionCenter(star.motionRa, 1.5 * perUnit), motionCenter(star.motionDec, perUnit)};
   // In this southern strip the spacing becomes visible in coordinates for
   // 1900. Estimate the old position to look up the correction in that grid.
   // The same range of observation dates now starts 36 years further back.
   baseShift_ = {};
   if (dec >= -52 * 360000 && dec < -40 * 360000) {
-    const double across = star.motionRa.value / 10.0;
-    const double down = star.motionDec.value / 10.0;
+    const auto [across, down] = motion_;
     ra -= 50 * across;
     dec -= 50 * down;
     const auto change = precession(ra, dec);
@@ -148,7 +165,6 @@ void SourceGrid::begin(const Star& star) {
   }
   const double fromEquator = dec / 360000.0;
   degrees_ = fromEquator + 90;
-  motion_ = {star.motionRa, star.motionDec};
   const std::int32_t magnitude = star.magnitude;
   kind_ = static_cast<std::size_t>(magnitude < 650 ? 0 : magnitude < 750 ? 1 : magnitude < 800 ? 2 : 3) * 2 +
           (star.spectrum[0] == ' ');
@@ -194,7 +210,7 @@ const Expectation& SourceGrid::expect(Coordinate coordinate) {
     entryShift_ = zone_->entryDec;
   }
   yearShift_.fill(0.0f);
-  const double motion = static_cast<double>(motion_[which].value) / 10;
+  const double motion = motion_[which];
   for (std::size_t i = 0; i < kYears; ++i) {
     const double years = kFirstYear + static_cast<double>(i) * kYearStep;
     shiftOfYear_[i] = toSteps(baseShift_[which] + motion * years, kStepsPerDigit);
@@ -213,11 +229,23 @@ const Expectation& SourceGrid::expect(Coordinate coordinate) {
   correction_ = sumOf(entryShift_, curve);
   total_ = sumOf(yearShift_, correction_);
 
+  // DigitModel counts how many points on the 2^-26 radian grid give each
+  // last digit. Locate that digit at the midpoint of the same points.
+  constexpr double perHundredth = 67108864.0 / (57.2957795 * 360000.0);
+  const double unit = perHundredth * (which == 0 ? 1.5 : 1.0);
+  for (std::size_t i = 0; i < places_.size(); ++i) {
+    const double angle = (position_[which] + static_cast<double>(i)) * unit;
+    const double first = std::floor(angle - 0.5 * unit) + 1;
+    const double last = std::floor(angle + 0.5 * unit);
+    const double mid = (first + last) / 2;
+    places_[i] = toSteps(static_cast<double>(i) + (mid - angle) / unit, kStepsPerDigit);
+  }
   std::array<float, 10> chances{};
   for (std::size_t digit = 0; digit < 10; ++digit) {
     double sum = 0;
     for (std::size_t i = 0; i < kOffsets; ++i) {
-      sum += static_cast<double>(total_[i]) * spread_->weights[(digit * kStepsPerDigit + kOffsets - i) % kOffsets];
+      const std::size_t gap = (places_[digit] + kOffsets - i) % kOffsets;
+      sum += static_cast<double>(total_[i]) * spread_->weights[gap];
     }
     chances[digit] = static_cast<float>(sum);
   }
@@ -228,15 +256,16 @@ const Expectation& SourceGrid::expect(Coordinate coordinate) {
 void SourceGrid::learn(Coordinate coordinate, int digit) {
   const auto which = static_cast<std::size_t>(coordinate);
   Offsets& curve = curves_[which][static_cast<std::size_t>(degrees_ / kCurveZone)];
-  const std::size_t actual = static_cast<std::size_t>(digit) * kStepsPerDigit;
+  const std::size_t actual = places_[static_cast<std::size_t>(digit)];
 
   // How well each total offset explains the digit.
   Offsets fit;
   std::array<double, kOffsets> share;
   double shares = 0;
   for (std::size_t i = 0; i < kOffsets; ++i) {
-    const double weight = spread_->weights[(actual + kOffsets - i) % kOffsets];
-    fit[i] = static_cast<float>(weight / spread_->total * kOffsets) + kDoubt;
+    const std::size_t gap = (actual + kOffsets - i) % kOffsets;
+    const double weight = spread_->weights[gap];
+    fit[i] = static_cast<float>(weight / spread_->total * kOffsets) + prior_[gap];
     share[i] = static_cast<double>(total_[i]) * weight;
     shares += share[i];
   }
