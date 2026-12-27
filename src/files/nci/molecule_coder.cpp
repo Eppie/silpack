@@ -11,6 +11,28 @@ namespace {
 
 std::uint64_t u(int value) { return static_cast<std::uint64_t>(value); }
 
+// A CAS registry number ends with a weighted check digit. Separate the last
+// two digits of the serial number and restore the hyphens.
+std::string registryNumber(int serial) {
+  std::string digits = std::to_string(serial);
+  if (digits.size() < 3) return {};
+  int sum = 0, weight = 1;
+  for (auto it = digits.rbegin(); it != digits.rend(); ++it) sum += (*it - '0') * weight++;
+  digits.insert(digits.size() - 2, "-");
+  return digits + "-" + static_cast<char>('0' + sum % 10);
+}
+
+int serialOf(const std::string& number) {
+  if (number.size() < 6 || number.size() > 11) return 0;
+  int serial = 0;
+  for (std::size_t i = 0; i < number.size() - 2; ++i) {
+    if (number[i] == '-') continue;
+    if (number[i] < '0' || number[i] > '9') return 0;
+    serial = 10 * serial + number[i] - '0';
+  }
+  return registryNumber(serial) == number ? serial : 0;
+}
+
 }  // namespace
 
 int MoleculeCoder::codeSmall(SymbolModel& model, int value, std::initializer_list<std::uint64_t> contexts) {
@@ -42,8 +64,26 @@ void MoleculeCoder::codeCatalogNumbers(Molecule& molecule) {
   codeChange(number_, molecule.number, previous_.number);
   codeChange(minute_, molecule.minute, previous_.minute);
   codeChange(serial_, molecule.serial, previous_.serial);
-  codeText(molecule.comment, comment_);
-  codeText(molecule.casNumber, cas_);
+  const int serial = serialOf(molecule.casNumber);
+  const int kind = molecule.casNumber.empty() ? 0 : serial ? 1 : 2;
+  const int gap = molecule.serial - previous_.serial;
+  const int form = codeSmall(catalog_, kind, {0, u(gap), previous_.casNumber.empty()});
+  if (form == 1) {
+    const int before = serialOf(previous_.casNumber);
+    const int delta = static_cast<int>(registry_.code(coder_, serial - before, before != 0, u(gap)));
+    molecule.casNumber = registryNumber(before + delta);
+  } else if (form == 0) {
+    molecule.casNumber.clear();
+  } else {
+    codeText(molecule.casNumber, cas_);
+  }
+  // The comment usually repeats this number or consists of one space.
+  const int comment = molecule.comment == " " ? 0 : molecule.comment == molecule.casNumber ? 1 : 2;
+  const int choice = codeSmall(catalog_, comment, {1, u(form + 100), u(gap + 2)});
+  if (choice == 2)
+    codeText(molecule.comment, comment_);
+  else
+    molecule.comment = choice == 1 ? molecule.casNumber : " ";
 }
 
 Skeleton MoleculeCoder::codeSkeleton(Molecule& molecule) {
@@ -274,11 +314,15 @@ void MoleculeCoder::codeProperties(Molecule& molecule) {
 }
 
 void MoleculeCoder::codeHash(Molecule& molecule) {
-  std::uint64_t hash = 0;
-  for (int shift = 56; shift >= 0; shift -= 8) {
-    hash = hash << 8 | coder_.code(hash_, molecule.hash >> shift & 0xFF, {0});
+  // Repeated records can reuse the identifier. Otherwise store its 64 bits verbatim.
+  auto [entry, fresh] = seen_.try_emplace(molecule.smiles, 0);
+  if (!fresh && codeSmall(repeat_, entry->second == molecule.hash, {0})) {
+    molecule.hash = entry->second;
+    return;
   }
-  molecule.hash = hash;
+  const auto high = coder_.codeEvenly(static_cast<std::uint32_t>(molecule.hash >> 32), 32);
+  const auto low = coder_.codeEvenly(static_cast<std::uint32_t>(molecule.hash), 32);
+  entry->second = molecule.hash = (std::uint64_t{high} << 32) | low;
 }
 
 void MoleculeCoder::codeText(std::string& text, SymbolModel& model) {
