@@ -1,6 +1,7 @@
 #include "files/nci/layout_coder.h"
 
 #include <algorithm>
+#include <bit>
 #include <cmath>
 
 #include "core/hash.h"
@@ -221,7 +222,22 @@ Point LayoutCoder::codeShape(ShapeSet& set, Placement& placement, Clues& clues, 
     const bool isLeft = coder_.code(set.side, actualAcross > 0, {c[0], c[1], c[2], c[3], c[4], c[5]});
     placement.side = isLeft ? 1 : -1;
   }
-  return direction * shape.along + left(direction) * (shape.across * placement.side);
+  // Most bond lengths are either one unit or 0.62 units and angles are
+  // multiples of 15 degrees. Replacing the rounded template by its exact
+  // projections avoids accumulating rounding error along the chain.
+  const double radius = (&set == &heavy_ ? 1.0 : 0.62) * kUnit;
+  const double half = radius * 0.5;
+  const double diagonal = half * std::sqrt(2.0);
+  const double sine60 = half * std::sqrt(3.0);
+  const double sine15 = (sine60 - half) / std::sqrt(2.0);
+  const double sine75 = (sine60 + half) / std::sqrt(2.0);
+  const auto snap = [&](double value) {
+    for (double v : {0.0, sine15, half, diagonal, sine60, sine75, radius}) {
+      if (std::abs(std::abs(value) - v) < 2.0) return value < 0 ? -v : v;
+    }
+    return value;
+  };
+  return direction * snap(shape.along) + left(direction) * (snap(shape.across) * placement.side);
 }
 
 void LayoutCoder::learn(ShapeSet& set, const Placement& placement, Point actual, Point actualDirection) {
@@ -241,14 +257,34 @@ int LayoutCoder::codeError(ShapeSet& set, double predicted, int actual, int uses
   const int rounded = roundToInt(predicted);
   const int fraction = static_cast<int>((predicted - rounded + 0.5) * 16);
   const int trust = uses < 2 ? uses : uses < 5 ? 2 : uses < 30 ? 3 : 4;
+  // Repeated drawings have many atoms on exactly the same lines. Check the
+  // nearby grid lines to decide which way the new coordinate is likely to round.
+  int nearest = 0;
+  unsigned peak = 0;
+  unsigned total = 0;
+  for (int delta = -3; delta <= 3; ++delta) {
+    const auto it = set.coordinates.find(std::abs(rounded + delta));
+    if (it == set.coordinates.end()) continue;
+    total += it->second;
+    if (it->second > peak) {
+      peak = it->second;
+      nearest = delta;
+    }
+  }
+  const auto line = u(nearest + 3) * 16 + u(std::bit_width(peak));
+  const auto share = total ? peak * 8 / total : 0;
+  const int units = roundToInt(predicted * 100) - rounded * 100;
   int error = actual - rounded;
   const int symbol = std::abs(error) <= kCenter ? error + kCenter : kLarge;
-  const int coded =
-      static_cast<int>(coder_.code(set.error, static_cast<std::uint32_t>(symbol),
-                                   {hashOf({u(trust), u(lastError)}), hashOf({u(trust), u(fraction)}),
-                                    hashOf({u(trust), u(fraction), u(lastError)}), u(fraction)}));
+  const int coded = static_cast<int>(coder_.code(
+      set.error, static_cast<std::uint32_t>(symbol),
+      {hashOf({u(trust), u(lastError)}), hashOf({u(trust), u(fraction)}),
+       hashOf({u(trust), u(fraction), u(lastError)}), u(fraction), hashOf({line, share}),
+       hashOf({u(fraction), line, share}), hashOf({u(rounded), u(trust)}), hashOf({u(units), u(trust)}),
+       hashOf({u(rounded), u(units)}), hashOf({u(rounded), u(fraction)})}));
   error = coded == kLarge ? static_cast<int>(set.largeError.code(coder_, error)) : coded - kCenter;
   lastError = coded;
+  ++set.coordinates[std::abs(rounded + error)];
   return rounded + error;
 }
 
