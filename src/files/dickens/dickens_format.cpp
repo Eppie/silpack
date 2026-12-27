@@ -7,6 +7,7 @@
 #include "core/symbols/symbol_coder.h"
 #include "files/dickens/english_model.h"
 #include "files/dickens/line_wrap.h"
+#include "files/dickens/word_codes.h"
 
 namespace silpack::dickens {
 namespace {
@@ -49,16 +50,17 @@ bool DickensFormat::matches(ByteView input) const {
 void DickensFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   const Bytes text = withoutCarriageReturns(input);
   const Bytes unwrapped = unwrap(text);
+  const Bytes coded = encodeWords(unwrapped);
   SymbolEncoder symbols(encoder);
-  symbols.codeEvenly(static_cast<std::uint32_t>(unwrapped.size()), 32);
-  TextFormat().encode(unwrapped, encoder);
+  symbols.codeEvenly(static_cast<std::uint32_t>(coded.size()), 32);
+  TextFormat().encode(coded, encoder);
   WrapCoder(symbols).code(unwrapped, text);
 }
 
 Bytes DickensFormat::decode(ArithmeticDecoder& decoder, std::size_t /*size*/) const {
   SymbolDecoder symbols(decoder);
   const std::size_t size = symbols.codeEvenly(0, 32);
-  const Bytes unwrapped = TextFormat().decode(decoder, size);
+  const Bytes unwrapped = decodeWords(TextFormat().decode(decoder, size));
   return withCarriageReturns(WrapCoder(symbols).code(unwrapped, {}));
 }
 

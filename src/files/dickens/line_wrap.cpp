@@ -12,7 +12,7 @@ namespace {
 
 using Line = std::span<const std::uint8_t>;
 
-constexpr int kSlack = 6;  // a line may end so much before the width and still be wrapped
+constexpr int kSlack = 3;  // a line may end so much before the width and still be wrapped
 
 std::vector<Line> splitLines(ByteView text) {
   std::vector<Line> lines;

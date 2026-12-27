@@ -129,9 +129,10 @@ Probability BlendedPredictor::p1() const {
 
 void BlendedPredictor::update(int bit) {
   const auto bytes = static_cast<float>(history_.bytes().size());
-  const float firstRate = kFirstRate * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
+  const float scale = model_->mixerRateScale();
+  const float firstRate = scale * kFirstRate * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
   firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost);
-  secondLayer_.update(firstLayer_.results(), bit, kSecondRate);
+  secondLayer_.update(firstLayer_.results(), bit, scale * kSecondRate);
   for (Refiner& refiner : refiners_) refiner.update(bit);
   lastMixer_.update(opinions_, bit, kLastRate);
 

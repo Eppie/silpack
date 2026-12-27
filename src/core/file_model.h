@@ -27,6 +27,8 @@ class FileModel {
 
   /// Each context has room for the statistics of 2^tableBits() half bytes, in 64 bytes each.
   virtual int tableBits() const { return 20; }
+  /// How fast the mixers learn, relative to the usual. Long and even texts do better slowly.
+  virtual float mixerRateScale() const { return 1.0f; }
 
   // What these return may refer to this object, and is evaluated again for every byte.
 
