@@ -21,6 +21,8 @@ class ByteNetwork {
   /// The chance of each value of the next byte.
   std::span<const float> chances() const { return chances_; }
 
+  SequenceNetwork& network() { return network_; }
+
  private:
   SequenceNetwork network_;
   std::size_t output_;

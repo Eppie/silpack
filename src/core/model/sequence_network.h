@@ -43,6 +43,12 @@ class SequenceNetwork {
   /// Learns that the item at `chosen` among those of the last forecastAmong() came.
   void learnAmong(std::size_t chosen);
 
+  /// Average learned weights of networks with the same shape and token numbering.
+  /// Pause all predictions and training until every worker finishes its slice.
+  static void synchronize(std::span<SequenceNetwork*> networks, std::size_t worker = 0,
+                          std::size_t workers = 1, std::size_t commonItems = 0);
+  std::size_t itemCount() const { return items_.values; }
+
  private:
   // Parameters that are trained together, and what Adam remembers about each: the average of
   // its recent gradients, and of their squares.

@@ -16,8 +16,20 @@ namespace silpack::webster {
 // What the shared model gets to know about the text of the dictionary.
 class DictionaryModel final : public FileModel {
  public:
-  explicit DictionaryModel(const History& history, ByteView source = {})
-      : FileModel(history), state_(history), bytes_(source), words_(source) {}
+  explicit DictionaryModel(const History& history) : FileModel(history), state_(history) {}
+
+  SequenceNetwork& spelling() { return bytes_.model().network(); }
+  SequenceNetwork& lexical() { return words_.model().network(); }
+  WordList& dictionary() { return state_.dictionary(); }
+
+  void clearAdditions() {
+    dictionary().clearAdditions();
+    topic_.clearAdditions();
+  }
+  void import(DictionaryModel& other) {
+    dictionary().import(other.dictionary());
+    topic_.import(other.topic_);
+  }
 
   void next(std::uint8_t byte) override;
   std::size_t byteForecasts() const override { return 3; }
@@ -25,8 +37,8 @@ class DictionaryModel final : public FileModel {
     return which == 0 ? bytes_.chances() : which == 1 ? words_.chances() : topic_.chances();
   }
 
-  int tableBits() const override { return 22; }
-  std::size_t tableWays() const override { return 16; }
+  int tableBits() const override { return 19; }
+  std::size_t tableWays() const override { return 4; }
   int tableBitsOf(std::string_view contextName) const override;
   // The text is long and much the same all through, so the mixers can settle down.
   LearningRates learningRates() const override {

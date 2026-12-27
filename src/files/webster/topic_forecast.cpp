@@ -22,6 +22,7 @@ void TopicForecast::next(std::uint8_t byte, const EntryState& state) {
     addWord();
     current_.clear();
     if (byte == openingTag(Element::kHeadword)) {
+      newEntry_ = true;
       head_ = 0;
       count_ = 0;
     }
@@ -34,13 +35,38 @@ void TopicForecast::next(std::uint8_t byte, const EntryState& state) {
 
 void TopicForecast::addWord() {
   if (current_.size() < 3 || current_.size() > 32) return;
-  const auto [where, isNew] = byHash_.try_emplace(hashText(current_), static_cast<Id>(words_.size()));
-  if (isNew) words_.push_back({current_});
+  if (collecting_) {
+    additions_.push_back({current_, readingHead_, newEntry_});
+    newEntry_ = false;
+  }
+  associate(current_, readingHead_);
+}
+
+void TopicForecast::import(const TopicForecast& other) {
+  // Extend the graph using the other section's words without changing our current entry.
+  const auto anchors = anchors_;
+  const auto count = count_;
+  const auto head = head_;
+  for (const auto& word : other.additions_) {
+    if (word.newEntry) {
+      count_ = 0;
+      head_ = 0;
+    }
+    associate(word.spelling, word.head);
+  }
+  anchors_ = anchors;
+  count_ = count;
+  head_ = head;
+}
+
+void TopicForecast::associate(const std::string& spelling, bool head) {
+  const auto [where, isNew] = byHash_.try_emplace(hashText(spelling), static_cast<Id>(words_.size()));
+  if (isNew) words_.push_back({spelling});
   const auto id = where->second;
   Word& word = words_[id];
   ++total_;
   if (++word.count > 16 + total_ / 900) return;  // ignore common function words
-  if (readingHead_) head_ = id + 1;
+  if (head) head_ = id + 1;
 
   const auto connect = [&](Id other) {
     if (other == id) return;

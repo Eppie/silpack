@@ -36,6 +36,7 @@ class PrefixNetwork {
       forecastLetter(hash);
     }
   }
+  SequenceNetwork& network() { return network_; }
   std::span<const float> chances() const { return chances_; }
 
  private:

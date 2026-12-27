@@ -17,6 +17,7 @@ namespace silpack::webster {
 class LexicalForecast {
  public:
   void next(std::uint8_t byte, const EntryState& state);
+  SequenceNetwork& network() { return network_.network(); }
   std::span<const float> chances() const { return network_.chances(); }
 
  private:
@@ -32,7 +33,7 @@ class LexicalForecast {
   static constexpr std::uint32_t kTokens = kRole + WordRoles::kRoles;
 
   PrefixNetwork network_{
-      {.tokens = kTokens, .cells = 256, .horizon = 96, .rate = 0.002f, .outputRate = 0.03f}};
+      {.tokens = kTokens, .cells = 192, .horizon = 96, .rate = 0.002f, .outputRate = 0.03f}};
   WordRoles roles_;
   std::uint64_t word_ = 0;
   std::size_t length_ = 0;

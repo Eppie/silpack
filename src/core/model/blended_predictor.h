@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <span>
 #include <vector>
 
 #include "core/coding/predictor.h"
@@ -34,6 +35,11 @@ class BlendedPredictor final : public Predictor {
   BlendedPredictor(const BlendedPredictor&) = delete;
   BlendedPredictor& operator=(const BlendedPredictor&) = delete;
 
+  FileModel& model() { return *model_; }
+  /// Connect models at the end of the common prefix. Only publish between
+  /// blocks, in stream order, with each worker handling disjoint tables.
+  static void share(std::span<BlendedPredictor*> models);
+  void publish(std::size_t from, std::size_t by);
   Probability p1() const override;
   void update(int bit) override;
 
