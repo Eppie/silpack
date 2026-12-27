@@ -19,7 +19,11 @@ template <std::size_t N>
 class ReviewNetwork {
  public:
   ReviewNetwork(SequenceNetwork::Options options, unsigned repeats, std::size_t limit = SIZE_MAX)
-      : network_(options), output_(network_.addOutput(256)), window_(options.horizon), repeats_(repeats), limit_(limit) {
+      : network_(options),
+        output_(network_.addOutput(256)),
+        window_(options.horizon),
+        repeats_(repeats),
+        limit_(limit) {
     chances_ = network_.forecast(output_);
   }
 

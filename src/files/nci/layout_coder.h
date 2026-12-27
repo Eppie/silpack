@@ -53,12 +53,24 @@ class LayoutCoder {
     SequenceNetwork sequence{{.tokens = 8192, .cells = 96, .horizon = 64, .outputRate = 0.04f}};
     std::array<std::size_t, 3> outputs{sequence.addOutput(64), sequence.addOutput(64), sequence.addOutput(2)};
     std::uint32_t previous = 0;
-    BlendedSymbolModel idHigh{
-        {.bits = 6, .contexts = kIdContexts, .aspects = {32, 16}, .tableBits = 16, .forecasts = 1, .correctForecast = true}};
-    BlendedSymbolModel idLow{
-        {.bits = 6, .contexts = kIdContexts, .aspects = {32, 16}, .tableBits = 16, .forecasts = 1, .correctForecast = true}};
-    BlendedSymbolModel side{
-        {.bits = 1, .contexts = kSideContexts, .aspects = {32, 16}, .tableBits = 16, .forecasts = 1, .correctForecast = true}};
+    BlendedSymbolModel idHigh{{.bits = 6,
+                               .contexts = kIdContexts,
+                               .aspects = {32, 16},
+                               .tableBits = 16,
+                               .forecasts = 1,
+                               .correctForecast = true}};
+    BlendedSymbolModel idLow{{.bits = 6,
+                              .contexts = kIdContexts,
+                              .aspects = {32, 16},
+                              .tableBits = 16,
+                              .forecasts = 1,
+                              .correctForecast = true}};
+    BlendedSymbolModel side{{.bits = 1,
+                             .contexts = kSideContexts,
+                             .aspects = {32, 16},
+                             .tableBits = 16,
+                             .forecasts = 1,
+                             .correctForecast = true}};
     NumberModel along{17};
     NumberModel across{17};
     // X and Y alternate. The earlier residuals on both axes tell how
@@ -67,8 +79,12 @@ class LayoutCoder {
     std::size_t errorOutput = rounding.addOutput(16);
     std::uint32_t previousError = 7;
     bool vertical = false;
-    BlendedSymbolModel error{{.bits = 4, .contexts = 17, .aspects = {5, 18, 16}, .tableBits = 16,
-                              .forecasts = 1, .correctForecast = true}};
+    BlendedSymbolModel error{{.bits = 4,
+                              .contexts = 17,
+                              .aspects = {5, 18, 16},
+                              .tableBits = 16,
+                              .forecasts = 1,
+                              .correctForecast = true}};
     std::unordered_map<int, unsigned> coordinates;
     NumberModel largeError;
   };

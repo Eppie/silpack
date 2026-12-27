@@ -6,9 +6,9 @@
 #include <vector>
 
 #include "core/file_model.h"
-#include "core/symbols/value_history.h"
 #include "core/input/word_state.h"
 #include "core/model/byte_network.h"
+#include "core/symbols/value_history.h"
 #include "files/dickens/english_state.h"
 #include "files/dickens/word_forecast.h"
 

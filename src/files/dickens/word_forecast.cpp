@@ -18,7 +18,8 @@ constexpr std::uint32_t kItemTokensStart = kHashTokensStart + kWordTokens;
 constexpr std::uint32_t kByteTokensStart = kItemTokensStart + kItemTokens;
 constexpr std::uint32_t kTokens = kByteTokensStart + 256;
 
-constexpr SequenceNetwork::Options kNetwork = {.tokens = kTokens, .cells = 192, .horizon = 128, .outputRate = 0.04f};
+constexpr SequenceNetwork::Options kNetwork = {
+    .tokens = kTokens, .cells = 192, .horizon = 128, .outputRate = 0.04f};
 
 constexpr float kLeastChance = 1e-5f;    // of any byte
 constexpr float kCapitalLetters = 0.1f;  // how much less likely than small ones to start a new word

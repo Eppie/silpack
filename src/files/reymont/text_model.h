@@ -7,11 +7,11 @@
 #include <vector>
 
 #include "core/input/english_words.h"
-#include "core/symbols/value_history.h"
 #include "core/input/word_state.h"
 #include "core/model/prefix_network.h"
 #include "core/model/review_network.h"
 #include "core/model/text_forecast.h"
+#include "core/symbols/value_history.h"
 #include "files/reymont/recent_words.h"
 
 namespace silpack::reymont {

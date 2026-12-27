@@ -26,9 +26,7 @@ std::size_t TextModel::setting() const {
   return 15;
 }
 
-int TextModel::tableBits() const {
-  return state_.size() < kLongText ? 20 : 22;
-}
+int TextModel::tableBits() const { return state_.size() < kLongText ? 20 : 22; }
 
 std::vector<Context> TextModel::contexts() const { return textContexts(state_); }
 

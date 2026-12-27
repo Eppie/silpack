@@ -32,8 +32,8 @@ class BinaryModel final : public FileModel {
       };
       result.push_back({"previous element", [=] { return hashOf({previous(1)}); }});
       result.push_back({"previous elements", [=] { return hashOf({previous(1), previous(2)}); }});
-      result.push_back({"element and last byte",
-                        [=, this] { return hashOf({previous(1), history_.lastBytes() & 255}); }});
+      result.push_back(
+          {"element and last byte", [=, this] { return hashOf({previous(1), history_.lastBytes() & 255}); }});
     }
     return result;
   }
@@ -44,8 +44,11 @@ class BinaryModel final : public FileModel {
     const auto key = [](std::uint64_t value) { return static_cast<std::uint32_t>(hashOf({value}) >> 53); };
     const std::uint64_t bytes = history_.lastBytes();
     const std::array<std::uint32_t, 7> hints = {
-        key(bytes & 0xFFFF), 2048 + key(bytes & 0xFFFFFFFF), 4096 + key(bytes & 0xF0F0F0F0F0F0F0F0),
-        6144 + key(bytes & 0x00FF00FF00FF00FF) / 2, 7168 + static_cast<std::uint32_t>((bytes >> 8) & 255),
+        key(bytes & 0xFFFF),
+        2048 + key(bytes & 0xFFFFFFFF),
+        4096 + key(bytes & 0xF0F0F0F0F0F0F0F0),
+        6144 + key(bytes & 0x00FF00FF00FF00FF) / 2,
+        7168 + static_cast<std::uint32_t>((bytes >> 8) & 255),
         7424 + static_cast<std::uint32_t>((bytes >> 24) & 255),
         7680 + static_cast<std::uint32_t>(history_.bytes().size() & 15)};
     network_.next(byte, hints);

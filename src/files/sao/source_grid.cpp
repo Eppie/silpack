@@ -26,7 +26,7 @@ constexpr float kEntryDrift = 0.03f;
 constexpr float kCurveDrift = 0.05f;
 constexpr float kForgetCorrection = 1.2e-4f;
 
-constexpr float kDoubt = 0.1f;          // added to all chances before learning from them
+constexpr float kDoubt = 0.1f;            // added to all chances before learning from them
 constexpr double kMaxSpreadTotal = 4000;  // stars. More are forgotten gradually
 
 template <typename Chances>

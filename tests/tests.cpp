@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cstdio>
 #include <cstdint>
+#include <cstdio>
 #include <fstream>
 #include <iterator>
 #include <memory>
@@ -161,7 +161,8 @@ bool replay() {
       network->learn(i);
       network->advance(inputs);
     }
-    if (!std::ranges::equal(once.chances(), expected) || !std::ranges::equal(a.chances(), b.chances())) return false;
+    if (!std::ranges::equal(once.chances(), expected) || !std::ranges::equal(a.chances(), b.chances()))
+      return false;
     if (!std::ranges::equal(noReview.chances(), expected)) return false;
     const bool differs = !std::ranges::equal(a.chances(), limited.chances());
     if (i < 24 && differs) return false;
@@ -491,8 +492,8 @@ bool sambaHeaders() {
   using namespace silpack::samba;
   const std::string label = "/*The following definitions come from  test/one.c  */\n\n";
   const std::string declaration = "int apply(int a, int b)";
-  const std::string header = label + declaration + ";\n" + label + '\1' + '\0' + "literal\n" + label +
-                             "int fallback(void);\n";
+  const std::string header =
+      label + declaration + ";\n" + label + '\1' + '\0' + "literal\n" + label + "int fallback(void);\n";
   Bytes archive;
   const auto file = [&](const std::string& name, const std::string& contents) {
     const std::string path = "samba-2.2.3a/source/" + name + "\n";

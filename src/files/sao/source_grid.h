@@ -91,7 +91,7 @@ class SourceGrid {
   std::array<double, 2> baseShift_{};  // from an older equinox
 
   // Of the coordinate at hand:
-  std::array<std::size_t, 10> places_{};  // center of each digit on the grid
+  std::array<std::size_t, 10> places_{};            // center of each digit on the grid
   std::array<std::size_t, kYears> shiftOfYear_;     // by how much the motion shifts the digit
   std::array<std::size_t, kEntries> shiftOfEntry_;  // the same for a table entry
   Offsets entryShift_;                              // chances of the shift, from each source

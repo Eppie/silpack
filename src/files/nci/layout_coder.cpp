@@ -193,13 +193,15 @@ Point LayoutCoder::codeShape(ShapeSet& set, Placement& placement, Clues& clues, 
   }
 
   const auto field = [&]<std::size_t N>(BlendedSymbolModel& model, unsigned which, int value,
-                                         std::uint64_t high, const std::array<std::uint64_t, N>& cluesForField) {
-    const std::array<std::uint32_t, 7> tokens = {
-        set.previous, 192 + which, 200 + static_cast<std::uint32_t>(high),
-        300 + static_cast<std::uint32_t>(cluesForField[0] & 1023),
-        1400 + static_cast<std::uint32_t>(cluesForField[1] & 2047),
-        3500 + static_cast<std::uint32_t>(cluesForField[2] & 2047),
-        5600 + static_cast<std::uint32_t>(cluesForField[4] & 2047)};
+                                        std::uint64_t high,
+                                        const std::array<std::uint64_t, N>& cluesForField) {
+    const std::array<std::uint32_t, 7> tokens = {set.previous,
+                                                 192 + which,
+                                                 200 + static_cast<std::uint32_t>(high),
+                                                 300 + static_cast<std::uint32_t>(cluesForField[0] & 1023),
+                                                 1400 + static_cast<std::uint32_t>(cluesForField[1] & 2047),
+                                                 3500 + static_cast<std::uint32_t>(cluesForField[2] & 2047),
+                                                 5600 + static_cast<std::uint32_t>(cluesForField[4] & 2047)};
     set.sequence.advance(tokens);
     const std::array forecasts = {set.sequence.forecast(set.outputs[which])};
     const std::array<std::size_t, 2> aspects = {cluesForField[0] & 31, high & 15};
@@ -299,21 +301,38 @@ int LayoutCoder::codeError(ShapeSet& set, double predicted, int actual, int uses
   const auto position = hashOf({u(cell), u(trust)});
   int error = actual - rounded;
   const int symbol = std::abs(error) <= kCenter ? error + kCenter : kLarge;
-  const std::array<std::optional<std::uint64_t>, 17> contexts =
-      {hashOf({u(trust), u(lastError)}), hashOf({u(trust), u(fraction)}),
-       hashOf({u(trust), u(fraction), u(lastError)}), u(fraction), hashOf({line, share}),
-       hashOf({u(fraction), line, share}), hashOf({u(rounded), u(trust)}), hashOf({u(units), u(trust)}),
-       hashOf({u(rounded), u(units)}), hashOf({u(rounded), u(fraction)}),
-       hashOf({nearby, u(fraction), u(trust)}), hashOf({nearby, line, u(fraction)}),
-       hashOf({u(key), u(units * sign), u(sign)}), hashOf({nearby, u(lastError)}), position,
-       hashOf({position, nearby}), hashOf({u(key), nearby, u(sign)})};
+  const std::array<std::optional<std::uint64_t>, 17> contexts = {
+      hashOf({u(trust), u(lastError)}),
+      hashOf({u(trust), u(fraction)}),
+      hashOf({u(trust), u(fraction), u(lastError)}),
+      u(fraction),
+      hashOf({line, share}),
+      hashOf({u(fraction), line, share}),
+      hashOf({u(rounded), u(trust)}),
+      hashOf({u(units), u(trust)}),
+      hashOf({u(rounded), u(units)}),
+      hashOf({u(rounded), u(fraction)}),
+      hashOf({nearby, u(fraction), u(trust)}),
+      hashOf({nearby, line, u(fraction)}),
+      hashOf({u(key), u(units * sign), u(sign)}),
+      hashOf({nearby, u(lastError)}),
+      position,
+      hashOf({position, nearby}),
+      hashOf({u(key), nearby, u(sign)})};
   const std::array<std::size_t, 3> aspects = {u(trust), u(std::clamp(fraction + 1, 0, 17)), u(lastError)};
   const auto token = [](std::uint64_t value) { return static_cast<std::uint32_t>(value); };
-  const std::array<std::uint32_t, 12> hints = {
-      set.previousError, 16 + token(u(lastError)), 32u + set.vertical,
-      40 + token(u(trust)), 64 + token(u(fraction)), 96 + token(nearby), 128 + token(u(units + 50)),
-      256 + token(line), 512 + token(hashOf({line, share}) & 511),
-      1024 + token(position & 2047), 3072 + token(hashOf({u(key)}) & 4095), 7168 + set.previous};
+  const std::array<std::uint32_t, 12> hints = {set.previousError,
+                                               16 + token(u(lastError)),
+                                               32u + set.vertical,
+                                               40 + token(u(trust)),
+                                               64 + token(u(fraction)),
+                                               96 + token(nearby),
+                                               128 + token(u(units + 50)),
+                                               256 + token(line),
+                                               512 + token(hashOf({line, share}) & 511),
+                                               1024 + token(position & 2047),
+                                               3072 + token(hashOf({u(key)}) & 4095),
+                                               7168 + set.previous};
   set.rounding.advance(hints);
   const std::array forecasts = {set.rounding.forecast(set.errorOutput)};
   set.error.begin(contexts, {}, aspects, forecasts);

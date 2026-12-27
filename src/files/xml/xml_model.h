@@ -2,14 +2,14 @@
 
 #include <array>
 #include <cstddef>
-
-#include "core/model/review_network.h"
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "core/file_model.h"
 #include "core/input/english_words.h"
 #include "core/input/letter_match.h"
+#include "core/model/review_network.h"
 #include "files/xml/xml_document.h"
 
 namespace silpack::xml {

@@ -292,8 +292,7 @@ Bytes encodePart(Package& package, Part part) {
         coder.code(constantTables);
         coder.code(dataTables);
       });
-    case kSymbolPart:
-      return encodeStage([&](SymbolCoder& coder) { objects.codeSymbols(coder); });
+    case kSymbolPart: return encodeStage([&](SymbolCoder& coder) { objects.codeSymbols(coder); });
     case kCodePart: return encodeStage([&](SymbolCoder& coder) { objects.codeInstructions(coder); });
     default: return encodeStage([&](SymbolCoder& coder) { objects.codePointers(coder); });
   }
@@ -365,10 +364,11 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
   // The data model learns from the constants with their character tables
   // removed. The pointers need the complete constants, but can run while
   // the data is still being decoded. Share the compact form read-only.
-  const auto compact = start([&] {
-    TextStream(package).decompress(parts[kTextPart]);
-    return decodeStream(parts[kConstantPart], kConstantPart, constantExamples(package, dataTables));
-  }).share();
+  const auto compact =
+      start([&] {
+        TextStream(package).decompress(parts[kTextPart]);
+        return decodeStream(parts[kConstantPart], kConstantPart, constantExamples(package, dataTables));
+      }).share();
   auto rest = start([&] {
     Bytes data = decodeStream(parts[kDataPart], kDataPart, compact.get());
     restoreData(data);

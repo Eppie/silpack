@@ -75,18 +75,35 @@ class MoleculeCoder {
   std::uint32_t lastField_ = 0;
   // A second view follows the graph through recent element types and the
   // remaining bond capacity of earlier atoms, regardless of their indices.
-  SequenceNetwork neighbors_{{.tokens = 4096, .cells = 128, .horizon = 64, .rate = 0.003f, .outputRate = 0.04f}};
-  std::array<std::size_t, 4> local_{neighbors_.addOutput(8), neighbors_.addOutput(256), neighbors_.addOutput(128),
-                                    neighbors_.addOutput(4)};
+  SequenceNetwork neighbors_{
+      {.tokens = 4096, .cells = 128, .horizon = 64, .rate = 0.003f, .outputRate = 0.04f}};
+  std::array<std::size_t, 4> local_{neighbors_.addOutput(8), neighbors_.addOutput(256),
+                                    neighbors_.addOutput(128), neighbors_.addOutput(4)};
 
-  BlendedSymbolModel links_{
-      {.bits = 3, .contexts = 13, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2, .correctForecast = true}};
-  BlendedSymbolModel linkBack_{
-      {.bits = 8, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2, .correctForecast = true}};
-  BlendedSymbolModel linkedElement_{
-      {.bits = 7, .contexts = 15, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2, .correctForecast = true}};
-  BlendedSymbolModel linkOrder_{
-      {.bits = 2, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2, .correctForecast = true}};
+  BlendedSymbolModel links_{{.bits = 3,
+                             .contexts = 13,
+                             .aspects = {64, 32, 32},
+                             .tableBits = 18,
+                             .forecasts = 2,
+                             .correctForecast = true}};
+  BlendedSymbolModel linkBack_{{.bits = 8,
+                                .contexts = 12,
+                                .aspects = {64, 32, 32},
+                                .tableBits = 18,
+                                .forecasts = 2,
+                                .correctForecast = true}};
+  BlendedSymbolModel linkedElement_{{.bits = 7,
+                                     .contexts = 15,
+                                     .aspects = {64, 32, 32},
+                                     .tableBits = 18,
+                                     .forecasts = 2,
+                                     .correctForecast = true}};
+  BlendedSymbolModel linkOrder_{{.bits = 2,
+                                 .contexts = 12,
+                                 .aspects = {64, 32, 32},
+                                 .tableBits = 18,
+                                 .forecasts = 2,
+                                 .correctForecast = true}};
   SymbolModel linkedCharge_{{.bits = 3, .contexts = 3, .guides = 2}};
   SymbolModel linkedParity_{{.bits = 2, .contexts = 3, .guides = 2}};
   SymbolModel bondRank_{{.bits = 8, .contexts = 3, .guides = 2}};
