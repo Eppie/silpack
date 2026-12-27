@@ -53,7 +53,9 @@ int main(int argc, char** argv) {
     const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
     writeFile(argv[3], output);
 
-    std::printf("%zu -> %zu bytes in %.2f s\n", input.size(), output.size(), elapsed.count());
+    const auto originalBytes = mode == "c" ? input.size() : output.size();
+    const double rate = elapsed.count() > 0 ? static_cast<double>(originalBytes) / elapsed.count() : 0;
+    std::printf("%zu -> %zu bytes in %.3f s (%.0f B/s)\n", input.size(), output.size(), elapsed.count(), rate);
     return 0;
   } catch (const std::exception& error) {
     std::fprintf(stderr, "silpack: %s\n", error.what());

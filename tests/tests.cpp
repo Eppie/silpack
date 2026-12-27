@@ -1,6 +1,7 @@
 // Round-trips the files given as arguments, or a few small edge cases if there are none.
 
 #include <algorithm>
+#include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
@@ -23,9 +24,20 @@ namespace {
 using silpack::Bytes;
 
 bool roundTrips(const std::string& name, const Bytes& data) {
-  const Bytes packed = silpack::compress(data, silpack::allFormats());
-  const bool ok = silpack::decompress(packed, silpack::allFormats()) == data;
-  std::printf("%s  %s: %zu -> %zu\n", ok ? "ok  " : "FAIL", name.c_str(), data.size(), packed.size());
+  using Clock = std::chrono::steady_clock;
+  const auto formats = silpack::allFormats();
+  const auto start = Clock::now();
+  const Bytes packed = silpack::compress(data, formats);
+  const auto middle = Clock::now();
+  const Bytes unpacked = silpack::decompress(packed, formats);
+  const auto end = Clock::now();
+  const bool ok = unpacked == data;
+  const std::chrono::duration<double> encode = middle - start;
+  const std::chrono::duration<double> decode = end - middle;
+  const auto rate = [&](double seconds) { return seconds > 0 ? static_cast<double>(data.size()) / seconds : 0; };
+  std::printf("%s  %s: %zu -> %zu  encode %.3f s (%.0f B/s)  decode %.3f s (%.0f B/s)\n",
+              ok ? "ok  " : "FAIL", name.c_str(), data.size(), packed.size(), encode.count(),
+              rate(encode.count()), decode.count(), rate(decode.count()));
   return ok;
 }
 
