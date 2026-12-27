@@ -4,7 +4,6 @@
 #include <array>
 #include <cstdint>
 #include <cstdlib>
-#include <stdexcept>
 #include <utility>
 
 #include "files/reymont/pdf_frame.h"
@@ -52,7 +51,8 @@ std::string writeBlock(const std::string& text, const TextBlock& block) {
   for (const TextBlock::Line& line : block.lines) {
     if (&line != &block.lines.front()) code += mover.next(startsParagraph(text, line.begin));
     TextLine shown;
-    const LineSource source(std::string_view(text).substr(line.begin, line.end - line.begin), line.isHyphenated);
+    const LineSource source(std::string_view(text).substr(line.begin, line.end - line.begin),
+                            line.isHyphenated);
     for (const LineSource::Item& item : source.items) shown.letters += static_cast<char>(item.letter);
     shown.skips = line.skips;
     code += writeLine(shown);
@@ -309,9 +309,7 @@ std::string packUp(const Novel& novel) {
         done = end;
         const bool isBlockMissing = move > 0 && line[move - 1] >= '0' && line[move - 1] <= '9' &&
                                     end < line.size() && line[end] != '[';
-        if (!isBlockMissing) continue;
-        if (block == novel.blocks.end()) throw std::runtime_error("a block of text is missing");
-        file += writeBlock(novel.text, *block++);
+        if (isBlockMissing && block != novel.blocks.end()) file += writeBlock(novel.text, *block++);
       }
       file.append(line, done);
       if (line == "stream\n") streamStart = file.size();

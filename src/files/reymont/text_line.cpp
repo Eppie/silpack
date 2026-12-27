@@ -8,6 +8,7 @@ namespace {
 
 constexpr std::string_view kStart = "[(";
 constexpr std::string_view kEnd = ")]TJ";
+constexpr int kWidestSkip = 1'000'000;
 
 bool needsEscape(char c) {
   const auto byte = static_cast<std::uint8_t>(c);
@@ -52,6 +53,7 @@ std::optional<TextLine> readLine(std::string_view code, std::size_t& length) {
     if (rest.starts_with(')')) {
       const auto [end, error] = std::from_chars(rest.data() + 1, rest.data() + rest.size(), skip);
       if (error != std::errc() || end == rest.data() + rest.size() || *end != '(') return std::nullopt;
+      if (skip < -kWidestSkip || skip > kWidestSkip) return std::nullopt;
       rest.remove_prefix(static_cast<std::size_t>(end + 1 - rest.data()));
     }
     const auto letter = readLetter(rest);

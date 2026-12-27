@@ -45,8 +45,8 @@ class PositionFollower {
 
 /// The line that says how long a stream is.
 std::string lengthLine(std::size_t length);
-/// The size of the stream that starts after `head`, which is the rest of the stream's object from
-/// the line with the length on. Nothing if this is something else.
-std::optional<std::size_t> streamLength(std::string_view object);
+/// How long the stream is that starts in the third line of `text`, after the line with its length.
+/// Nothing if there is none.
+std::optional<std::size_t> streamLength(std::string_view text);
 
 }  // namespace silpack::reymont

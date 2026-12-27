@@ -1,7 +1,6 @@
 #include "files/reymont/layout_coder.h"
 
 #include <algorithm>
-#include <cmath>
 #include <cstdlib>
 #include <string_view>
 
@@ -52,7 +51,8 @@ void LayoutCoder::codeBlock(TextBlock& block) {
   if (block.lines.empty()) return;
   const std::size_t start = block.lines[0].begin;
   const bool startsParagraph = start == 0 || letterAt(start - 1) == '\n';
-  block.isIndented = coder_.code(surprises_, block.isIndented, {hashOf({startsParagraph, 2}), hashOf({block.lines.size(), 2})});
+  block.isIndented =
+      coder_.code(flags_, block.isIndented, {hashOf({startsParagraph, 2}), hashOf({block.lines.size(), 2})});
   const auto codeLead = [&](int& lead, int before, std::uint64_t kind) {
     lead = static_cast<int>(numbers_.code(coder_, lead, hashOf({static_cast<std::uint64_t>(before), kind}),
                                           hashOf({block.isIndented, kind})));
@@ -78,30 +78,23 @@ void LayoutCoder::codeBlock(TextBlock& block) {
   }
 }
 
-void LayoutCoder::codeEnd(TextBlock::Line& line, Length width) {
+/// The paragraph's end comes last, unless the line would be much too wide long before.
+std::vector<LayoutCoder::Candidate> LayoutCoder::findEnds(std::size_t begin, Length width) const {
   constexpr double kLoosest = 10.0;
   constexpr double kTightest = -1.5;
-
-  // A place where the line may end, and how far its spaces would have to stretch.
-  struct Candidate {
-    std::size_t end;
-    bool isHyphen;
-    double stretch;
-  };
   std::vector<Candidate> candidates;
-  const auto addCandidate = [&](std::size_t end, bool isHyphen, const Measure& measure) {
+  const auto add = [&](std::size_t end, bool isHyphen, const Measure& measure) {
     const double stretch = stretchOf(measure, width);
-    if (stretch <= kLoosest) candidates.push_back({end, isHyphen, stretch});
+    if (stretch <= kLoosest || isParagraphEnd(end)) candidates.push_back({end, isHyphen, stretch});
     return stretch;
   };
   Measure size;
   std::uint8_t last = 0;
-  bool isTooWide = false;
-  std::size_t position = line.begin;
-  for (; !isParagraphEnd(position) && !isTooWide; ++position) {
+  std::size_t position = begin;
+  for (; !isParagraphEnd(position); ++position) {
     const std::uint8_t c = letterAt(position);
     if (c == ' ') {
-      isTooWide = addCandidate(position, false, size) < kTightest;
+      if (add(position, false, size) < kTightest) return candidates;
       size.addSpace(isCapital(last));
       last = 0;
       continue;
@@ -111,62 +104,66 @@ void LayoutCoder::codeEnd(TextBlock::Line& line, Length width) {
         Measure split = size;
         split.addKern(kernOf(last, '-').steps);
         split.addLetter('-');
-        addCandidate(position, true, split);
+        add(position, true, split);
       } else if (last == '-') {
-        addCandidate(position, false, size);
+        add(position, false, size);
       }
       size.addKern(kernOf(last, c).steps);
     }
     size.addLetter(c);
     last = c;
   }
-  const bool isRestShort = isParagraphEnd(position) && size.width <= width;
+  add(position, false, size);
+  return candidates;
+}
 
-  while (!isParagraphEnd(position)) ++position;
-
-  const std::size_t actualEnd = line.end;
-  const bool actualHyphen = line.isHyphenated;
-  const auto isActual = [&](const Candidate& candidate) {
-    return candidate.end == actualEnd && candidate.isHyphen == actualHyphen;
+void LayoutCoder::codeEnd(TextBlock::Line& line, Length width) {
+  const std::vector<Candidate> candidates = findEnds(line.begin, width);
+  const auto isActual = [&, end = line.end, isHyphen = line.isHyphenated](const Candidate& candidate) {
+    return candidate.end == end && candidate.isHyphen == isHyphen;
   };
-  const bool isUsual = (actualEnd == position && !actualHyphen) || std::ranges::any_of(candidates, isActual);
-  if (coder_.code(surprises_, !isUsual, {4, 4})) {
-    line.end = line.begin + static_cast<std::size_t>(
-                                numbers_.code(coder_, static_cast<std::int64_t>(actualEnd - line.begin), 4));
-    line.isHyphenated = coder_.code(surprises_, actualHyphen, {5, 5});
+  if (coder_.code(flags_, !std::ranges::any_of(candidates, isActual), {4, 4})) {
+    const auto length = static_cast<std::int64_t>(line.end - line.begin);
+    line.end = line.begin + static_cast<std::size_t>(numbers_.code(coder_, length, 4));
+    line.isHyphenated = coder_.code(flags_, line.isHyphenated, {5, 5});
     return;
   }
-  line.end = position;
-  line.isHyphenated = false;
-  double stretch = 0.0;
-  for (std::size_t i = 0; i < candidates.size(); ++i) {
-    const Candidate& candidate = candidates[i];
-    const auto nextSpace = std::find_if(candidates.begin() + static_cast<std::ptrdiff_t>(i) + 1, candidates.end(),
-                                        [](const Candidate& other) { return !other.isHyphen; });
-    const std::uint64_t level = levelOf(candidate.stretch) << 1 | candidate.isHyphen;
-    const std::uint64_t nextLevel = nextSpace == candidates.end() ? 99 : levelOf(nextSpace->stretch);
-    const std::uint8_t before = letterAt(candidate.end - 1), after = letterAt(candidate.end);
-    const std::uint64_t kinds = candidate.isHyphen ? hashOf({kindOfLetter(letterAt(candidate.end - 2)), kindOfLetter(before),
-                                                             kindOfLetter(after), kindOfLetter(letterAt(candidate.end + 1))})
-                                                   : 0;
-    const bool isEnd = coder_.code(
-        ends_, isActual(candidate),
-        {hashOf({level, nextLevel, isRestShort}), hashOf({level, kinds, isRestShort}),
-         hashOf({level, nextLevel, kinds}),
-         hashOf({level, levelOf(lastStretch_), wasHyphenated_, isRestShort}),
-         candidate.isHyphen ? hashOf({before, after, letterAt(candidate.end + 1), level / 8}) : hashOf({level, before})});
-    if (!isEnd) continue;
-    line.end = candidate.end;
-    line.isHyphenated = candidate.isHyphen;
-    stretch = candidate.stretch;
-    break;
+  // From left to right. If none of the others is right, the last one is.
+  std::size_t choice = 0;
+  std::size_t nextSpace = 0;
+  for (; choice + 1 < candidates.size(); ++choice) {
+    nextSpace = std::max(nextSpace, choice + 1);
+    while (candidates[nextSpace].isHyphen) ++nextSpace;
+    if (codeIsEnd(candidates[choice], candidates[nextSpace].stretch, isActual(candidates[choice]))) break;
   }
-  lastStretch_ = stretch;
+  line.end = candidates[choice].end;
+  line.isHyphenated = candidates[choice].isHyphen;
+  lastStretch_ = isParagraphEnd(line.end) ? 0.0 : candidates[choice].stretch;
   wasHyphenated_ = line.isHyphenated;
 }
 
+bool LayoutCoder::codeIsEnd(const Candidate& candidate, double nextStretch, bool isActual) {
+  const std::uint64_t level = levelOf(candidate.stretch) << 1 | candidate.isHyphen;
+  const std::uint64_t nextLevel = levelOf(nextStretch);
+  const std::uint8_t before = letterAt(candidate.end - 1);
+  const std::uint8_t after = letterAt(candidate.end);
+  const std::uint8_t afterThat = letterAt(candidate.end + 1);
+  std::uint64_t syllable = 0;
+  std::uint64_t letters = before;
+  if (candidate.isHyphen) {
+    syllable = hashOf({kindOfLetter(letterAt(candidate.end - 2)), kindOfLetter(before), kindOfLetter(after),
+                       kindOfLetter(afterThat)});
+    letters = hashOf({before, after, afterThat});
+  }
+  return coder_.code(
+      ends_, isActual,
+      {hashOf({level, nextLevel}), hashOf({level, syllable}), hashOf({level, nextLevel, syllable}),
+       hashOf({level, levelOf(lastStretch_), wasHyphenated_}), hashOf({level / 8, letters})});
+}
+
 void LayoutCoder::codeSkips(TextBlock::Line& line, Length width, Length lead) {
-  const LineSource source(std::string_view(text_).substr(line.begin, line.end - line.begin), line.isHyphenated);
+  const LineSource source(std::string_view(text_).substr(line.begin, line.end - line.begin),
+                          line.isHyphenated);
   const auto& items = source.items;
   Measure size;
   bool hasNews = false;
@@ -181,7 +178,7 @@ void LayoutCoder::codeSkips(TextBlock::Line& line, Length width, Length lead) {
     size.addLetter(items[i].letter);
   }
   const bool isFinal = isParagraphEnd(line.end);
-  Spacing spacing = isFinal ? spacingOfLastLine(size, width) : justify(size, width);
+  const Spacing spacing = isFinal ? spacingOfLastLine(size, width) : justify(size, width);
 
   const auto advance = [&](Pen& pen, std::size_t i) {
     if (items[i].followsSpace) {
@@ -199,7 +196,7 @@ void LayoutCoder::codeSkips(TextBlock::Line& line, Length width, Length lead) {
     pen.skip(expected[i]);
     pen.addLetter(items[i].letter);
   }
-  const bool isSurprise = coder_.code(surprises_, line.skips != expected, {hasNews, hashOf({hasNews, isFinal})});
+  const bool isSurprise = coder_.code(flags_, line.skips != expected, {hasNews, hashOf({hasNews, isFinal})});
   if (!isSurprise) {
     line.skips = std::move(expected);
   } else {

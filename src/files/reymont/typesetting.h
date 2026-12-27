@@ -15,7 +15,7 @@ namespace silpack::reymont {
 
 // The layout of a page.
 inline constexpr Length kLineWidth = 376 * 65536;
-inline constexpr Length kIndent = 1833918;    // of the first line of a paragraph
+inline constexpr Length kIndent = 1833918;   // of the first line of a paragraph
 inline constexpr Length kLineSkip = 891290;  // from one line to the next: 13.6 points
 
 bool isLetter(std::uint8_t c);

@@ -14,7 +14,10 @@ std::optional<std::int64_t> readNumber(std::string_view text, std::size_t& lengt
   std::int64_t number = 0;
   const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), number);
   length = static_cast<std::size_t>(end - text.data());
-  if (error != std::errc() || std::to_string(number) != text.substr(0, length)) return std::nullopt;
+  constexpr std::size_t kLongest = 12;
+  if (error != std::errc() || length > kLongest || std::to_string(number) != text.substr(0, length)) {
+    return std::nullopt;
+  }
   return number;
 }
 
@@ -119,11 +122,11 @@ std::string lengthLine(std::size_t length) {
   return "/Length " + digits + '\n';
 }
 
-std::optional<std::size_t> streamLength(std::string_view object) {
+std::optional<std::size_t> streamLength(std::string_view text) {
   constexpr std::string_view kHead = ">>\nstream\n";
-  object.remove_prefix(std::min(object.find('\n') + 1, object.size()));
-  if (!object.starts_with(kHead)) return std::nullopt;
-  const std::string_view stream = object.substr(kHead.size() - 1);  // with the line feed before it
+  text.remove_prefix(std::min(text.find('\n') + 1, text.size()));
+  if (!text.starts_with(kHead)) return std::nullopt;
+  const std::string_view stream = text.substr(kHead.size() - 1);  // with the line feed before it
   const std::size_t end = stream.find("\nendstream");
   if (end == std::string_view::npos) return std::nullopt;
   return end;
