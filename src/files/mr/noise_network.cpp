@@ -30,7 +30,7 @@ constexpr float kPixelScale = 0.25f;
 constexpr std::array<Place, 5> kNeighbors = {{{0, 0}, {0, -1}, {1, 0}, {1, 1}, {1, -1}}};
 constexpr std::size_t kGathered = kNeighbors.size() * kState;
 
-constexpr std::size_t kThreads = 3;  // any number gives the same result
+constexpr std::size_t kThreads = 9;  // any number gives the same result
 constexpr std::size_t kTiles = 9;    // for each lesson
 constexpr std::size_t kTileSide = 16;
 constexpr std::size_t kTilePixels = kTileSide * kTileSide;
