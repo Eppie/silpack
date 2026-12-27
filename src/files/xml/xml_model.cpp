@@ -100,9 +100,43 @@ std::size_t XmlModel::placeInUnit() const {
 }
 
 void XmlModel::next(std::uint8_t byte) {
+  if (!clues_.empty()) {
+    continuations_.update(byte);
+    clues_.clear();
+  }
   const bool text = insideText();
   document_.next(byte);
   if (insideText() || text) readText(byte);
+  if (insideText() && proseFile()) recall();
+}
+
+// Compare the spelling forecast with the continuations seen in this element
+// or in speech by the same character. Learn only from bytes predicted as prose.
+void XmlModel::recall() {
+  const auto note = [&](std::uint64_t clue) { clues_.push_back(hashOf({clue, clues_.size()})); };
+  const auto prefix = forms_.current();
+  const auto tail = history_.lastBytes();
+  const auto element = elementClass();
+  const auto speaker = document_.values().speaker();
+  for (std::size_t n = 1; n <= 7; ++n) note(tail & ((std::uint64_t{1} << (8 * n)) - 1));
+  note(tail);
+  note(prefix);
+  note(hashOf({prefix, element}));
+  note(hashOf({prefix, speaker}));
+  note(hashOf({prefix, forms_.punctuation()}));
+  note(hashOf({prefix, forms_.previous(1), forms_.previous(2)}));
+  note(hashOf({prefix, forms_.ending(1), forms_.ending(2)}));
+  note(hashOf({prefix, match_.expected(), match_.hasMatch()}));
+  for (std::size_t i = 1; i <= 5; ++i) {
+    note(hashOf({prefix, forms_.previous(i)}));
+    note(hashOf({prefix, forms_.stem(i)}));
+    note(hashOf({prefix, forms_.ending(i)}));
+    note(hashOf({prefix, forms_.previous(i), element}));
+    note(hashOf({prefix, forms_.previous(i), speaker}));
+    note(hashOf({tail & 65535, forms_.ending(i)}));
+    note(hashOf({tail & 16777215, forms_.previous(i)}));
+  }
+  continuations_.begin(clues_, spelling_.chances());
 }
 
 void XmlModel::readText(std::uint8_t byte) {

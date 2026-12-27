@@ -11,6 +11,7 @@
 #include "core/input/letter_match.h"
 #include "core/model/prefix_network.h"
 #include "core/model/review_network.h"
+#include "core/symbols/value_history.h"
 #include "files/xml/xml_document.h"
 
 namespace silpack::xml {
@@ -33,9 +34,10 @@ class XmlModel final : public FileModel {
   }
 
   void next(std::uint8_t byte) override;
-  std::size_t byteForecasts() const override { return 2; }
+  std::size_t byteForecasts() const override { return 3; }
   std::span<const float> byteForecast(std::size_t which) const override {
     if (!insideText() || !proseFile()) return empty_;
+    if (which == 2) return continuations_.chances();
     return which ? words_.chances() : spelling_.chances();
   }
   std::vector<Context> refinerContexts() const override;
@@ -64,6 +66,9 @@ class XmlModel final : public FileModel {
   ReviewNetwork<3> spelling_{{.tokens = 4608, .cells = 144, .horizon = 96, .outputRate = 0.04f}, 2};
   PrefixNetwork words_{{.tokens = 32768, .cells = 160, .horizon = 64, .outputRate = 0.04f}};
   std::array<float, 256> empty_{};
+  void recall();
+  silpack::ValueHistory continuations_;
+  std::vector<std::uint64_t> clues_;
   XmlDocument document_;
   EnglishWords forms_;
   LetterMatch match_{12, 5};
