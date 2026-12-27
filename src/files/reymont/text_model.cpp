@@ -1,7 +1,9 @@
 #include "files/reymont/text_model.h"
 
 #include <algorithm>
+#include <array>
 
+#include "core/contexts/english_contexts.h"
 #include "core/contexts/text_contexts.h"
 #include "core/hash.h"
 
@@ -10,30 +12,107 @@ namespace silpack::reymont {
 std::vector<Context> TextModel::contexts() const {
   std::vector<Context> contexts;
   bindContexts(textContexts(), words_, contexts);
+  // The English word tracker can use any alphabet. The first few letters put
+  // different inflections of a word together. The last few indicate its case or tense.
+  bindContexts(englishContexts().subspan(8), forms_, contexts);
+  contexts.push_back(
+      {"word, stem before", [this] { return hashOf({forms_.current(), forms_.stem(1), 1}); }, true});
+  contexts.push_back({"word, two stems before",
+                      [this] { return hashOf({forms_.current(), forms_.stem(1), forms_.stem(2), 2}); },
+                      true});
+  contexts.push_back(
+      {"word, ending before", [this] { return hashOf({forms_.current(), forms_.ending(1), 3}); }, true});
+  contexts.push_back({"word, dialogue", [this] { return hashOf({forms_.current(), dialogue_, 4}); }, true});
+  contexts.push_back({"word, dialogue, word before",
+                      [this] { return hashOf({forms_.current(), forms_.previous(1), dialogue_, 5}); }, true});
+
+  // Inflected forms often have the same last few letters. Use them both
+  // alongside the whole preceding word and to predict the current ending.
+  contexts.push_back(
+      {"word, last two letters before", [this] { return hashOf({forms_.current(), ending_, 6}); }, true});
+  contexts.push_back({"word, both last letters before",
+                      [this] { return hashOf({forms_.current(), ending_, penultimateEnding_, 7}); }, true});
+  contexts.push_back({"last 2 letters, ending before",
+                      [this] { return hashOf({history_.lastBytes() & 0xffff, ending_, 8}); }, true});
+  contexts.push_back({"last 3 letters, ending before",
+                      [this] { return hashOf({history_.lastBytes() & 0xffffff, ending_, 9}); }, true});
+  contexts.push_back({"last 2 letters, word before",
+                      [this] { return hashOf({history_.lastBytes() & 0xffff, forms_.previous(1), 10}); },
+                      true});
+  contexts.push_back({"last 3 letters, word before",
+                      [this] { return hashOf({history_.lastBytes() & 0xffffff, forms_.previous(1), 11}); },
+                      true});
+  contexts.push_back({"favorite spelling", [this] { return hashOf({favorite_, certainty_}); }});
   return contexts;
 }
 
 void TextModel::next(std::uint8_t byte) {
   words_.next(true, byte);
+  readWord(byte);
+  plain_.next(byte);
   const WordState& words = words_;
   advance(byte, words,
           hashOf({static_cast<std::uint8_t>(words.punctuation()),
-                  std::min<std::size_t>(words.letters().size(), 15)}));
+                  std::min<std::size_t>(words.letters().size(), 15), dialogue_}));
+}
+
+void TextModel::readWord(std::uint8_t byte) {
+  const auto lower = static_cast<std::uint8_t>(byte | 0x20);
+  if ((lower >= 'a' && lower <= 'z') || byte >= 128) {
+    recent_.letter(lower, byte != lower);
+    forms_.letter(lower);
+    spellings_.next(byte, forms_.current(), {});
+  } else {
+    recent_.separator(forms_.letters(), forms_.current(), dialogue_);
+    if (byte == '{') dialogue_ = !dialogue_;  // the font's long dash
+    if (byte == '\n') dialogue_ = false;
+    const bool word = forms_.length() != 0;
+    if (word) {
+      penultimateEnding_ = ending_;
+      const auto& letters = forms_.letters();
+      ending_ = static_cast<std::uint8_t>(letters.back());
+      if (letters.size() > 1) ending_ += 256u * static_cast<std::uint8_t>(letters[letters.size() - 2]);
+    }
+    forms_.separator(byte);
+    std::array<std::uint32_t, 6> hints{};
+    std::size_t n = 0;
+    hints[n++] = byte;
+    if (word) {
+      ++sinceSpeech_;
+      hints[n++] = kTail + static_cast<std::uint32_t>(hashOf({ending_}) >> 53);
+      hints[n++] = kWord + static_cast<std::uint32_t>(forms_.previous(1) >> 50);
+      hints[n++] = kEnding + static_cast<std::uint32_t>(forms_.ending(1) >> 52);
+      if (forms_.lengthOf(1) > 5) hints[n++] = kStem + static_cast<std::uint32_t>(forms_.stem(1) >> 51);
+    }
+    if (byte == '{' || byte == '\n') sinceSpeech_ = 0;
+    hints[n++] = kStyle + 8u * dialogue_ + static_cast<std::uint32_t>(std::min<std::size_t>(sinceSpeech_, 7));
+    spellings_.next(byte, 0, std::span(hints).first(n));
+  }
+  const auto p = spellings_.chances();
+  const auto best = std::max_element(p.begin(), p.end());
+  favorite_ = static_cast<std::size_t>(best - p.begin());
+  certainty_ = std::min<std::size_t>(7, static_cast<std::size_t>(*best * 8));
 }
 
 std::vector<Context> TextModel::refinerContexts() const {
   const WordState& words = words_;
-  return refiners(words, {"setting and last byte", [&] {
-                            return hashOf({static_cast<std::uint8_t>(words.punctuation()),
-                                           std::min<std::size_t>(words.letters().size(), 15),
-                                           history_.lastBytes() & 255});
-                          }});
+  auto contexts = refiners(words, {"setting and last byte", [&] {
+                                     return hashOf({static_cast<std::uint8_t>(words.punctuation()),
+                                                    std::min<std::size_t>(words.letters().size(), 15),
+                                                    history_.lastBytes() & 255});
+                                   }});
+  contexts.push_back({"expected spelling", [this] { return hashOf({favorite_, certainty_}); }});
+  return contexts;
 }
 
 std::vector<Aspect> TextModel::aspects() const {
   return {
+      {"dialogue", 16, [this] { return 8u * dialogue_ + std::min<std::size_t>(sinceSpeech_, 7); },
+       Aspect::Detail::kBitsSoFar},
+      {"ending of last word", 2048, [this] { return forms_.ending(1) >> 53; }, Aspect::Detail::kNone},
       {"last word", 2048, [&] { return words_.previous(1) >> 53; }, Aspect::Detail::kNone},
       {"word so far", 4096, [&] { return words_.current() >> 52; }, Aspect::Detail::kNone},
+      {"letter before", 256, [this] { return ending_ & 255u; }, Aspect::Detail::kNone},
       {"length and preceding length", 128,
        [&] {
          return std::min<std::size_t>(words_.letters().size(), 15) * 8 +
@@ -46,6 +125,7 @@ std::vector<Aspect> TextModel::aspects() const {
 std::vector<Aspect> TextModel::mainAspects() const {
   return {
       {"word so far", 4096, [&] { return words_.current() >> 52; }, Aspect::Detail::kNone},
+      {"spelling confidence", 8, [this] { return certainty_; }, Aspect::Detail::kBitsSoFar},
       {"length", 16, [&] { return std::min<std::size_t>(words_.letters().size(), 15); }},
   };
 }

@@ -2,11 +2,15 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <string>
+#include <span>
+#include <string_view>
 #include <vector>
 
+#include "core/input/english_words.h"
 #include "core/input/word_state.h"
+#include "core/model/prefix_network.h"
 #include "core/model/text_forecast.h"
+#include "files/reymont/recent_words.h"
 
 namespace silpack::reymont {
 
@@ -18,6 +22,17 @@ class TextModel final : public TextForecast {
   void next(std::uint8_t byte) override;
   std::vector<Context> refinerContexts() const override;
 
+  std::size_t byteForecasts() const override { return 4; }
+  std::span<const float> byteForecast(std::size_t which) const override {
+    if (which == 3) return plain_.chances();
+    if (which == 2) return recent_.chances();
+    return which == 0 ? TextForecast::byteForecast(0) : spellings_.chances();
+  }
+  int tableBitsOf(std::string_view name) const override {
+    if (name.starts_with("recent letter") || name == "favorite spelling") return 16;
+    if (name == "last 2 letters, ending before" || name == "word, dialogue") return 19;
+    return tableBits();
+  }
   int tableBits() const override { return 21; }
   std::vector<Aspect> aspects() const override;
   std::vector<Aspect> mainAspects() const override;
@@ -25,7 +40,26 @@ class TextModel final : public TextForecast {
   std::uint64_t currentUnit() const override { return words_.current(); }
 
  private:
+  void readWord(std::uint8_t byte);
+
+  static constexpr std::uint32_t kWord = 256;
+  static constexpr std::uint32_t kEnding = kWord + 16384;
+  static constexpr std::uint32_t kStem = kEnding + 4096;
+  static constexpr std::uint32_t kStyle = kStem + 8192;
+  static constexpr std::uint32_t kTail = kStyle + 16;
+  static constexpr std::uint32_t kTokens = kTail + 2048;
+
   WordState words_;
+  EnglishWords forms_;
+  RecentWords recent_;
+  ByteNetwork plain_{{.tokens = 0, .cells = 192, .horizon = 64, .outputRate = 0.05f}};
+  PrefixNetwork spellings_{{.tokens = kTokens, .cells = 192, .horizon = 64, .outputRate = 0.04f}};
+  std::uint32_t ending_ = 0;
+  std::uint32_t penultimateEnding_ = 0;
+  bool dialogue_ = false;
+  std::size_t sinceSpeech_ = 0;
+  std::size_t favorite_ = 0;
+  std::size_t certainty_ = 0;
 };
 
 }  // namespace silpack::reymont
