@@ -11,6 +11,8 @@
 #include "core/bytes.h"
 #include "core/codec.h"
 #include "files/all_formats.h"
+#include "files/mozilla/picture_coder.h"
+#include "files/mozilla/relocation_coder.h"
 #include "files/nci/molecule.h"
 #include "files/osdb/test_table.h"
 
@@ -50,6 +52,63 @@ Bytes molecules(int hydrogens, const std::string& smiles, const std::string& reg
   return Bytes(text.begin(), text.end());
 }
 
+// The guessed input to the linker's sort and the exact one differ only
+// inside groups of records that refer to the same symbol.
+bool linkerOrder() {
+  using namespace silpack;
+  using namespace silpack::mozilla;
+  std::vector<Relocation> sorted;
+  for (std::uint32_t i = 0; i < 521; ++i) {
+    const auto place = (i * 73u) % 521u;
+    sorted.push_back({.place = 8 * place, .symbol = i % 2, .section = 1, .value = i});
+  }
+  sortLikeLinker(sorted);
+  const auto guess = findLinkOrder(sorted);
+  Bytes payload;
+  ArithmeticEncoder encoder(payload);
+  SymbolEncoder writer(encoder);
+  auto corrected = guess.records;
+  RelocationCoder(writer).codeOrder(corrected, guess.positions);
+  encoder.finish();
+
+  ArithmeticDecoder decoder(payload);
+  SymbolDecoder reader(decoder);
+  auto restored = guess.records;
+  RelocationCoder(reader).codeOrder(restored, {});
+  sortLikeLinker(restored);
+  return std::ranges::equal(sorted, restored, [](const auto& a, const auto& b) {
+    return a.symbol == b.symbol && a.place == b.place && a.value == b.value;
+  });
+}
+
+// The original index must survive even if two palette entries have the
+// same color. Each panel also copies some colors from the one to its left.
+bool paletteRoundTrip() {
+  using namespace silpack;
+  using namespace silpack::mozilla;
+  GifFrame frame{
+      .width = 24,
+      .height = 12,
+      .palette = {0xFFFFFF, 0, 0x0077AA, 0xFFFFFF, 0x444444, GifFrame::kTransparent, 0x441122, 0x777777},
+      .pixels = {}};
+  for (std::size_t y = 0; y < frame.height; ++y)
+    for (std::size_t x = 0; x < frame.width; ++x) {
+      frame.pixels.push_back(static_cast<std::uint8_t>((x % 6 + y + x / 6) % 8));
+    }
+  const auto original = frame;
+  Bytes payload;
+  ArithmeticEncoder encoder(payload);
+  SymbolEncoder symbols(encoder);
+  PictureCoder(symbols).code(frame);
+  encoder.finish();
+  if (frame.pixels != original.pixels || frame.palette != original.palette) return false;
+  frame.pixels.clear();
+  ArithmeticDecoder decoder(payload);
+  SymbolDecoder reader(decoder);
+  PictureCoder(reader).code(frame);
+  return frame.pixels == original.pixels && frame.palette == original.palette;
+}
+
 }  // namespace
 
 int main(int argc, char** argv) {
@@ -60,6 +119,11 @@ int main(int argc, char** argv) {
     ok &= roundTrips("all zeros", Bytes(100000, 0x00));
     ok &= roundTrips("all ones", Bytes(100000, 0xFF));
     ok &= roundTrips("random", randomBytes(100000));
+    const bool order = linkerOrder();
+    const bool colors = paletteRoundTrip();
+    std::printf("%s  linker order with repeated symbols\n", order ? "ok  " : "FAIL");
+    std::printf("%s  duplicate colors in GIF palette\n", colors ? "ok  " : "FAIL");
+    ok &= order && colors;
 
     // More than 64 distinct words exercise both the individual and the grouped word codes.
     std::string paragraph = "I couldn't, said Emma. \"Why?\"\r\n";
