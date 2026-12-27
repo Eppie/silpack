@@ -8,31 +8,26 @@ file is needed to decode an archive.
 | File | Original bytes | Compressed bytes | Encode s | Encode B/s | Decode s | Decode B/s |
 |---|---:|---:|---:|---:|---:|---:|
 | `dickens` | 10,192,446 | 1,775,934 | 457.234 | 22,292 | 419.273 | 24,310 |
-| `mozilla` | 51,220,480 | 3,944,561 | 511.939 | 100,052 | 565.687 | 90,546 |
+| `mozilla` | 51,220,480 | 3,916,760 | 562.528 | 91,054 | 502.418 | 101,948 |
 | `mr` | 9,970,564 | 1,175,250 | 473.548 | 21,055 | 406.213 | 24,545 |
-| `nci` | 33,553,445 | 214,993 | 38.848 | 863,700 | 42.023 | 798,464 |
+| `nci` | 33,553,445 | 214,228 | 34.653 | 968,265 | 36.876 | 909,892 |
 | `ooffice` | 6,152,192 | 1,009,943 | 423.969 | 14,511 | 322.881 | 19,054 |
 | `osdb` | 10,085,684 | 76 | 0.429 | 23,535,849 | 0.055 | 183,731,008 |
 | `reymont` | 6,627,202 | 515,267 | 399.780 | 16,577 | 353.657 | 18,739 |
-| `samba` | 21,606,400 | 1,449,712 | 491.066 | 43,999 | 467.444 | 46,222 |
+| `samba` | 21,606,400 | 1,445,069 | 457.381 | 47,239 | 453.690 | 47,624 |
 | `sao` | 7,251,944 | 1,806,541 | 11.215 | 646,653 | 11.432 | 634,365 |
 | `webster` | 41,458,703 | 4,108,980 | 530.237 | 78,189 | 495.215 | 83,719 |
 | `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
 | `xml` | 5,345,280 | 210,513 | 249.994 | 21,382 | 214.417 | 24,929 |
-| **Total** | **211,938,580** | **19,606,333** | | | | |
+| **Total** | **211,938,580** | **19,573,124** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
 excluding file I/O. The reported times are from individual runs under varying background
-load. Each row shows a successful run for that archive. Some runs predate
+load. Each row uses the latest verified run for that archive. Some runs predate
 speed improvements that preserved the compressed bytes. Rates use the original
 file size in both directions. Some earlier timings were rounded to hundredths
 of a second before calculating throughput.
-
-The `mozilla` decode began on high power and finished on low power. Its measured
-time includes the switch. After isolating Samba's identifier predictions from
-Mozilla, a high-power check with other jobs running reproduced the original
-file exactly in 602.966 seconds (84,948 B/s), above the 600-second target.
 
 <details>
 <summary>Earlier sizes and savings by file</summary>
@@ -43,13 +38,13 @@ The last column is the original measurement with only the shared core enabled.
 | File | Earlier bytes | Saved bytes | Core alone, bytes |
 |---|---:|---:|---:|
 | `dickens` | 1,868,739 | 92,805 | 2,020,854 |
-| `mozilla` | 4,775,063 | 830,502 | 11,208,073 |
+| `mozilla` | 4,775,063 | 858,303 | 11,208,073 |
 | `mr` | 1,219,311 | 44,061 | 2,087,333 |
-| `nci` | 270,016 | 55,023 | 942,544 |
+| `nci` | 270,016 | 55,788 | 942,544 |
 | `ooffice` | 1,039,278 | 29,335 | 1,839,235 |
 | `osdb` | 76 | 0 | 2,139,972 |
 | `reymont` | 533,231 | 17,964 | 825,270 |
-| `samba` | 1,502,164 | 52,452 | 2,825,991 |
+| `samba` | 1,502,164 | 57,095 | 2,825,991 |
 | `sao` | 1,817,625 | 11,084 | 4,326,252 |
 | `webster` | 4,267,254 | 158,274 | 5,275,554 |
 | `x-ray` | 3,396,052 | 1,489 | 3,604,154 |
@@ -208,6 +203,9 @@ inside, and codes each kind of content in a stream of its own:
   The models learn from a single instruction stream across all programs and libraries.
   For a memory access, the model predicts the base register first. It tracks which
   instructions supplied each register's value and where the code used it afterward.
+  Each function starts with fresh records for incoming argument registers,
+  pending results and values saved to the stack. These help predict operations,
+  register choices and branches before and after a call.
   Recent fields help correct the forecast as each bit becomes known.
   A separate model learns which slots in the global offset table an instruction can refer to.
 - **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names. The linker
@@ -302,6 +300,8 @@ codes only what cannot be worked out:
   The original lines are stored explicitly when this rule fails.
 - **Catalog entries** are stored as differences where possible. The decoder reconstructs
   standard registry check digits and reuses identifiers that recur with the same SMILES.
+  To predict a registry serial, the model combines prefix counts with ranges of
+  different sizes around the previous eight valid serials.
   Unrecognized values are stored explicitly.
 
 A record that is not exactly what `writeRecord()` would produce is coded as text.
