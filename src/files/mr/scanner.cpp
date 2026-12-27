@@ -19,6 +19,10 @@ constexpr float kFlattening = 1.58f;
 constexpr float kRadius = 145.0f;
 constexpr float kSoftness = 9.0f;
 
+// The image fades away at the top and at the bottom.
+constexpr float kFadeWidth = 8.9f;
+constexpr float kFadeSoftness = 3.4f;
+
 constexpr float kStretchScale = 20.0f;  // for the inputs of networks
 
 }  // namespace
@@ -73,6 +77,13 @@ float Scanner::strengthOf(float wavesDown, float wavesAcross) {
   const float across = wavesAcross * kFlattening;
   const float distance = std::sqrt(across * across + wavesDown * wavesDown);
   return logistic((kRadius - distance) / kSoftness);
+}
+
+float Scanner::strengthOfRow(std::size_t row) {
+  const auto fade = [](std::size_t fromEdge) {
+    return logistic((static_cast<float>(fromEdge) - kFadeWidth) / kFadeSoftness);
+  };
+  return fade(row) * fade(kSide - 1 - row);
 }
 
 Direction directionAfter(float turns) {

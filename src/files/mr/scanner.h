@@ -42,6 +42,9 @@ class Scanner {
   /// The highest frequencies that get measured, in waves per kSide rows or columns.
   static constexpr float kMostWavesDown = 128.0f;
   static constexpr float kMostWavesAcross = 84.0f;
+  /// A pixel is the length of a complex number, and noise adds to both of its parts. This is the
+  /// average square of what it adds to each.
+  static constexpr float kNoise = 38.4f;
 
   /// The table with the patient is moved so that the middle one of the slices is at the center of the
   /// magnet, whatever `placement` says about that.
@@ -51,6 +54,8 @@ class Scanner {
 
   /// How much of a wave is left after the scanner toned down the high frequencies.
   static float strengthOf(float wavesDown, float wavesAcross);
+  /// How much is left of a row of the computed image. The first and the last ones fade away.
+  static float strengthOfRow(std::size_t row);
 
  private:
   Placement placement_;

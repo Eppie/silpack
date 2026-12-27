@@ -1,0 +1,75 @@
+#pragma once
+
+#include <cstddef>
+#include <cstdint>
+#include <span>
+#include <vector>
+
+#include "core/model/worker_pool.h"
+
+namespace silpack {
+
+// One layer of a neural network: each of its outputs is a weighted sum of all inputs, plus a
+// constant.
+//
+// It also keeps an average of what the weights have been of late, which is better at predicting.
+// predict() uses that average as of the last publish(), so it may run while the layer learns.
+class DenseLayer {
+ public:
+  /// The number of outputs must be a multiple of this.
+  static constexpr std::size_t kBlock = 16;
+
+  /// The weights begin as random numbers up to `size`.
+  DenseLayer(std::size_t inputs, std::size_t outputs, float size, std::uint64_t seed);
+
+  std::size_t inputs() const { return inputs_; }
+  std::size_t outputs() const { return outputs_; }
+  std::size_t weights() const { return weights_.size(); }
+
+  /// Works out the outputs for a number of examples, which come one after another.
+  void run(const float* in, float* out, std::size_t examples) const { run(weights_, in, out, examples); }
+  void predict(const float* in, float* out, std::size_t examples) const {
+    run(published_, in, out, examples);
+  }
+  void publish() { published_ = steady_; }
+
+  /// `slopes` says how the error changes with each output. This adds how it changes with each weight.
+  void addGradient(const float* in, const float* slopes, std::size_t examples, float* gradient) const;
+  /// The same for each input.
+  void findInputSlopes(const float* slopes, float* inputSlopes, std::size_t examples) const;
+
+ private:
+  friend class Trainer;
+
+  void run(const std::vector<float>& weights, const float* in, float* out, std::size_t examples) const;
+
+  std::size_t inputs_;
+  std::size_t outputs_;
+  // In blocks for kBlock outputs. A block has one row for each input, and another that is simply
+  // added.
+  std::vector<float> weights_;
+  std::vector<float> averages_;  // of the gradients
+  std::vector<float> squares_;   // the same for their squares
+  std::vector<float> steady_;    // the average of the weights
+  std::vector<float> published_;
+};
+
+// Adjusts the weights of some layers to make the errors smaller. The method is known as Adam: each
+// weight moves by its average gradient, divided by how large its gradients usually are.
+class Trainer {
+ public:
+  /// What a part of the examples says about each weight, by layer.
+  using Gradients = std::vector<std::vector<float>>;
+  static Gradients makeGradients(std::span<const DenseLayer> layers);
+
+  /// The gradients of all parts are added up.
+  void learn(std::span<DenseLayer> layers, std::span<const Gradients* const> parts, std::size_t examples,
+             float rate, WorkerPool& workers);
+
+ private:
+  float fadeAverages_ = 1.0f;  // how much the averages still remember of the zeros they began as
+  float fadeSquares_ = 1.0f;
+  float lessons_ = 0.0f;  // how often it has learned
+};
+
+}  // namespace silpack
