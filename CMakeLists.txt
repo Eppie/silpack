@@ -85,6 +85,7 @@ add_library(silpack_files
   src/files/mozilla/object_file.cpp
   src/files/mozilla/package.cpp
   src/files/mozilla/picture_coder.cpp
+  src/files/mozilla/png.cpp
   src/files/mozilla/record_coder.cpp
   src/files/mozilla/register_forecast.cpp
   src/files/mozilla/relocation_coder.cpp

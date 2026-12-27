@@ -5,6 +5,7 @@
 #include <future>
 #include <memory>
 #include <optional>
+#include <stdexcept>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -19,6 +20,7 @@
 #include "files/mozilla/object_coder.h"
 #include "files/mozilla/package.h"
 #include "files/mozilla/picture_coder.h"
+#include "files/mozilla/png.h"
 #include "files/mozilla/text_model.h"
 #include "files/mozilla/type_library.h"
 #include "files/mozilla/word_list.h"
@@ -89,6 +91,39 @@ void split(ByteView all, const std::vector<File*>& files) {
   for (File* file : files) {
     std::copy_n(all.begin(), file->contents.size(), file->contents.begin());
     all = all.subspan(file->contents.size());
+  }
+}
+
+// An extra flag for each PNG says whether its pixels could be exposed.
+Bytes takeOther(const std::vector<File*>& files) {
+  Bytes all;
+  for (const File* file : files) {
+    std::optional<Bytes> expanded;
+    if (file->extension() == "png") {
+      expanded = expandPng(file->contents);
+      all.push_back(expanded.has_value());
+    }
+    const auto& contents = expanded ? *expanded : file->contents;
+    all.insert(all.end(), contents.begin(), contents.end());
+  }
+  return all;
+}
+
+void putOther(ByteView stream, const std::vector<File*>& files) {
+  for (File* file : files) {
+    if (file->extension() == "png") {
+      if (stream.empty()) throw std::runtime_error("missing PNG flag");
+      const bool expanded = stream.front() != 0;
+      stream = stream.subspan(1);
+      if (expanded) {
+        file->contents = restorePng(stream, file->contents.size());
+        continue;
+      }
+    }
+    const auto size = file->contents.size();
+    if (size > stream.size()) throw std::runtime_error("truncated Mozilla file");
+    std::ranges::copy(stream.first(size), file->contents.begin());
+    stream = stream.subspan(size);
   }
 }
 
@@ -213,7 +248,7 @@ Bytes constantExamples(Package& package, const std::vector<CharsetTable>& tables
 Bytes encodePart(Package& package, Part part) {
   switch (part) {
     case kTextPart: return TextStream(package).compress();
-    case kOtherPart: return encodeStream(join(package.filesOf(Kind::kOther)), part);
+    case kOtherPart: return encodeStream(takeOther(package.filesOf(Kind::kOther)), part);
     case kOutlinePart:
     case kPixelPart: return encodePictures(package, part);
     case kInterfacePart:
@@ -309,7 +344,7 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
   const auto start = [](auto task) { return std::async(std::launch::async, task); };
   auto pictures = start([&] { decodePictures(package, parts[kOutlinePart], parts[kPixelPart]); });
   auto others =
-      start([&] { split(decodeStream(parts[kOtherPart], kOtherPart), package.filesOf(Kind::kOther)); });
+      start([&] { putOther(decodeStream(parts[kOtherPart], kOtherPart), package.filesOf(Kind::kOther)); });
 
   const auto interfaceFiles = package.filesOf(Kind::kInterfaces);
   std::vector<TypeLibrary> libraries(interfaceFiles.size());

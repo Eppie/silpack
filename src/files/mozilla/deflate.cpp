@@ -254,7 +254,7 @@ class MatchFinder {
  public:
   explicit MatchFinder(ByteView data) : data_(data), previous_(data.size()) {}
 
-  std::vector<Token> tokens() {
+  std::vector<Token> tokens(bool filtered) {
     std::vector<Token> result;
     Match previous;
     bool pending = false;  // the byte before `position` has not been coded
@@ -265,7 +265,9 @@ class MatchFinder {
       Match match;
       if (candidate != kNone && previous.length < kMaxLazy && position - candidate <= kMaxDistance) {
         match = longestMatch(position, candidate, previous.length);
-        if (match.length == kMinMatch && position - match.start > kTooFarForShortMatch) match = {};
+        if ((filtered && match.length <= 5) ||
+            (match.length == kMinMatch && position - match.start > kTooFarForShortMatch))
+          match = {};
       }
       if (previous.length >= kMinMatch && match.length <= previous.length) {
         const std::size_t end = position - 1 + previous.length;
@@ -590,8 +592,8 @@ void writeBlock(std::span<const Token> tokens, bool last, BitWriter& bits) {
 
 }  // namespace
 
-Bytes deflate(const Inflated& inflated) {
-  const std::vector<Token> tokens = MatchFinder(inflated.contents).tokens();
+Bytes deflate(const Inflated& inflated, bool filtered) {
+  const std::vector<Token> tokens = MatchFinder(inflated.contents).tokens(filtered);
   BitWriter bits;
   std::size_t position = 0;
   for (std::size_t i = 0; i < inflated.blockLengths.size(); ++i) {
