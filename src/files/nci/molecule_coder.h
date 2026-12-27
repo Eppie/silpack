@@ -80,13 +80,13 @@ class MoleculeCoder {
                                     neighbors_.addOutput(4)};
 
   BlendedSymbolModel links_{
-      {.bits = 3, .contexts = 13, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2}};
+      {.bits = 3, .contexts = 13, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2, .correctForecast = true}};
   BlendedSymbolModel linkBack_{
-      {.bits = 8, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2}};
+      {.bits = 8, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2, .correctForecast = true}};
   BlendedSymbolModel linkedElement_{
-      {.bits = 7, .contexts = 15, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2}};
+      {.bits = 7, .contexts = 15, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2, .correctForecast = true}};
   BlendedSymbolModel linkOrder_{
-      {.bits = 2, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2}};
+      {.bits = 2, .contexts = 12, .aspects = {64, 32, 32}, .tableBits = 18, .forecasts = 2, .correctForecast = true}};
   SymbolModel linkedCharge_{{.bits = 3, .contexts = 3, .guides = 2}};
   SymbolModel linkedParity_{{.bits = 2, .contexts = 3, .guides = 2}};
   SymbolModel bondRank_{{.bits = 8, .contexts = 3, .guides = 2}};

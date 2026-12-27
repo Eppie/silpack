@@ -222,7 +222,13 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
     neighbors_.advance(hints);
     const std::array forecasts = {chain_.forecast(fields_[which]), neighbors_.forecast(local_[which])};
     const std::array<std::size_t, 3> aspects = {first & 63, second & 31, remaining};
-    model.begin(contexts, {}, aspects, forecasts);
+    // An open bond near the end of the chain is a strong clue to which
+    // atom a link can reach. Retain the whole pattern for short branches.
+    const std::array<std::uint64_t, 8> links = {
+        open, hashOf({open, remaining}), hashOf({open, shortChain}), hashOf({open, middle}),
+        hashOf({open, first}), hashOf({first, remaining}), hashOf({lastField_, shortChain}),
+        hashOf({open, lastField_})};
+    model.begin(contexts, {}, aspects, forecasts, links);
     const auto actual = coder_.codeWith(model, static_cast<std::uint32_t>(value));
     chain_.learn(actual);
     neighbors_.learn(actual);
