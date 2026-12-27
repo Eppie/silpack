@@ -66,6 +66,7 @@ add_library(silpack_files
   src/files/dickens/word_classes.cpp
   src/files/dickens/word_codes.cpp
   src/files/dickens/word_forecast.cpp
+  src/files/dickens/word_cache.cpp
   src/files/mozilla/charset_tables.cpp
   src/files/mozilla/code_coder.cpp
   src/files/mozilla/deflate.cpp

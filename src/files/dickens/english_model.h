@@ -19,7 +19,7 @@ class EnglishModel final : public FileModel {
 
   void next(std::uint8_t byte) override;
 
-  int tableBits() const override { return 22; }
+  int tableBits() const override { return 21; }
   std::size_t tableWays() const override { return 16; }
   LearningRates learningRates() const override;
   std::vector<Context> refinerContexts() const override;
@@ -27,8 +27,9 @@ class EnglishModel final : public FileModel {
   std::vector<Aspect> aspects() const override;
   std::vector<Aspect> mainAspects() const override;
   std::uint64_t currentUnit() const override { return words_.current(); }
-  std::size_t byteForecasts() const override { return 2; }
+  std::size_t byteForecasts() const override { return 3; }
   std::span<const float> byteForecast(std::size_t which) const override {
+    if (which == 2) return wordForecast_.cache();
     return which == 0 ? wordForecast_.chances() : bytes_.chances();
   }
 

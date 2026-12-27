@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/model/sequence_network.h"
+#include "files/dickens/word_cache.h"
 
 namespace silpack::dickens {
 
@@ -17,6 +18,7 @@ namespace silpack::dickens {
 class WordForecast {
  public:
   WordForecast();
+  std::span<const float> cache() const { return cache_.chances(); }
 
   void next(std::uint8_t byte);
   /// The chance of each value of the next byte.
@@ -38,6 +40,7 @@ class WordForecast {
   void forecastItems();
   void forecastBlock(std::size_t block);
 
+  WordCache cache_;
   SequenceNetwork network_;
   std::size_t byteOutput_;
   std::vector<float> byteChances_;  // what the network expects between words

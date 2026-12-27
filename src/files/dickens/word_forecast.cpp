@@ -44,6 +44,7 @@ void WordForecast::next(std::uint8_t byte) {
     forecastItems();
   } else if (place_ == Place::kSecondNumber) {
     forecastBlock(byte - 0xC0u);
+    cache_.selectBlock(byte - 0xC0u);
   } else if (place_ == Place::kSpelling) {
     std::fill(chances_.begin(), chances_.end(), 1.0f / 256);
   } else {
@@ -109,6 +110,7 @@ void WordForecast::readText(std::uint8_t byte) {
     startWord(byte - kCodeStart);
     return;
   }
+  cache_.separator(byte);
   const std::array<std::uint32_t, 1> tokens = {kByteTokensStart + byte};
   advance(tokens);
 }
@@ -123,6 +125,7 @@ void WordForecast::startWord(std::size_t wordClass) {
     items_.push_back(static_cast<std::uint32_t>(wordClass));
     const std::span<const float> chances = network_.forecastAmong(items_);
     itemChances_.assign(chances.begin(), chances.end());
+    cache_.forecast(wordClass, lastByte_ == kCapital, itemChances_);
   } else {
     // A single word: the network reads it now, though letters follow the first time.
     finishWord();
@@ -132,6 +135,7 @@ void WordForecast::startWord(std::size_t wordClass) {
 void WordForecast::chooseItem(std::size_t item) {
   if (wordClass_ >= kClasses || item >= items_.size()) return;
   network_.learnAmong(item);
+  cache_.learn(item);
   if (item + 1 < items_.size()) {
     item_ = items_[item];
   } else {
@@ -141,6 +145,7 @@ void WordForecast::chooseItem(std::size_t item) {
 }
 
 void WordForecast::finishWord() {
+  cache_.next(hashOf({wordClass_, item_}), wordClass_);
   std::array<std::uint32_t, 3> tokens = {static_cast<std::uint32_t>(wordClass_),
                                          kHashTokensStart + static_cast<std::uint32_t>(wordHash_ % kWordTokens),
                                          kItemTokensStart + item_};
