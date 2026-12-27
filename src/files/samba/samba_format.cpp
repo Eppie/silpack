@@ -143,7 +143,10 @@ void findScreenshots(Package& package) {
   }
   std::atomic<std::size_t> next = 0;
   std::vector<std::future<void>> running;
-  for (unsigned i = 0; i < std::max(std::thread::hardware_concurrency() / 2, 1u); ++i) {
+  // Inversion overlaps the longer text stream. Five workers are enough to
+  // finish it in that time on a many-core machine.
+  const auto workers = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 5u);
+  for (unsigned i = 0; i < workers; ++i) {
     running.push_back(std::async(std::launch::async, [&] {
       for (std::size_t j; (j = next++) < pictures.size();) {
         GifPicture& picture = *pictures[j];

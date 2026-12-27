@@ -54,6 +54,7 @@
 #include "files/samba/pdf_page.h"
 #include "files/samba/scope_forecast.h"
 #include "files/samba/token_match.h"
+#include "files/samba/word_memory.h"
 #include "files/sao/star.h"
 
 namespace {
@@ -858,6 +859,27 @@ bool sambaHeaders() {
          package->rewrittenSizes[2] < header.size() && packUp(*package, archive.size()) == archive;
 }
 
+bool sambaWordMemory() {
+  using namespace silpack::samba;
+  const std::string_view first = "/* receive packet from source */\n";
+  const std::string_view second = "receive_pa";
+  silpack::History history;
+  TextState state(history,
+                  {{first.size(), TextKind::kCode}, {first.size() + second.size() + 12, TextKind::kCode}});
+  ScopeForecast scope;
+  WordMemory words;
+  for (auto text : {first, second}) {
+    for (char c : text) {
+      const auto byte = static_cast<std::uint8_t>(c);
+      history.next(byte);
+      state.next(byte);
+      words.next(state, kNeutralOdds, scope);
+    }
+  }
+  const auto result = words.chances();
+  return result['c'] > result['b'] && result['c'] > result['t'];
+}
+
 bool sambaScope() {
   silpack::samba::ScopeForecast scope;
   silpack::samba::CodeState code;
@@ -997,6 +1019,7 @@ int main(int argc, char** argv) {
     check(descendingAddresses(), "linker correction after partition search");
     check(pngFilters(), "PNG filters and original Deflate block");
     check(sambaHeaders(), "Samba generated headers, configure changes and literal markers");
+    check(sambaWordMemory(), "Samba words from comments reused in identifiers");
     check(sambaScope(), "Samba in-scope locals, arguments and fields");
     check(mozillaTokenHistory(), "Mozilla scripts retain token history across renamed identifiers");
     check(sambaTokenMatch(), "Samba code with renamed variables");

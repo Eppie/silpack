@@ -10,6 +10,7 @@
 #include "core/model/prefix_network.h"
 #include "files/samba/scope_forecast.h"
 #include "files/samba/text_state.h"
+#include "files/samba/word_memory.h"
 
 namespace silpack::samba {
 
@@ -20,6 +21,14 @@ namespace silpack::samba {
 class NameForecast {
  public:
   void next(std::uint8_t byte, const TextState& state) {
+    spell(byte, state);
+    words_.next(state, chances(), scope_);
+  }
+
+  std::span<const float> wordChances() const { return words_.chances(); }
+
+ private:
+  void spell(std::uint8_t byte, const TextState& state) {
     // The layout of the PDF is handled by PdfPage, and the words have
     // already occurred in another version of the manual.
     hidden_ = state.kind() == TextKind::kPdfPage || state.kind() == TextKind::kPdfFrame;
@@ -74,6 +83,7 @@ class NameForecast {
     name_ = part_ = firstPart_ = length_ = 0;
   }
 
+ public:
   std::span<const float> chances() const {
     static constexpr auto uniform = [] {
       std::array<float, 256> probabilities{};
@@ -86,6 +96,7 @@ class NameForecast {
   std::span<const float> scopeChances() const { return scope_.chances(); }
 
  private:
+  WordMemory words_;
   ScopeForecast scope_;
   std::size_t section_ = 0;
   PrefixNetwork network_{
