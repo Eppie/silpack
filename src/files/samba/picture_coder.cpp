@@ -45,7 +45,7 @@ class Shades {
 };
 
 // The pixels around the one that comes next, named by where they are: n for north, w for
-// west, and so on. All are known already.
+// west, and so on. All of those are known already.
 struct Neighbors {
   Neighbors(const Bytes& shades, std::size_t width, std::size_t x, std::size_t y)
       : shades_(shades), width_(width), x_(static_cast<std::ptrdiff_t>(x)), y_(static_cast<std::ptrdiff_t>(y)) {}
@@ -54,7 +54,8 @@ struct Neighbors {
     const std::ptrdiff_t x = x_ + right;
     const std::ptrdiff_t y = y_ - up;
     if (x < 0 || y < 0 || x >= static_cast<std::ptrdiff_t>(width_)) return kOutside;
-    return shades_[static_cast<std::size_t>(y) * width_ + static_cast<std::size_t>(x)];
+    const std::size_t i = static_cast<std::size_t>(y) * width_ + static_cast<std::size_t>(x);
+    return i < shades_.size() ? shades_[i] : kOutside;
   }
 
   /// How many pixels in a row are the same as `w`, up to `limit`, in one direction.
@@ -123,15 +124,23 @@ void PictureCoder::code(GifPicture& picture) {
   const auto colors = static_cast<std::size_t>(numbers_.code(coder_, last, 1)) + 1;
   const Shades shades(picture.colors);
   possible_ = {};
-  for (std::size_t i = 0; i < colors; ++i) {
-    for (std::size_t bits = 256u + shades.ofColor(i); bits > 0; bits /= 2) possible_[bits] = true;
-  }
+  for (std::size_t i = 0; i < colors; ++i) allowShade(shades.ofColor(i));
 
   pixels.resize(picture.width * picture.height);
   for (std::uint8_t& pixel : pixels) pixel = shades.ofColor(pixel);
-  codeShades(pixels, picture.width);
+  const Bytes guesses = picture.screenshot ? render(*picture.screenshot, picture.width, picture.height) : Bytes{};
+  codeShades(pixels, picture.width, guesses);
   for (std::uint8_t& pixel : pixels) pixel = shades.colorOf(pixel);
-  ++pictures_;
+}
+
+void PictureCoder::codeScreenshot(Bytes& shades, std::size_t width, const Bytes& palette) {
+  possible_ = {};
+  for (const std::uint8_t shade : palette) allowShade(shade);
+  codeShades(shades, width);
+}
+
+void PictureCoder::allowShade(std::uint8_t shade) {
+  for (std::size_t bits = 256u + shade; bits > 0; bits /= 2) possible_[bits] = true;
 }
 
 void PictureCoder::codePacking(GifPicture& picture) {
@@ -154,7 +163,39 @@ void PictureCoder::codePacking(GifPicture& picture) {
   }
 }
 
-void PictureCoder::codeShades(Bytes& shades, std::size_t width) {
+bool PictureCoder::codeIsRight(const Bytes& shades, std::size_t width, const Bytes& guesses, std::size_t i) {
+  const std::size_t x = i % width;
+  const std::size_t y = i / width;
+  const Neighbors p(shades, width, x, y);
+  // The guesses are known in all directions.
+  const Neighbors g(guesses, width, x, y);
+  const uint64_t guess = guesses[i];
+  const uint64_t east = g.at(1, 0);
+  const uint64_t south = g.at(0, -1);
+  const uint64_t look = hashOf({guess, g.w, g.n, east, south});
+  const uint64_t widerLook =
+      hashOf({look, g.nw, g.ne, g.ww, g.nn, g.at(2, 0), g.at(0, -2), g.at(1, -1), g.at(-1, -1)});
+  const bool isPlain = guess == g.w && guess == g.n && guess == east && guess == south;
+
+  // Where one is wrong, others are too.
+  const Neighbors e(isWrong_, width, x, y);
+  const auto isWrong = [&](std::ptrdiff_t right, std::ptrdiff_t up) { return e.at(right, up) == 1; };
+  const uint64_t closest = hashOf({isWrong(-1, 0), isWrong(0, 1), isWrong(-1, 1), isWrong(1, 1), isWrong(-2, 0),
+                                   isWrong(0, 2), isWrong(2, 1)});
+  uint64_t count = 0;
+  for (std::ptrdiff_t right = -5; right < 0; ++right) count += isWrong(right, 0);
+  for (std::ptrdiff_t right = -5; right <= 5; ++right) count += isWrong(right, 1);
+  for (std::ptrdiff_t right = -4; right <= 4; ++right) count += isWrong(right, 2);
+
+  return coder_.code(isRight_, shades[i] == guess,
+                     {hashOf({closest, isPlain}), hashOf({count, isPlain}), hashOf({look, count > 0}), widerLook,
+                      hashOf({count, guess, isWrong(-1, 0), isWrong(0, 1)}),
+                      hashOf({p.w == g.w, p.n == g.n, guess, p.w, p.n, p.nw, p.ne})});
+}
+
+void PictureCoder::codeShades(Bytes& shades, std::size_t width, const Bytes& guesses) {
+  const bool hasGuesses = !guesses.empty();
+  isWrong_.assign(guesses.size(), 0);
   for (std::size_t i = 0; i < shades.size(); ++i) {
     const uint64_t x = i % width;
     const Neighbors p(shades, width, x, i / width);
@@ -189,18 +230,23 @@ void PictureCoder::codeShades(Bytes& shades, std::size_t width) {
     const auto isSame = [&](uint64_t shade) { return shade == p.w; };
     const bool isFlat = isSame(p.n) && isSame(p.nw) && isSame(p.ne) && isSame(p.ww) && isSame(p.nn) &&
                         isSame(p.nww) && isSame(p.nee) && isSame(p.nnw) && isSame(p.nne) && isSame(guess);
-    bool goesOn = false;
-    if (isFlat) {
+    bool isDone = false;
+    const uint64_t rendered = hasGuesses ? guesses[i] : 0;
+    if (hasGuesses) {
+      isDone = codeIsRight(shades, width, guesses, i);
+      if (isDone) shades[i] = guesses[i];
+      isWrong_[i] = !isDone;
+    } else if (isFlat) {
       const uint64_t up = p.run(0, 1, 0, 1, 24);
       const uint64_t left = p.run(-1, 0, -1, 0, 40);
       const uint64_t right = p.run(1, 1, 1, 0, 24);
-      goesOn = coder_.code(flat_, shades[i] == p.w,
+      isDone = coder_.code(flat_, shades[i] == p.w,
                            {p.w, farthest, hashOf({p.w, up, left}), hashOf({p.w, up, right}),
                             hashOf({p.w, x}), hashOf({p.w, up, left, right}), hashOf({p.w, x, left}),
                             hashOf({far, p.at(0, 3), p.wwww, p.w})});
-      if (goesOn) shades[i] = static_cast<std::uint8_t>(p.w);
+      if (isDone) shades[i] = static_cast<std::uint8_t>(p.w);
     }
-    if (!goesOn) {
+    if (!isDone) {
       const auto sum = [](uint64_t a, uint64_t b, uint64_t minus) {
         return static_cast<uint64_t>(std::clamp(static_cast<int>(a + b) - static_cast<int>(minus), 0, 255));
       };
@@ -257,6 +303,9 @@ void PictureCoder::codeShades(Bytes& shades, std::size_t width) {
           hashOf({best, second, matches[2].shade}),
           hashOf({average, distance / 2}),
           hashOf({average / 4, p.w / 4, p.n / 4}),
+          rendered,
+          hashOf({rendered, p.w}),
+          hashOf({rendered, best}),
       };
       shade_.begin(contexts);
       shades[i] = static_cast<std::uint8_t>(coder_.codePossible(shade_, shades[i], possible_));
@@ -266,6 +315,7 @@ void PictureCoder::codeShades(Bytes& shades, std::size_t width) {
     for (std::uint16_t* memory : seen) *memory = shade;
     seenRough = seenVeryRough = shade;
   }
+  ++pictures_;
 }
 
 }  // namespace silpack::samba

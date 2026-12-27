@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/bytes.h"
+#include "files/samba/screenshot.h"
 
 // GIF files store their pixels compressed, by a method called LZW: a table of phrases
 // grows along the way, and each code stands for the longest phrase in it that fits. To
@@ -33,6 +34,7 @@ struct GifPicture {
   Bytes colors;  // red, green and blue of each entry of its palette
   int pixelBits = 0;
   Bytes pixels;  // positions in the palette, row by row
+  std::optional<Screenshot> screenshot;  // what it was made from, if we know that
 
   std::uint32_t spareBytes = 0;  // zeros at the end of the packed pixels
   std::uint32_t blockSize = 255;  // of all blocks but the odd ones and the last

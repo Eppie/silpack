@@ -1,9 +1,11 @@
 #include "files/samba/samba_format.h"
 
 #include <algorithm>
+#include <atomic>
 #include <functional>
 #include <future>
 #include <memory>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -14,6 +16,8 @@
 #include "files/samba/header_list.h"
 #include "files/samba/package.h"
 #include "files/samba/picture_coder.h"
+#include "files/samba/screenshot_coder.h"
+#include "files/samba/screenshot_finder.h"
 #include "files/samba/text_model.h"
 
 namespace silpack::samba {
@@ -129,24 +133,55 @@ void codeTables(StreamCoder& coder, Package& package) {
   for (CodePage& page : package.tables) pages.code(page);
 }
 
+/// Finds the screenshots that the pictures were made from. This takes a while for each.
+void findScreenshots(Package& package) {
+  std::vector<GifPicture*> pictures;
+  for (Gif& gif : package.gifs) {
+    for (GifPicture& picture : gif.pictures) pictures.push_back(&picture);
+  }
+  std::atomic<std::size_t> next = 0;
+  std::vector<std::future<void>> running;
+  for (unsigned i = 0; i < std::max(std::thread::hardware_concurrency() / 2, 1u); ++i) {
+    running.push_back(std::async(std::launch::async, [&] {
+      for (std::size_t j; (j = next++) < pictures.size();) {
+        GifPicture& picture = *pictures[j];
+        Bytes shades;
+        for (const std::uint8_t color : picture.pixels) {
+          const std::size_t red = std::size_t{color} * 3;
+          shades.push_back(red < picture.colors.size() ? picture.colors[red] : 0);
+        }
+        picture.screenshot = findScreenshot(shades, picture.width, picture.height);
+      }
+    }));
+  }
+  for (std::future<void>& worker : running) worker.get();
+}
+
 void codeGifs(StreamCoder& coder, Package& package) {
   FrameCoder frames(coder.symbols());
+  ScreenshotCoder screenshots(coder.symbols());
   PictureCoder pictures(coder.symbols());
   for (Gif& gif : package.gifs) {
     frames.code(gif.frame);
     if (gif.pictures.empty()) gif = readGifFrame(gif.frame).value();
-    for (GifPicture& picture : gif.pictures) pictures.code(picture);
+    for (GifPicture& picture : gif.pictures) {
+      screenshots.code(picture.screenshot, picture.width, picture.height);
+      pictures.code(picture);
+    }
   }
 }
 
 // These do not depend on each other, so they are coded at the same time, each into a stream
 // of its own.
-using PartCoder = std::function<void(StreamCoder&, Package&)>;
+struct PartCoder {
+  std::function<void(StreamCoder&, Package&)> code;
+  std::function<void(Package&)> prepare = {};  // only when compressing
+};
 const std::vector<PartCoder>& partCoders() {
   static const std::vector<PartCoder> kPartCoders = {
-      [](StreamCoder& coder, Package& package) { coder.codeText(package.text, TextFormat(package.sections)); },
-      codeTables,
-      codeGifs,
+      {[](StreamCoder& coder, Package& package) { coder.codeText(package.text, TextFormat(package.sections)); }},
+      {codeTables},
+      {codeGifs, findScreenshots},
   };
   return kPartCoders;
 }
@@ -181,7 +216,8 @@ void SambaFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   forEachPart([&](std::size_t i) {
     ArithmeticEncoder partEncoder(streams[i]);
     StreamEncoder part(partEncoder);
-    partCoders()[i](part, package);
+    if (partCoders()[i].prepare) partCoders()[i].prepare(package);
+    partCoders()[i].code(part, package);
     partEncoder.finish();
   });
   codeStreams(coder.symbols(), streams);
@@ -198,7 +234,7 @@ Bytes SambaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
   forEachPart([&](std::size_t i) {
     ArithmeticDecoder partDecoder(streams[i]);
     StreamDecoder part(partDecoder);
-    partCoders()[i](part, package);
+    partCoders()[i].code(part, package);
   });
   readPdfs(package);
   return packUp(package, size);
