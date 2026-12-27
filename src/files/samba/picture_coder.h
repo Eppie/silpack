@@ -18,13 +18,17 @@ namespace silpack::samba {
 //
 // Areas of one color get a simple yes or no for each pixel: does it go on? The other
 // pixels are predicted from the ones around them that are known already: those to the left
-// and in the rows above.
+// and in the rows above. If there is a screenshot that a picture was made from, almost all
+// that is left to say is where the picture differs from it.
 class PictureCoder {
  public:
   explicit PictureCoder(SymbolCoder& coder) : coder_(coder) {}
 
-  /// `picture` must have everything that readGifFrame() finds. Codes the rest.
+  /// `picture` must have everything that readGifFrame() finds, and its screenshot if there is
+  /// one. Codes the rest.
   void code(GifPicture& picture);
+  /// Codes a screenshot, given as shades of gray that are all in `palette`.
+  void codeScreenshot(Bytes& shades, std::size_t width, const Bytes& palette);
 
  private:
   // Remembers which shade followed in a situation last time.
@@ -38,19 +42,26 @@ class PictureCoder {
   };
 
   void codePacking(GifPicture& picture);
-  void codeShades(Bytes& shades, std::size_t width);
+  void allowShade(std::uint8_t shade);
+  /// The shades should be the same as `guesses`, if there are any.
+  void codeShades(Bytes& shades, std::size_t width, const Bytes& guesses = {});
+  /// Codes whether the guess for pixel `i` is right.
+  bool codeIsRight(const Bytes& shades, std::size_t width, const Bytes& guesses, std::size_t i);
 
   static constexpr std::size_t kFlatContexts = 8;
-  static constexpr std::size_t kShadeContexts = 41;
+  static constexpr std::size_t kShadeContexts = 44;
+  static constexpr std::size_t kRightContexts = 6;
 
   SymbolCoder& coder_;
   NumberModel numbers_;
   SymbolModel flat_{{.bits = 1, .contexts = kFlatContexts, .tableBits = 18}};
+  SymbolModel isRight_{{.bits = 1, .contexts = kRightContexts, .tableBits = 18}};
   SymbolModel shade_{
       {.bits = 8, .contexts = kShadeContexts, .tableBits = 20, .guides = 2, .learningRate = 0.001f}};
   std::array<Memory, 5> memories_;
   SimilarPixels similarPixels_;
 
+  Bytes isWrong_;                     // for each pixel, whether its guess was wrong
   std::array<bool, 512> possible_{};  // by the bits of a shade so far, after a leading 1
   std::uint64_t pictures_ = 0;        // how many came before
 };

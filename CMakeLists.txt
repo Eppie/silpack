@@ -138,6 +138,10 @@ add_library(silpack_files
   src/files/samba/pdf_page.cpp
   src/files/samba/picture_coder.cpp
   src/files/samba/samba_format.cpp
+  src/files/samba/screenshot.cpp
+  src/files/samba/screenshot_coder.cpp
+  src/files/samba/screenshot_finder.cpp
+  src/files/samba/screenshot_solver.cpp
   src/files/samba/section.cpp
   src/files/samba/similar_pixels.cpp
   src/files/samba/text_contexts.cpp
