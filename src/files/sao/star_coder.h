@@ -27,6 +27,7 @@ class StarCoder {
   std::int64_t codeStep(std::int64_t step);
   /// All but the last digits.
   void codePosition(Star& star);
+  std::uint32_t codeDegree(const Star& star);
   bool codeCompanion(Star& star);
   void codeSpectrum(Star& star);
   void codeMagnitude(Star& star);
@@ -45,7 +46,11 @@ class StarCoder {
   float meanStep_ = 800.0f;
   SymbolModel backwards_{{.bits = 1, .contexts = 1}};
   NumberModel reverseStep_;
-  SymbolModel degreeModel_{{.bits = 8, .contexts = 2}};
+  SymbolModel otherStrip_{{.bits = 1, .contexts = 1}};
+  SymbolModel otherDegree_{{.bits = 8, .contexts = 1}};
+  std::uint32_t strip_ = 18;
+  std::array<double, 10> wholeStrip_{};
+  std::array<double, 10> nearby_{};
   SymbolModel letter_{{.bits = 8, .contexts = 7}};
   SymbolModel digit_{{.bits = 8, .contexts = 4}};
   SymbolModel magnitude_{{.bits = 8, .contexts = 3}};

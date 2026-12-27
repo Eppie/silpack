@@ -75,6 +75,44 @@ std::int64_t StarCoder::codeStep(std::int64_t step) {
   return gap;
 }
 
+// The catalog crosses the sky in ten-degree strips from north to south. At the
+// end of a strip the right ascension wraps around. Other orders work too.
+std::uint32_t StarCoder::codeDegree(const Star& star) {
+  const auto degree = static_cast<std::uint32_t>((star.declination + kRightAngle) / kUnitsPerDegree);
+  auto strip = static_cast<std::uint32_t>((recent_[0].declination + kRightAngle) / (10 * kUnitsPerDegree));
+  if (strip && star.rightAscension + kFullCircle / 2 < recent_[0].rightAscension) --strip;
+  if (!known_ || strip >= 18 || coder_.code(otherStrip_, degree / 10 != strip, {0})) {
+    return coder_.code(otherDegree_, degree, {0});
+  }
+
+  if (strip != strip_) {
+    strip_ = strip;
+    nearby_.fill(0.0);
+    // A degree covers less sky near the poles. Start with counts in proportion to area.
+    double area = 0.0;
+    for (std::size_t i = 0; i < 10; ++i) {
+      const double middle = static_cast<double>(strip * 10 + i) + 0.5 - 90;
+      wholeStrip_[i] = cosine(middle * kPi / 180);
+      area += wholeStrip_[i];
+    }
+    for (double& count : wholeStrip_) count *= 800 / area;
+  }
+
+  // A local count fades over 500 stars. Use the frequencies over the whole strip
+  // as another 400 examples.
+  double total = 0;
+  for (double count : wholeStrip_) total += count;
+  std::array<double, 11> sums{};
+  for (std::size_t i = 0; i < 10; ++i) {
+    sums[i + 1] = sums[i] + nearby_[i] + 400 * wholeStrip_[i] / total;
+    nearby_[i] *= 0.998;
+  }
+  const auto place = coder_.codeWeighted(sums, static_cast<std::size_t>(degree % 10));
+  nearby_[place] += 1;
+  wholeStrip_[place] += 1;
+  return static_cast<std::uint32_t>(strip * 10 + place);
+}
+
 void StarCoder::codePosition(Star& star) {
   const std::int64_t lastRa = recent_[0].rightAscension / 10;
   star.rightAscension = (lastRa + codeStep(star.rightAscension / 10 - lastRa)) * 10;
@@ -84,9 +122,8 @@ void StarCoder::codePosition(Star& star) {
     zone_ = degree_ / 5;
     return;
   }
-  const auto hour = static_cast<std::uint64_t>(star.rightAscension / (kFullCircle / 24));
   const auto fromPole = static_cast<std::uint32_t>(star.declination + kRightAngle);
-  degree_ = coder_.code(degreeModel_, fromPole / kUnitsPerDegree, {0, hour});
+  degree_ = codeDegree(star);
   zone_ = degree_ / 5;
   // The place within the degree is random.
   // There are 36,000 places, so code one of 1,125 equal groups, then five bits.
