@@ -8,18 +8,18 @@ file is needed to decode an archive.
 | File | Original bytes | Compressed bytes | Encode s | Encode B/s | Decode s | Decode B/s |
 |---|---:|---:|---:|---:|---:|---:|
 | `dickens` | 10,192,446 | 1,781,072 | 528.234 | 19,295 | 496.202 | 20,541 |
-| `mozilla` | 51,220,480 | 4,004,986 | 574.407 | 89,171 | 526.194 | 97,341 |
-| `mr` | 9,970,564 | 1,180,669 | 427.928 | 23,300 | 466.650 | 21,366 |
+| `mozilla` | 51,220,480 | 3,952,346 | 486.578 | 105,267 | 492.933 | 103,910 |
+| `mr` | 9,970,564 | 1,175,250 | 473.548 | 21,055 | 406.213 | 24,545 |
 | `nci` | 33,553,445 | 217,554 | 45.284 | 740,954 | 46.592 | 720,149 |
-| `ooffice` | 6,152,192 | 1,014,007 | 341.656 | 18,007 | 308.250 | 19,958 |
+| `ooffice` | 6,152,192 | 1,011,460 | 295.437 | 20,824 | 274.927 | 22,378 |
 | `osdb` | 10,085,684 | 76 | 0.429 | 23,535,849 | 0.055 | 183,731,008 |
 | `reymont` | 6,627,202 | 515,267 | 498.199 | 13,302 | 479.691 | 13,816 |
-| `samba` | 21,606,400 | 1,474,282 | 557.881 | 38,729 | 507.896 | 42,541 |
-| `sao` | 7,251,944 | 1,806,958 | 15.028 | 482,556 | 15.464 | 468,971 |
+| `samba` | 21,606,400 | 1,464,507 | 441.803 | 48,905 | 448.190 | 48,208 |
+| `sao` | 7,251,944 | 1,806,847 | 19.721 | 367,727 | 18.027 | 402,288 |
 | `webster` | 41,458,703 | 4,119,898 | 490.582 | 84,509 | 479.138 | 86,528 |
 | `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
 | `xml` | 5,345,280 | 210,513 | 222.148 | 24,062 | 236.855 | 22,568 |
-| **Total** | **211,938,580** | **19,719,845** | | | | |
+| **Total** | **211,938,580** | **19,649,353** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
@@ -36,14 +36,14 @@ The last column is the original measurement with only the shared core enabled.
 | File | Earlier bytes | Saved bytes | Core alone, bytes |
 |---|---:|---:|---:|
 | `dickens` | 1,868,739 | 87,667 | 2,020,854 |
-| `mozilla` | 4,775,063 | 770,077 | 11,208,073 |
-| `mr` | 1,219,311 | 38,642 | 2,087,333 |
+| `mozilla` | 4,775,063 | 822,717 | 11,208,073 |
+| `mr` | 1,219,311 | 44,061 | 2,087,333 |
 | `nci` | 270,016 | 52,462 | 942,544 |
-| `ooffice` | 1,039,278 | 25,271 | 1,839,235 |
+| `ooffice` | 1,039,278 | 27,818 | 1,839,235 |
 | `osdb` | 76 | 0 | 2,139,972 |
 | `reymont` | 533,231 | 17,964 | 825,270 |
-| `samba` | 1,502,164 | 27,882 | 2,825,991 |
-| `sao` | 1,817,625 | 10,667 | 4,326,252 |
+| `samba` | 1,502,164 | 37,657 | 2,825,991 |
+| `sao` | 1,817,625 | 10,778 | 4,326,252 |
 | `webster` | 4,267,254 | 147,356 | 5,275,554 |
 | `x-ray` | 3,396,052 | 1,489 | 3,604,154 |
 | `xml` | 214,146 | 3,633 | 280,901 |
@@ -203,6 +203,9 @@ inside, and codes each kind of content in a stream of its own:
 - **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names. The linker
   sorted the relocations with an old, unstable quicksort. `findLinkOrder()` searches for the
   order they had before, which is much easier to predict, and sorting again restores the file.
+- **Stack restoration records** describe the space each function reserved on entry
+  and where it saved registers. The procedure table locates the opening instructions.
+  Their operands usually give the record contents, so only differences need coding.
 - **`BinaryModel`** looks at the same byte position in successive 2-, 4-, 8- and
   16-byte array elements. It combines these patterns with a small recurrent network
   for constants and data. During decoding, pointer reconstruction can run as soon
@@ -296,6 +299,7 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
 
 - **Instructions** are coded field by field: opcode, registers, then numbers. `Machine` follows
   what each register and stack slot holds, so the models know what is waiting to be used.
+  Instructions with similar addressing modes share predictions for register selection.
 - **Calls** name a function instead of an address. Functions are numbered as they are first
   mentioned, and one that lies ahead gets its address when the code reaches it.
   `CandidateScorer` judges each function that may be called by features such as how recently
@@ -304,7 +308,8 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
 - **Jumps, stack variables and object fields** are picked in the same way from the places that
   make sense. Short and long forward jumps can name the same destination by counting
   instructions. The decoder fills in the byte offsets when it reaches the target.
-  Jumps across tables and padding can still use byte offsets.
+  Backward jumps can count instructions already seen in the current function.
+  Where an instruction count does not work, the file retains a byte offset.
 - **`CodeForecaster`** is a small neural network that reads the code as one long sequence and
   learns as it goes. `ValueHistory` compares the forecast with recently seen values for
   each context. It scores whole values before the model predicts individual bits.
@@ -396,11 +401,13 @@ the same way when unpacking. The few places where the original program did somet
   For one strip of sky, undoing precession to 1900 and accounting for both stages of
   rounding reveals the earlier grid.
 - **Positions** use the local density of stars and the area of the sky at each declination.
+  The average spacing in right ascension scales with the width of each new strip.
   For close pairs, the first star helps predict the separation and spectrum of the second.
   The spectral type also depends on brightness and the star’s latitude in the Galaxy.
 - **`MotionModel`** uses location, spectrum and brightness to predict both components of
   motion together. For close pairs it also considers whether the two stars are
-  moving together. The first component helps predict the second.
+  moving together. Two networks adapt at different rates to track local and broader
+  trends. The first component of motion helps predict the second.
 
 ### `webster`
 
