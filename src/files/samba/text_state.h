@@ -21,8 +21,9 @@ class TextState {
   /// `history` must outlive this object.
   TextState(const History& history, std::vector<Section> sections);
 
+  enum class IdentifierMatch { kDisabled, kEnabled };
   /// Takes in the byte that the history just took in.
-  void next(std::uint8_t byte);
+  void next(std::uint8_t byte, IdentifierMatch match = IdentifierMatch::kEnabled);
 
   const History& history() const { return history_; }
   const TokenMatch& tokenMatch() const { return tokenMatch_; }

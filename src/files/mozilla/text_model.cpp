@@ -43,7 +43,9 @@ std::size_t TextModel::setting() const {
 }
 
 void TextModel::next(std::uint8_t byte) {
-  state_.next(byte);
+  // Mozilla uses the token history contexts for scripts and stylesheets.
+  // Matching across identifier changes belongs to the Samba source model.
+  state_.next(byte, samba::TextState::IdentifierMatch::kDisabled);
   words_.next(state_, setting());
   const auto& code = state_.code();
   const auto shortHash = [](std::uint64_t n) { return static_cast<std::uint32_t>(hashOf({n}) >> 53); };

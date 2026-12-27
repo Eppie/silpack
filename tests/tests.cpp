@@ -20,6 +20,7 @@
 #include "core/codec.h"
 #include "core/input/tar.h"
 #include "core/model/byte_network.h"
+#include "core/hash.h"
 #include "core/model/context_predictor.h"
 #include "core/model/match_model.h"
 #include "core/model/mixer_layer.h"
@@ -38,6 +39,7 @@
 #include "files/mozilla/picture_coder.h"
 #include "files/mozilla/png.h"
 #include "files/mozilla/relocation_coder.h"
+#include "files/mozilla/text_model.h"
 #include "files/mr/noise_network.h"
 #include "files/mr/scanner.h"
 #include "files/mr/slice.h"
@@ -836,6 +838,32 @@ bool sambaScope() {
   return !likes('d');
 }
 
+// Mozilla shares Samba's token contexts but uses the unmodified token history,
+// even where the Samba predictor recognizes a renamed identifier.
+bool mozillaTokenHistory() {
+  using namespace silpack;
+  constexpr std::string_view snippet = "p = make(); test(p); q = make(); test(";
+  mozilla::File file{"example.js", mozilla::Kind::kText, Bytes(snippet.begin(), snippet.end())};
+  History history;
+  mozilla::TextModel script(history, {&file});
+  samba::TextState source(history, {{file.contents.size(), samba::TextKind::kCode}});
+  for (const auto byte : file.contents) {
+    history.next(byte);
+    source.next(byte);
+    script.next(byte);
+  }
+  if (!source.tokenMatch().hasGuess() || source.tokenMatch().guess(history.bytes()) != 'q') return false;
+  const auto& code = source.code();
+  auto seven = hashOf({code.current(), 1});
+  for (std::size_t age = 1; age <= 7; ++age) seven = hashOf({seven, code.previous(age)});
+  const auto gap = hashOf({code.current(), 2, code.previous(2), code.previous(3)});
+  const auto contexts = script.contexts();
+  const auto item = std::ranges::find(contexts, "matching code", &Context::name);
+  const auto previous = std::ranges::find(contexts, "matching code, last byte", &Context::name);
+  return item != contexts.end() && previous != contexts.end() && item->value() == hashOf({seven, 0}) &&
+         previous->value() == hashOf({gap, 0});
+}
+
 bool sambaTokenMatch() {
   silpack::samba::TokenMatch match;
   Bytes bytes;
@@ -922,6 +950,7 @@ int main(int argc, char** argv) {
     check(pngFilters(), "PNG filters and original Deflate block");
     check(sambaHeaders(), "Samba generated headers, configure changes and literal markers");
     check(sambaScope(), "Samba in-scope locals, arguments and fields");
+    check(mozillaTokenHistory(), "Mozilla scripts retain token history across renamed identifiers");
     check(sambaTokenMatch(), "Samba code with renamed variables");
     check(pdfEscapes(), "PDF move escape followed by any byte");
     const bool order = linkerOrder();

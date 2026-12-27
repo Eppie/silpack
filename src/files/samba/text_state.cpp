@@ -15,10 +15,11 @@ TextState::TextState(const History& history, std::vector<Section> sections)
   if (!sections_.empty()) kind_ = sections_[0].kind;
 }
 
-void TextState::next(std::uint8_t byte) {
+void TextState::next(std::uint8_t byte, IdentifierMatch match) {
   const bool wasText = isText();
   code_.next(history_.bytes());
-  if (kind_ == TextKind::kCode || kind_ == TextKind::kScript) tokenMatch_.next(history_.bytes());
+  if (match == IdentifierMatch::kEnabled && (kind_ == TextKind::kCode || kind_ == TextKind::kScript))
+    tokenMatch_.next(history_.bytes());
   if (kind_ == TextKind::kMarkup) markup_.next(byte);
   if (kind_ == TextKind::kPdfPage) page_.next(byte);
   words_.next(isText(), byte);
