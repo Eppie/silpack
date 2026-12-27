@@ -17,6 +17,64 @@ uint32_t group(uint32_t r) {
   return r < 16 ? 2 : 3;           // preserved or argument
 }
 
+enum Role : uint32_t {
+  kPadding = 1,
+  kMove,
+  kLiteral,
+  kArithmetic,
+  kLogical,
+  kShift,
+  kMultiply,
+  kSpill,
+  kStore,
+  kSave,
+  kSetGlobal,
+  kSetStack,
+  kSetConstant,
+  kAddress,
+  kReload,
+  kGlobalLoad,
+  kCalleeLoad,
+  kQuad,
+  kOtherLoad,
+  kInvoke,
+  kGoTo,
+  kIndirect,
+  kConditional,
+  kFloating,
+  kRestore
+};
+
+Role classify(uint32_t word, uint32_t saved) {
+  const uint32_t op = word >> 26, a = field(word, 21, 5), b = field(word, 16, 5);
+  if (word == kNoOperation1 || word == kNoOperation2) return kPadding;
+  if (op == kBranchToProcedure || (op == kJump && field(word, 14, 2) == kCall)) return kInvoke;
+  if (op == kJump) return kIndirect;
+  if (op >= kFirstBranch) return op == kBranch ? kGoTo : kConditional;
+  if (isInteger(op)) {
+    // A logical OR with the zero register often implements moves
+    // and loads of small literals.
+    if (op == 0x11 && field(word, 5, 7) == 0x20) {
+      if (field(word, 0, 5) == kZero) return kPadding;
+      return field(word, 12, 1) ? kLiteral : kMove;
+    }
+    return static_cast<Role>(kArithmetic + (op - kFirstInteger));
+  }
+  if (isFloat(op)) return kFloating;
+  if (op == kStoreQuad && b == kStack && (a == kReturn || group(a) == 2)) return kSave;
+  if ((op >= 0x0D && op <= 0x0F) || (op >= 0x24 && op < 0x28) || op >= kStoreLong)
+    return b == kStack ? kSpill : kStore;
+  if (op == kLoadAddress || op == kLoadAddressHigh) {
+    if (a == kGlobal) return kSetGlobal;
+    if (a == kStack) return kSetStack;
+    return b == kZero ? kSetConstant : kAddress;
+  }
+  if (b == kStack) return op == kLoadQuad && ((saved >> a) & 1u) ? kRestore : kReload;
+  if (b == kGlobal) return kGlobalLoad;
+  if (a == kProcedure) return kCalleeLoad;
+  return op == kLoadQuad ? kQuad : kOtherLoad;
+}
+
 uint32_t age(uint32_t clock, uint32_t stamp) {
   if (stamp == 0) return 18;
   const auto delta = clock - stamp;
@@ -27,6 +85,7 @@ uint32_t age(uint32_t clock, uint32_t stamp) {
 
 void RegisterForecast::reset() {
   registers_ = {};
+  roles_ = {};
   events_ = {};
   lastBranch_ = lastPair_ = priorOperation_ = blocks_ = 0;
   lastRead_ = lastTemp_ = lastSaved_ = saved_ = arguments_ = 0;
@@ -37,6 +96,11 @@ void RegisterForecast::reset() {
 void RegisterForecast::observe(uint32_t word) {
   ++clock_;
   const uint32_t op = word >> 26, a = field(word, 21, 5), b = field(word, 16, 5);
+  const auto role = classify(word, roles_.saved);
+  roles_.pipeline = (roles_.pipeline << 5) | role;
+  roles_.operand = 0;
+  if (role == kSave) roles_.saved |= 1u << a;
+  if (role == kRestore) roles_.restored |= 1u << a;
   priorOperation_ = lastOperation_;
   lastOperation_ = op;
   uint32_t inputs = 0, readPosition = 0;
@@ -44,10 +108,18 @@ void RegisterForecast::observe(uint32_t word) {
     lastBranch_ = clock_;
     ++blocks_;
   }
+  roles_.branchAge = std::min(clock_ - lastBranch_, 16u);
   lastPair_ = (a << 5) | b;
   for (auto& v : events_) v <<= 2;
   const auto read = [&](uint32_t r) {
     Register& reg = registers_[r];
+    if (r != kZero && word != kNoOperation1) {
+      if (r >= kFirstArgument && r <= kLastArgument && !reg.written && !lastCall_)
+        roles_.inputs |= 1u << (r - kFirstArgument);
+      roles_.operand = roles_.operand * 32 + group(r);
+      roles_.pending &= ~(1u << r);
+      roles_.lastRead = r;
+    }
     if (!reg.firstUse) reg.firstUse = clock_;
     ++readPosition;
     inputs |= 1u << r;
@@ -61,6 +133,11 @@ void RegisterForecast::observe(uint32_t word) {
   };
   const auto write = [&](uint32_t r) {
     if (r != kZero) {
+      roles_.operand = roles_.operand * 32 + group(r);
+      roles_.bank = group(r);
+      roles_.origins[r] = role;
+      // A temporary or the result register is pending until read or clobbered.
+      if (r == 0 || group(r) == 1) roles_.pending |= 1u << r;
       events_[r] |= 3;
       Register& reg = registers_[r];
       reg = {.written = clock_,
@@ -83,11 +160,19 @@ void RegisterForecast::observe(uint32_t word) {
   };
   if (isInteger(op)) {
     read(a);
-    if (!field(word, 12, 1)) read(b);
+    if (!field(word, 12, 1))
+      read(b);
+    else
+      roles_.operand += 1u << 10;  // literal instead of a second source
     write(field(word, 0, 5));
   } else if (op == kJump || op == kBranchToProcedure) {
-    if (op == kJump) read(b);
+    if (op == kJump)
+      read(b);
+    else if (a != kZero)
+      roles_.operand = group(a);  // link register of a direct call
     if (op == kBranchToProcedure || field(word, 14, 2) == kCall) {
+      roles_.pending = 0;
+      roles_.called = true;
       lastCall_ = clock_;
       write(0);
       arguments_ = 0;

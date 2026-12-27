@@ -16,6 +16,22 @@ class RegisterForecast {
   void reset();
   void observe(std::uint32_t word);
 
+  // What the last instructions did, independent of which particular temporary
+  // register the compiler chose. Each role fits in five bits.
+  struct Roles {
+    std::uint32_t pipeline = 0, operand = 0, branchAge = 0;
+    std::uint32_t saved = 0, restored = 0;  // saved/restored from this stack frame
+    std::uint32_t inputs = 0;               // incoming arguments read before being overwritten
+    std::uint32_t pending = 0;              // temporary registers with no read since the last write
+    std::uint32_t lastRead = 31, bank = 0;
+    bool called = false;
+    std::array<std::uint32_t, 32> origins{};
+    // A history of the last one to four instructions, including padding.
+    std::uint32_t recent(unsigned count) const { return pipeline & ((1u << (5 * count)) - 1); }
+    std::uint32_t unrestored() const { return saved & ~restored; }
+  };
+  const Roles& roles() const { return roles_; }
+
   struct Field {
     std::uint32_t operation;
     std::uint32_t function;
@@ -55,6 +71,7 @@ class RegisterForecast {
   FieldScores<kCount, 68> scores_;
   FieldMatch<kCount> match_;
   std::span<const float> chances_;
+  Roles roles_;
   std::uint32_t lastRead_ = 0;
   std::uint32_t lastTemp_ = 0;
   std::uint32_t lastSaved_ = 0;

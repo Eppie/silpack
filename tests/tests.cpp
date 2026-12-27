@@ -654,6 +654,26 @@ bool alphaRegisters() {
     memory(kLoadQuad, r + 1, kStack, offset);
     memory(kStoreLong, r + 1, r, 4);
   }
+  // An incoming argument, a direct dependency and a register save/restore
+  // separated by a call. A new procedure must clear the inferred roles.
+  input.procedures.push_back(input.address + 4 * input.words.size());
+  memory(kStoreQuad, kReturn, kStack, 0);
+  memory(kLoadQuad, 8, kFirstArgument, 16);
+  memory(kLoadQuad, 2, 8, 8);
+  input.words.push_back(kJump << 26 | kReturn << 21 | kProcedure << 16 | kCall << 14);
+  memory(kLoadQuad, kReturn, kStack, 0);
+  {
+    RegisterForecast registers;
+    for (auto i = input.words.size() - 5; i < input.words.size() - 2; ++i) registers.observe(input.words[i]);
+    const auto& r = registers.roles();
+    if (r.unrestored() != (1u << kReturn) || r.inputs != 1 || r.pending != (1u << 2)) return false;
+    registers.observe(input.words[input.words.size() - 2]);
+    if (!r.called || r.pending != 1 || r.branchAge != 0) return false;
+    registers.observe(input.words.back());
+    if (r.unrestored() != 0 || r.branchAge != 1) return false;
+    registers.reset();
+    if (r.saved || r.inputs || r.pending || r.called || r.recent(4)) return false;
+  }
   CodeSection original = input;
   Bytes payload;
   ArithmeticEncoder encoder(payload);
