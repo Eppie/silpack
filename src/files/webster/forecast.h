@@ -44,9 +44,12 @@ class SpellingForecast {
   static constexpr std::uint32_t kForeign = kHead + 256;
   static constexpr std::uint32_t kPart = kForeign + 256;
   static constexpr std::uint32_t kWord = kPart + 256;
-  static constexpr std::uint32_t kHints = kWord + 8192;
+  static constexpr std::uint32_t kPair = kWord + 8192;
+  static constexpr std::uint32_t kTriple = kPair + 2048;
+  static constexpr std::uint32_t kContinuation = kTriple + 4096;
+  static constexpr std::uint32_t kHints = kContinuation + 1024;
 
-  ByteNetwork bytes_{{.tokens = kHints, .cells = 128, .horizon = 64, .rate = 0.002f, .outputRate = 0.04f}};
+  ByteNetwork bytes_{{.tokens = kHints, .cells = 144, .horizon = 64, .rate = 0.003f, .outputRate = 0.03f}};
   bool wasWord_ = false;
 };
 

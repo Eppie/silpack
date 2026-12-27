@@ -132,12 +132,62 @@ void SequenceNetwork::synchronize(std::span<SequenceNetwork*> networks, std::siz
         std::copy_n(delta.data(), count, weights(*network).data() + start);
     }
   };
-  // Cell state, optimizer history and items first seen after the split are local.
-  if (commonItems) {
-    average([&](SequenceNetwork& n) { return std::span(n.items_.weights).first(commonItems * n.cells_); });
-    average([&](SequenceNetwork& n) { return std::span(n.items_.biases).first(commonItems); });
+  // Keep rare updates from being diluted by sections that never saw the
+  // token. In particular a single observation should count in full, whatever
+  // the number of sections. Rows are always identical just after a merge.
+  const auto sparse = [&](auto member, std::size_t width, auto weights, auto biases) {
+    std::vector<SequenceNetwork*> changed;
+    changed.reserve(networks.size());
+    std::vector<float> averageRow(width);
+    const auto rows = (networks.front()->*member).size();
+    constexpr std::size_t group = 128;
+    for (std::size_t begin = worker * group; begin < rows; begin += workers * group) {
+      for (std::size_t row = begin; row < std::min(rows, begin + group); ++row) {
+        changed.clear();
+        for (auto* n : networks) {
+          auto& active = (n->*member)[row];
+          if (active) {
+            changed.push_back(n);
+            active = 0;
+          }
+        }
+        if (changed.empty()) continue;
+        const std::size_t start = row * width;
+        const auto* first = changed.front();
+        const float* base = weights(*first).data() + start;
+        const auto initial = biases(*first);
+        const float bias = initial.empty() ? 0.0f : initial[row];
+        float deltaBias = 0.0f;
+        std::fill(averageRow.begin(), averageRow.end(), 0.0f);
+        for (std::size_t j = 1; j < changed.size(); ++j) {
+          const float* other = weights(*changed[j]).data() + start;
+          for (std::size_t k = 0; k < width; ++k) averageRow[k] += other[k] - base[k];
+          if (!initial.empty()) deltaBias += biases(*changed[j])[row] - bias;
+        }
+        const float rate = 1.0f / static_cast<float>(changed.size());
+        for (std::size_t k = 0; k < width; ++k) averageRow[k] = base[k] + rate * averageRow[k];
+        for (auto* n : networks) {
+          std::copy_n(averageRow.data(), width, weights(*n).data() + start);
+          if (!initial.empty()) biases(*n)[row] = bias + rate * deltaBias;
+        }
+      }
+    }
+  };
+  if (!networks.front()->sharedTokens_.empty()) {
+    sparse(
+        &SequenceNetwork::sharedTokens_, 3 * networks.front()->cells_,
+        [](auto& n) { return std::span(n.fromTokens_.values); }, [](auto&) { return std::span<float>(); });
+    sparse(
+        &SequenceNetwork::sharedItems_, networks.front()->cells_,
+        [](auto& n) { return std::span(n.items_.weights); },
+        [](auto& n) { return std::span(n.items_.biases); });
+  } else {
+    if (commonItems) {
+      average([&](SequenceNetwork& n) { return std::span(n.items_.weights).first(commonItems * n.cells_); });
+      average([&](SequenceNetwork& n) { return std::span(n.items_.biases).first(commonItems); });
+    }
+    average([](SequenceNetwork& n) -> auto& { return n.fromTokens_.values; });
   }
-  average([](SequenceNetwork& n) -> auto& { return n.fromTokens_.values; });
   average([](SequenceNetwork& n) -> auto& { return n.fromCells_.values; });
   average([](SequenceNetwork& n) -> auto& { return n.constant_.values; });
   for (std::size_t i = 0; i < networks.front()->outputs_.size(); ++i) {
@@ -222,6 +272,7 @@ void SequenceNetwork::learnAmong(std::size_t chosen) {
   for (std::size_t i = 0; i < lastItems_.size(); ++i) {
     const float error = (i == chosen ? 1.0f : 0.0f) - itemChances_[i];
     if (std::abs(error) < kMinError) continue;
+    if (lastItems_[i] < sharedItems_.size()) sharedItems_[lastItems_[i]] = 1;
     float* const weights = &items_.weights[lastItems_[i] * cells_];
     addScaled(error, weights, outputError_.data(), cells_);
     addScaled(error * outputRate_, state_.data(), weights, cells_);
@@ -240,8 +291,10 @@ void SequenceNetwork::learnFromSteps() {
   train(constant_, 0, constant_.values.size());
   std::sort(tokensToTrain_.begin(), tokensToTrain_.end());
   const auto last = std::unique(tokensToTrain_.begin(), tokensToTrain_.end());
-  for (auto token = tokensToTrain_.begin(); token != last; ++token)
+  for (auto token = tokensToTrain_.begin(); token != last; ++token) {
     train(fromTokens_, *token * 3 * cells_, 3 * cells_);
+    if (!sharedTokens_.empty()) sharedTokens_[*token] = 1;
+  }
   tokensToTrain_.clear();
 }
 

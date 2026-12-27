@@ -7,6 +7,8 @@
 #include "core/file_model.h"
 #include "files/webster/entry_state.h"
 #include "files/webster/forecast.h"
+#include "files/webster/grammar_forecast.h"
+#include "files/webster/headword_forecast.h"
 #include "files/webster/lexical_forecast.h"
 #include "files/webster/topic_forecast.h"
 #include "files/webster/word_roles.h"
@@ -32,8 +34,10 @@ class DictionaryModel final : public FileModel {
   }
 
   void next(std::uint8_t byte) override;
-  std::size_t byteForecasts() const override { return 3; }
+  std::size_t byteForecasts() const override { return 5; }
   std::span<const float> byteForecast(std::size_t which) const override {
+    if (which == 3) return grammar_.chances();
+    if (which == 4) return heads_.chances();
     return which == 0 ? bytes_.chances() : which == 1 ? words_.chances() : topic_.chances();
   }
 
@@ -62,6 +66,8 @@ class DictionaryModel final : public FileModel {
   EntryState state_;
   TopicForecast topic_;
   WordRoles roles_;
+  GrammarForecast grammar_;
+  HeadwordForecast heads_;
   Forecast<SpellingForecast> bytes_;
   Forecast<LexicalForecast> words_;
 };

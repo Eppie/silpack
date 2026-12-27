@@ -28,7 +28,9 @@ class ContextPredictor {
   // Exchange sparse observations between parallel parts of a file. During one
   // block every worker reads the shared history and trains its own table. Only
   // between blocks are the new observations published, in a fixed order.
-  void share(std::shared_ptr<ContextPredictor> previous) {
+  struct SharedTable;
+  static std::shared_ptr<SharedTable> sharedTable(int bits, std::size_t ways = 2);
+  void share(std::shared_ptr<SharedTable> previous) {
     shared_ = std::move(previous);
     block_.resize(kBlockSlots);
   }
@@ -95,12 +97,10 @@ class ContextPredictor {
     std::uint32_t slot;
     std::uint16_t owner;
   };
-  std::shared_ptr<ContextPredictor> shared_;
+  std::shared_ptr<SharedTable> shared_;
   std::vector<Note> updates_;
   static constexpr std::size_t kBlockSlots = 32768;
   std::vector<Slot> block_;
-  std::unique_ptr<void, Free> prefixMemory_;
-  Slot* prefix_ = nullptr;
   std::optional<std::uint64_t> context_;
   Place next_;                     // of the half byte that comes next
   std::uint32_t partialByte_ = 1;  // the bits so far, after a leading 1

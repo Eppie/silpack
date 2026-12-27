@@ -134,6 +134,11 @@ std::vector<Aspect> BlendedPredictor::secondLayerAspects() const {
 
 void BlendedPredictor::share(std::span<BlendedPredictor*> models) {
   auto& base = *models[0];
+  for (auto layer : {&BlendedPredictor::firstLayer_, &BlendedPredictor::secondLayer_}) {
+    std::vector<MixerLayer*> peers;
+    for (auto* p : models) peers.push_back(&(p->*layer));
+    MixerLayer::share(peers);
+  }
   for (const auto group : {&BlendedPredictor::matches_, &BlendedPredictor::plainTextMatches_}) {
     for (std::size_t i = 0; i < (base.*group).size(); ++i) {
       std::vector<MatchModel*> matches;
@@ -146,12 +151,14 @@ void BlendedPredictor::share(std::span<BlendedPredictor*> models) {
     const auto& c = base.contexts_[i];
     const int bits = base.contextPredictors_[i].tableBits();
     if (bits < 19 || c.name.starts_with("expected byte")) continue;
-    auto common = std::make_shared<ContextPredictor>(c.ignoresCase, std::min(24, bits + 4), 4);
+    auto common = ContextPredictor::sharedTable(std::min(24, bits + 4), 4);
     for (auto* p : models) p->contextPredictors_[i].share(common);
   }
 }
 
 void BlendedPredictor::publish(std::size_t from, std::size_t by) {
+  firstLayer_.publish(from, by);
+  secondLayer_.publish(from, by);
   for (std::size_t i = from; i < matches_.size(); i += by) matches_[i].publish();
   for (std::size_t i = from; i < plainTextMatches_.size(); i += by) plainTextMatches_[i].publish();
   for (std::size_t i = from; i < contextPredictors_.size(); i += by) contextPredictors_[i].publish();

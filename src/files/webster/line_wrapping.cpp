@@ -24,13 +24,13 @@ void append(Bytes& bytes, std::string_view text) { bytes.insert(bytes.end(), tex
 class BreakModel {
  public:
   /// `end` is where the next word would end on the current line.
-  float chance(std::size_t end, bool isForced) {
+  float chance(std::size_t end, std::size_t kind) {
     end_ = end;
     const auto best = std::min_element(errors_.begin(), errors_.end());
     const auto width = kMinWidth + static_cast<std::size_t>(best - errors_.begin());
     const std::size_t excess = std::clamp(end + kFar, width, width + 2 * kFar) - width;
     const std::size_t doubt = *best < 0.05f ? 0 : *best < 0.5f ? 1 : *best < 1.5f ? 2 : 3;
-    chance_ = &chances_[(excess * 4 + doubt) * 2 + isForced];
+    chance_ = &chances_[(excess * 4 + doubt) * 8 + kind];
     return chance_->p1();
   }
 
@@ -49,7 +49,7 @@ class BreakModel {
   static constexpr float kFade = 0.99f;
 
   std::array<float, kWidths> errors_{};  // recent wrong predictions of each width
-  std::array<LearnedChance, (2 * kFar + 1) * 4 * 2> chances_{};
+  std::array<LearnedChance, (2 * kFar + 1) * 4 * 8> chances_{};
   LearnedChance* chance_ = nullptr;
   std::size_t end_ = 0;
 };
@@ -91,8 +91,16 @@ Bytes codeLineBreaks(SymbolCoder& coder, ByteView joined, ByteView original) {
     } else if (byte == ' ') {
       std::size_t next = i + 1;
       while (next < joined.size() && joined[next] != ' ' && joined[next] != '\n') ++next;
-      const bool isForced = asText(text).ends_with(kForcedBreak);
-      const float chance = model.chance(text.size() - lineStart + (next - i), isForced);
+      const auto following = asText(joined.subspan(i + 1));
+      const std::size_t kind = asText(text).ends_with(kForcedBreak)                             ? 1
+                               : following.starts_with("</p>")                                  ? 2
+                               : following.starts_with(' ')                                     ? 3
+                               : text.size() == lineStart || text.back() == ' '                 ? 4
+                               : following.starts_with("<b>") && asText(text).ends_with("</b>") ? 5
+                               : following.starts_with("<row>")                                 ? 6
+                               : following.starts_with("<hw>")                                  ? 7
+                                                                                                : 0;
+      const float chance = model.chance(text.size() - lineStart + (next - i), kind);
       const int isBreak = coder.codeBit(text.size() < original.size() && original[text.size()] == '\r',
                                         static_cast<Probability>(static_cast<double>(chance) * 4294967296.0));
       model.update(isBreak);
