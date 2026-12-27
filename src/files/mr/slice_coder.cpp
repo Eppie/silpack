@@ -19,7 +19,7 @@ constexpr std::array<LocalLeastSquares::Options, 5> kFits = {{
     {.neighbors = 80, .fade = 0.90f, .shareOfPast = 0.3f},
 }};
 
-constexpr std::size_t kLessons = 6000;
+constexpr std::size_t kLessons = 6500;
 constexpr std::size_t kBlankNeighbors = 24;  // a pixel is blank if this many before it are 0
 
 constexpr std::size_t kErrorRows = 3;
