@@ -1,23 +1,54 @@
 # silpack
 
 A lossless compressor for the Silesia corpus, written from scratch in C++20 with no
-dependencies. One binary compresses any file, but only the size of the corpus files
-matters for design decisions.
+dependencies. Each corpus file has its own archive. Both directions start with the
+same built-in rules and learn as they go. No external model, dictionary or other corpus
+file is needed to decode an archive.
 
-| File | Original | Compressed | Core alone |
-|---|---|---|---|
-| `xml` | 5,345,280 | 214,146 | 280,901 |
-| `nci` | 33,553,445 | 270,016 | 942,544 |
-| `dickens` | 10,192,446 | 1,868,739 | 2,020,854 |
-| `mozilla` | 51,220,480 | 4,775,063 | 11,208,073 |
-| `mr` | 9,970,564 | 1,219,311 | 2,087,333 |
-| `ooffice` | 6,152,192 | 1,039,278 | 1,839,235 |
-| `osdb` | 10,085,684 | 76 | 2,139,972 |
-| `reymont` | 6,627,202 | 533,231 | 825,270 |
-| `samba` | 21,606,400 | 1,502,164 | 2,825,991 |
-| `sao` | 7,251,944 | 1,817,625 | 4,326,252 |
-| `webster` | 41,458,703 | 4,267,254 | 5,275,554 |
-| `x-ray` | 8,474,240 | 3,396,052 | 3,604,154 |
+| File | Original bytes | Compressed bytes | Encode s | Encode B/s | Decode s | Decode B/s |
+|---|---:|---:|---:|---:|---:|---:|
+| `dickens` | 10,192,446 | 1,795,979 | 468.390 | 21,761 | 370.292 | 27,525 |
+| `mozilla` | 51,220,480 | 4,149,488 | 446.730 | 114,656 | 566.371 | 90,436 |
+| `mr` | 9,970,564 | 1,187,388 | 472.520 | 21,101 | 496.792 | 20,070 |
+| `nci` | 33,553,445 | 221,794 | 21.473 | 1,562,560 | 22.851 | 1,468,383 |
+| `ooffice` | 6,152,192 | 1,028,432 | 236.440 | 26,020 | 216.489 | 28,418 |
+| `osdb` | 10,085,684 | 76 | 0.444 | 22,736,310 | 0.061 | 164,092,584 |
+| `reymont` | 6,627,202 | 518,137 | 85.831 | 77,212 | 84.600 | 78,336 |
+| `samba` | 21,606,400 | 1,495,713 | 465.400 | 46,425 | 344.876 | 62,650 |
+| `sao` | 7,251,944 | 1,808,944 | 8.485 | 854,713 | 8.712 | 832,367 |
+| `webster` | 41,458,703 | 4,180,301 | 437.000 | 94,871 | 485.560 | 85,383 |
+| `x-ray` | 8,474,240 | 3,394,720 | 140.162 | 60,460 | 140.467 | 60,329 |
+| `xml` | 5,345,280 | 212,628 | 119.435 | 44,755 | 131.591 | 40,620 |
+| **Total** | **211,938,580** | **19,993,600** | | | | |
+
+These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
+files matched the originals byte for byte. Times measure the codec in a Release build,
+excluding file I/O. They come from runs with varying background load. Rates use the
+original file size in both directions. Some earlier timings were rounded to hundredths
+of a second before calculating throughput.
+
+<details>
+<summary>Earlier sizes and savings by file</summary>
+
+The earlier archive sizes are the starting measurements for this optimization.
+The last column is the original measurement with only the shared core enabled.
+
+| File | Earlier bytes | Saved bytes | Core alone, bytes |
+|---|---:|---:|---:|
+| `dickens` | 1,868,739 | 72,760 | 2,020,854 |
+| `mozilla` | 4,775,063 | 625,575 | 11,208,073 |
+| `mr` | 1,219,311 | 31,923 | 2,087,333 |
+| `nci` | 270,016 | 48,222 | 942,544 |
+| `ooffice` | 1,039,278 | 10,846 | 1,839,235 |
+| `osdb` | 76 | 0 | 2,139,972 |
+| `reymont` | 533,231 | 15,094 | 825,270 |
+| `samba` | 1,502,164 | 6,451 | 2,825,991 |
+| `sao` | 1,817,625 | 8,681 | 4,326,252 |
+| `webster` | 4,267,254 | 86,953 | 5,275,554 |
+| `x-ray` | 3,396,052 | 1,332 | 3,604,154 |
+| `xml` | 214,146 | 1,518 | 280,901 |
+
+</details>
 
 Each corpus file has code of its own. Any other file goes through the shared core alone, or
 through the code for the corpus file that it resembles.
@@ -26,17 +57,33 @@ through the code for the corpus file that it resembles.
 
 ```
 cmake -S . -B build && cmake --build build -j
-ctest --test-dir build -j --output-on-failure
+ctest --test-dir build --output-on-failure
 
 build/silpack c ../xml xml.xpk      # compress
 build/silpack d xml.xpk xml.out     # decompress
 ```
 
-`xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds, `sao`
-takes 6, and `osdb` less than one. `reymont` takes half a minute and 14 GB, `dickens` about two
-minutes and 17 GB, `mr` a little over two minutes and 2.5 GB, `x-ray` 2 to 3 minutes and 0.5
-GB, `ooffice` 4 to 5 minutes and 16 GB, `mozilla` 4 to 5 minutes and 18 GB, `samba` 5 to 6
-minutes and 25 GB, and `webster` 18 to 20 minutes and 26 GB.
+Both commands report elapsed seconds and bytes per second. To measure both directions
+and check the result without creating archives, pass one or more inputs to the test binary.
+
+```
+build/silpack_tests ../xml ../nci
+```
+
+The larger models use several gigabytes of memory per file. Webster trains several workers
+in parallel and used about 75 GB in the measured run. Run the corpus tests one at a time
+on a machine with enough memory.
+
+With one archive per input in the corpus directory, the following command counts the
+compressed bytes without running the codec.
+
+```
+wc -c ../{dickens,mozilla,mr,nci,ooffice,osdb,reymont,samba,sao,webster,x-ray,xml}.xpk
+```
+
+Each archive decodes independently. Keep the matching executable or source revision with
+archived results. Changes to the prediction models can change the bitstream, and the file
+header does not identify the model revision.
 
 ## How it works
 
@@ -75,6 +122,12 @@ number share statistics. Every file gets the contexts in `shared_contexts`. Thos
 3. A second layer blends the results of the first, and is averaged.
 4. Four `Refiner`s correct the outcome from past experience, and a last mixer weighs their
    opinions.
+
+File models can also give a probability for every possible next byte. The mixer sees how
+much probability each side of a bit has among the bytes still possible. `SequenceNetwork`
+learns these forecasts with gated recurrent units. For Reymont, `TextForecast` gives the
+network the current word, the previous word and information about the surrounding text.
+Both directions start with the same parameters and train on the symbols as they go.
 
 ### Adding a file
 
@@ -116,7 +169,8 @@ and words, and knows some particular files:
   and after them. A capital at the start of a word becomes a mark before it.
 
 `EnglishModel` adds contexts for the result: the latest words and their classes, sentences and
-quotations.
+quotations. `WordForecast` predicts which member of a word class to expect and what comes
+between words. `ByteNetwork` also learns directly from the rewritten text.
 
 ### `mozilla`
 
@@ -125,7 +179,10 @@ libraries, zip archives, pictures and text. `MozillaFormat` takes it apart, incl
 inside, and codes each kind of content in a stream of its own:
 
 - **`CodeCoder`** codes machine code one instruction at a time, field by field. It keeps track
-  of registers, jump targets, and which function or variable an address stands for.
+  of registers, jump targets, and which function or variable an address stands for. Recurrent
+  predictions for Alpha instructions use the preceding operations, register uses and offsets.
+  The models learn from a single instruction stream across all programs and libraries.
+  A separate model learns which slots in the global offset table an instruction can refer to.
 - **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names. The linker
   sorted the relocations with an old, unstable quicksort. `findLinkOrder()` searches for the
   order they had before, which is much easier to predict, and sorting again restores the file.
@@ -134,8 +191,10 @@ inside, and codes each kind of content in a stream of its own:
   finds most of the random-looking ids among the constants of the programs.
 - **`PictureCoder`** codes GIF pictures as pixels. `packGif()` repeats the choices of the
   original encoder, so the same bytes come out.
-- **`CharsetCoder`** codes the tables that convert between character sets. Most come in pairs
-  that are inverse to each other, so the second one follows from the first.
+- **`CharsetCoder`** uses the reverse mapping to reconstruct character conversion tables.
+  Missing entries in one Chinese character grid predict its extension.
+  Character frequencies are stored as the order of characters by rank, using an earlier
+  ordering when two encodings share an alphabet.
 - **`NameModel` and `TextModel`** add contexts for the names of C++ symbols and for text.
 
 Some streams start with an example to learn from. For the names of symbols, `namesOfMethods()`
@@ -163,6 +222,9 @@ the header. `SliceCoder` codes the pixels one by one:
   forecasts were nearby, and how the pixel was interpolated. It keeps learning from the pixels
   so far, in the background. Almost half of the scan is noise, where weighted sums are not
   enough.
+- **`NoiseNetwork`** learns the distribution of background pixels from synthetic scans.
+  The encoder and decoder simulate the same scanner locally, using 6,500 training
+  examples before coding any slices.
 - **`SplitModel`** blends all of these. A pixel is coded by splitting the range of possible
   values in two, again and again, where the network finds both sides about equally likely.
 
@@ -173,12 +235,23 @@ some catalog entries. `NciFormat` reads each record as a `Molecule` and `Molecul
 codes only what cannot be worked out:
 
 - **`Skeleton`** has the atoms other than hydrogen, and how they are connected. Each atom is
-  coded with its bonds to earlier ones. Hydrogens follow as a count per atom.
+  coded with its bonds to earlier ones. The recent chain of atoms and bond orders helps
+  predict the next link. Hydrogens follow as a count per atom.
 - **`LayoutCoder`** codes the drawing. Each atom has a place relative to one it is bonded to,
-  picked from a list of shapes that is learned along the way.
+  picked from a list of shapes that is learned along the way. Common bond angles and
+  recurring grid lines help predict how each coordinate was rounded.
 - **`SmilesCoder`** codes the SMILES as a walk through the molecule: where it starts, and
   which way it turns at each branch. The text follows from that.
-- **The rest** is the order of the bonds, catalog numbers, and a hash that looks random.
+- **Atom and bond prediction** uses a recurrent network with separate outputs for how
+  many earlier atoms a new atom connects to, their distances in the list, the element and
+  the bond orders. It learns from the sequence of all four kinds of field.
+- **Disconnected parts** can each have their own list of atoms followed by hydrogens.
+  When the bonds stay within those parts, each uses the same code as a complete molecule.
+  Charge and radical property lines usually follow from the charge codes on the atoms.
+  The original lines are stored explicitly when this rule fails.
+- **Catalog entries** are stored as differences where possible. The decoder reconstructs
+  standard registry check digits and reuses identifiers that recur with the same SMILES.
+  Unrecognized values are stored explicitly.
 
 A record that is not exactly what `writeRecord()` would produce is coded as text.
 
@@ -192,7 +265,8 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
 - **Calls** name a function instead of an address. Functions are numbered as they are first
   mentioned, and one that lies ahead gets its address when the code reaches it.
   `CandidateScorer` judges each function that may be called by features such as how recently
-  it was used.
+  it was used. A second score learns how the features work together by comparing all the
+  candidates for the same field.
 - **Jumps, stack variables and object fields** are picked in the same way from the places that
   make sense.
 - **`CodeForecaster`** is a small neural network that reads the code as one long sequence and
@@ -224,7 +298,8 @@ numbers that say how far to move, and nearly all of them can be calculated. `unp
 file apart into the text, its layout, and the rest:
 
 - **Text** is one paragraph after another, without line breaks, hyphens at line ends, or numbers.
-  It is most of what has to be stored. `TextModel` adds contexts for words.
+  It is most of what has to be stored. `TextModel` learns from Polish word endings, dialogue
+  and repeated words, including words that have appeared only recently.
 - **`LayoutCoder`** codes how many lines each page has and where they end, going by how far the
   spaces in a line would have to stretch. It learns which pairs of letters are moved closer
   together or further apart.
@@ -246,6 +321,7 @@ do not depend on each other, and they are coded at the same time:
   Versions of the same manual are next to each other. `TextModel` knows what kind of text each
   file is: `CodeState` follows the tokens, brackets and lines of source code, `MarkupState`
   the tags, and `LetterMatch` finds the same words again in a manual with different markup.
+  The matching also recognizes strings written directly after PDF commands.
   `PdfPage` predicts how far apart the words on a page are, from the widths of their letters.
 - **Code pages** are lists of characters with their names. The names are looked up in the list
   of all characters that comes with Samba. `CodePageCoder` picks each character from those not
@@ -268,7 +344,10 @@ the same way when unpacking. The few places where the original program did somet
   computed from, such as 0.01 seconds of arc, and back into exactly the same bits.
 - **`SourceGrid`** predicts the last digit of each position. Several older catalogs had one
   digit less, and the digit was filled in when the stars were moved to where they were in 1950.
-- **`MotionModel`** predicts how a star moves from its place in the sky, type and brightness.
+- **Positions** use the local density of stars and the area of the sky at each declination.
+  For close pairs, the first star helps predict the separation and spectrum of the second.
+- **`MotionModel`** uses location, spectrum and brightness to predict both components of
+  motion together. The first component helps predict the second.
 
 ### `webster`
 
@@ -280,8 +359,8 @@ markup. `WebsterFormat` condenses it before the core sees it:
 - **Markup**: frequent tags, tag pairs and character entities become single bytes
   (`markup_codes`).
 - **Syllable marks** in headwords and derived words (`*`, `"`, `` ` ``) are taken out and coded by
-  a model of their own that looks at the letters around them and at the headword before
-  (`syllable_marks`).
+  a model of their own that looks at the surrounding letters, the previous headword and
+  any pronunciation after the current headword (`syllable_marks`).
 
 `DictionaryModel` adds contexts for the text that is left. `EntryState` follows the element that
 the text is in (headword, definition, quotation, etymology, and so on), the headword, the part of
@@ -291,9 +370,15 @@ word, and `WordList` knows the next word in alphabetical order for a new headwor
 `english_contexts` in the core follow the latest words, their stems and endings, and the letter
 that came next the last time a word started the same way.
 
-The text is long and much the same all through, so the model is set up for that: the mixers
-slow down as the file goes on and as each set of weights is trained, every half byte may go in
-any of 16 slots, and the contexts of words and long strings get twice the room.
+`SpellingForecast` predicts the next character. `LexicalForecast` predicts words by
+learning which letters can follow each prefix. `TopicForecast` links words that appear
+in the same definitions.
+
+For the full dictionary, the compressor codes the first two million bytes of condensed
+text once and uses them to train nine workers. Each then codes a different section.
+Every 8,192 bytes they share words, word associations, repeated passages and context
+statistics, and average network weights. The decoder uses the same block boundaries
+and visits the sections in the same order so thread scheduling cannot change the output.
 
 ### `x-ray`
 
@@ -306,6 +391,8 @@ noise. `ImageCoder` predicts each pixel, and how far off that may be, from those
 - **`Stage`** improves an estimate of the pixel. Its experts learn from pixels nearby, from
   those of similar brightness, or with a small neural network, and it blends what they say. Four
   stages follow each other, and each sees the predictions of the earlier ones.
+- **`Calibration`** learns from recently decoded pixels when to shift the prediction and
+  when to widen or narrow its error distribution.
 - **`SpreadModel`** predicts how strong the noise is, which depends on brightness.
 - **`PixelCoder`** turns this into yes-or-no questions of about equal surprise, and mixes several
   distributions to predict the answers.
@@ -319,6 +406,8 @@ and an exponential made of these, because those of the standard library may diff
 systems. The build keeps the compiler from fusing multiplications and additions by itself.
 
 ## Explainers
+
+The examples and measurements below describe earlier revisions of the models.
 
 - `docs/architecture.html` shows the core and `xml`, with what each part predicted at real
   positions in the file.
