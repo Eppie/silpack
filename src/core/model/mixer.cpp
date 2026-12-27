@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <new>
 
 #include "core/model/float4.h"
 #include "core/model/logistic.h"
@@ -16,16 +17,56 @@ constexpr float kMinError = 0.002f;
 }  // namespace
 
 Mixer::Mixer(std::size_t inputs, std::size_t sets, float initialWeight)
-    : inputs_(inputs), weights_(inputs * sets, initialWeight), timesTrained_(sets) {}
+    : inputs_(inputs),
+      initialWeights_(inputs, initialWeight),
+      weights_(allocate(inputs * sets)),
+      isReady_(sets),
+      timesTrained_(sets) {}
 
 Mixer::Mixer(std::span<const float> initialWeights, std::size_t sets)
-    : inputs_(initialWeights.size()), timesTrained_(sets) {
-  weights_.reserve(inputs_ * sets);
-  for (std::size_t i = 0; i < sets; ++i) weights_.insert(weights_.end(), initialWeights.begin(), initialWeights.end());
+    : inputs_(initialWeights.size()),
+      initialWeights_(initialWeights.begin(), initialWeights.end()),
+      weights_(allocate(inputs_ * sets)),
+      isReady_(sets),
+      timesTrained_(sets) {}
+
+Mixer::Mixer(const Mixer& other)
+    : inputs_(other.inputs_),
+      initialWeights_(other.initialWeights_),
+      weights_(allocate(other.inputs_ * other.isReady_.size())),
+      isReady_(other.isReady_),
+      timesTrained_(other.timesTrained_),
+      set_(other.set_),
+      p_(other.p_) {
+  for (std::size_t set = 0; set < isReady_.size(); ++set) {
+    if (isReady_[set]) std::copy_n(&other.weights_[set * inputs_], inputs_, &weights_[set * inputs_]);
+  }
+}
+
+Mixer& Mixer::operator=(Mixer other) noexcept {
+  std::swap(inputs_, other.inputs_);
+  std::swap(initialWeights_, other.initialWeights_);
+  std::swap(weights_, other.weights_);
+  std::swap(isReady_, other.isReady_);
+  std::swap(timesTrained_, other.timesTrained_);
+  std::swap(set_, other.set_);
+  std::swap(p_, other.p_);
+  return *this;
+}
+
+std::unique_ptr<float[], Mixer::Free> Mixer::allocate(std::size_t count) {
+  // For large blocks, the system provides zeros only where they are written to.
+  auto* memory = static_cast<float*>(std::calloc(std::max<std::size_t>(count, 1), sizeof(float)));
+  if (!memory) throw std::bad_alloc();
+  return std::unique_ptr<float[], Free>(memory);
 }
 
 float Mixer::mix(std::span<const float> inputs, std::size_t set) {
   set_ = set;
+  if (!isReady_[set]) {
+    std::copy(initialWeights_.begin(), initialWeights_.end(), &weights_[set * inputs_]);
+    isReady_[set] = 1;
+  }
   const float* w = &weights_[set * inputs_];
   const float* x = inputs.data();
   // Each addition has to wait for the one before it in the same sum. With eight sums, the
