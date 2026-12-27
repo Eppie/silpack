@@ -2,6 +2,7 @@
 
 #include <array>
 
+#include "files/dickens/dickens_format.h"
 #include "files/mozilla/mozilla_format.h"
 #include "files/mr/mr_format.h"
 #include "files/nci/nci_format.h"
@@ -26,8 +27,9 @@ FormatList allFormats() {
   static const ooffice::OofficeFormat kOoffice;
   static const mozilla::MozillaFormat kMozilla;
   static const reymont::ReymontFormat kReymont;
-  static const std::array<const FileFormat*, 10> kFormats = {
-      &kXml, &kNci, &kSao, &kOsdb, &kSamba, &kXray, &kMr, &kOoffice, &kMozilla, &kReymont};
+  static const dickens::DickensFormat kDickens;
+  static const std::array<const FileFormat*, 11> kFormats = {
+      &kXml, &kNci, &kSao, &kOsdb, &kSamba, &kXray, &kMr, &kOoffice, &kMozilla, &kReymont, &kDickens};
   return kFormats;
 }
 

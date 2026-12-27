@@ -53,6 +53,9 @@ target_compile_options(silpack_core PUBLIC
 # What is specific to particular files. The core must not depend on this.
 add_library(silpack_files
   src/files/all_formats.cpp
+  src/files/dickens/dickens_format.cpp
+  src/files/dickens/english_model.cpp
+  src/files/dickens/line_wrap.cpp
   src/files/mozilla/charset_tables.cpp
   src/files/mozilla/code_coder.cpp
   src/files/mozilla/deflate.cpp
