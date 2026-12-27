@@ -1,0 +1,81 @@
+#pragma once
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <span>
+
+#include "core/hash.h"
+#include "core/model/prefix_network.h"
+#include "files/samba/text_state.h"
+
+namespace silpack::samba {
+
+// Spell an identifier from the roles of the preceding names. Names with
+// a common prefix or suffix at an underscore often play the same role.
+// The network advances once per separator, with a separate choice of
+// letters at each prefix of the name. It also sees words in the manuals.
+class NameForecast {
+ public:
+  void next(std::uint8_t byte, const TextState& state) {
+    // The layout of the PDF is handled by PdfPage, and the words have
+    // already occurred in another version of the manual.
+    hidden_ = state.kind() == TextKind::kPdfPage || state.kind() == TextKind::kPdfFrame;
+    if (hidden_) return;
+
+    const auto lower = static_cast<std::uint8_t>(byte | 32);
+    if ((lower >= 'a' && lower <= 'z') || (byte >= '0' && byte <= '9') || byte == '_') {
+      name_ = hashOf({name_, byte});
+      if (byte == '_') {
+        if (!firstPart_) firstPart_ = part_;
+        part_ = 0;
+      } else {
+        part_ = hashOf({part_, lower});
+      }
+      ++length_;
+      network_.next(byte, name_, {});
+      return;
+    }
+
+    const auto& code = state.code();
+    std::array<std::uint32_t, 8> tokens{};
+    std::size_t n = 0;
+    tokens[n++] = byte;
+    tokens[n++] =
+        256u + static_cast<std::uint32_t>(state.kind()) * 4 + static_cast<std::uint32_t>(code.part());
+    if (length_) {
+      tokens[n++] = 32768u + static_cast<std::uint32_t>(name_ >> 49);
+      tokens[n++] = 8192u + static_cast<std::uint32_t>(part_ >> 51);
+      if (firstPart_) tokens[n++] = 4096u + static_cast<std::uint32_t>(firstPart_ >> 52);
+      tokens[n++] = 512u + static_cast<std::uint32_t>(std::min<std::size_t>(length_, 31));
+    }
+    tokens[n++] = 2048u + static_cast<std::uint32_t>(hashOf({code.shape() & 0xffff}) >> 53);
+    if (code.nameOfBracket()) {
+      const auto argument = hashOf({code.nameOfBracket(), code.argument()});
+      tokens[n++] = 16384u + static_cast<std::uint32_t>(argument >> 50);
+    }
+    network_.next(byte, 0, std::span(tokens).first(n));
+    name_ = part_ = firstPart_ = length_ = 0;
+  }
+
+  std::span<const float> chances() const {
+    static constexpr auto uniform = [] {
+      std::array<float, 256> probabilities{};
+      probabilities.fill(1.0f / 256);
+      return probabilities;
+    }();
+    return hidden_ ? std::span<const float>(uniform) : network_.chances();
+  }
+
+ private:
+  PrefixNetwork network_{
+      {.tokens = 65536, .cells = 128, .horizon = 80, .rate = 0.002f, .outputRate = 0.025f}};
+  std::uint64_t name_ = 0;
+  std::uint64_t part_ = 0;
+  std::uint64_t firstPart_ = 0;
+  std::size_t length_ = 0;
+  bool hidden_ = false;
+};
+
+}  // namespace silpack::samba

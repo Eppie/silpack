@@ -19,6 +19,7 @@ namespace silpack::samba {
 struct Package {
   Bytes headers;                  // of all files, in the order of the tar
   Bytes text;                     // the contents of most files, and the PDF files unpacked
+  std::vector<std::size_t> prototypeSizes;  // after condensing the generated headers
   std::vector<Section> sections;  // of the text
   std::vector<Pdf> pdfs;          // in the order in which they are in the text
   std::vector<CodePage> tables;   // files with tables of characters; the first one has their names

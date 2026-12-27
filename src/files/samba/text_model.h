@@ -1,9 +1,11 @@
 #pragma once
 
 #include <cstddef>
+#include <optional>
 #include <vector>
 
 #include "core/file_model.h"
+#include "files/samba/name_forecast.h"
 #include "files/samba/text_state.h"
 
 namespace silpack::samba {
@@ -12,9 +14,19 @@ namespace silpack::samba {
 class TextModel final : public FileModel {
  public:
   TextModel(const History& history, std::vector<Section> sections)
-      : FileModel(history), state_(history, std::move(sections)) {}
+      : FileModel(history), state_(history, std::move(sections)) {
+    // Only the main stream contains source files. Skip the lists of
+    // filenames, code pages and the short chunks of metadata.
+    if (state_.size() >= kLongText) names_.emplace();
+  }
 
-  void next(std::uint8_t byte) override { state_.next(byte); }
+  void next(std::uint8_t byte) override {
+    state_.next(byte);
+    if (names_) names_->next(byte, state_);
+  }
+
+  std::size_t byteForecasts() const override { return names_ ? 1 : 0; }
+  std::span<const float> byteForecast(std::size_t) const override { return names_->chances(); }
 
   int tableBits() const override;
   std::vector<Context> contexts() const override;
@@ -27,7 +39,9 @@ class TextModel final : public FileModel {
   static constexpr std::size_t kSettings = 16;
   std::size_t setting() const;
 
+  static constexpr std::size_t kLongText = 4'000'000;
   TextState state_;
+  std::optional<NameForecast> names_;
 };
 
 }  // namespace silpack::samba

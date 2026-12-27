@@ -27,7 +27,6 @@ std::size_t TextModel::setting() const {
 }
 
 int TextModel::tableBits() const {
-  constexpr std::size_t kLongText = 4'000'000;
   return state_.size() < kLongText ? 20 : 22;
 }
 
