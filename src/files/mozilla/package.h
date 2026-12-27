@@ -14,8 +14,8 @@
 namespace silpack::mozilla {
 
 /// What is inside a file. Each kind has a model of its own.
-enum class Kind { kText, kPicture, kObject, kOther };
-inline constexpr std::size_t kKinds = 4;
+enum class Kind { kText, kPicture, kObject, kOther, kInterfaces };
+inline constexpr std::size_t kKinds = 5;
 
 struct File {
   std::string name;  // with the path

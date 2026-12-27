@@ -10,6 +10,7 @@
 #include "core/input/tar.h"
 #include "files/mozilla/gif.h"
 #include "files/mozilla/object_coder.h"
+#include "files/mozilla/type_library.h"
 #include "files/mozilla/zip.h"
 
 namespace silpack::mozilla {
@@ -87,6 +88,7 @@ std::string File::extension() const {
 void File::setContents(ByteView bytes) {
   kind = isObject(bytes)                              ? Kind::kObject
          : unpackGif(bytes)                           ? Kind::kPicture
+         : readTypeLibrary(bytes)                     ? Kind::kInterfaces
          : std::ranges::find(bytes, 0) == bytes.end() ? Kind::kText
                                                       : Kind::kOther;
   contents.assign(bytes.begin(), bytes.end());
