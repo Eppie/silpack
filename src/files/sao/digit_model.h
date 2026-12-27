@@ -1,0 +1,41 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+
+#include "core/symbols/guided_model.h"
+#include "core/symbols/symbol_coder.h"
+#include "files/sao/coordinate.h"
+#include "files/sao/star.h"
+
+namespace silpack::sao {
+
+// The two last digits are related. A star that follows the old catalog's rule in right
+// ascension is likely to follow it in declination as well. Calibrate the grid's estimate
+// jointly with how much the other coordinate agreed with it.
+class DigitModel {
+ public:
+  int code(SymbolCoder& coder, const Expectation& grid, Coordinate coordinate, const Star& star, int digit);
+
+ private:
+  // Four ways of sharpening the grid's estimate. Each adds a multiple of a function of
+  // the chance to its logarithm, from the most likely digit down to the tails.
+  using Inputs = std::array<float, 4>;
+  struct Fit {
+    Inputs weights{};
+    Inputs curvature{};
+  };
+
+  float firstChance_ = 0.1f;
+  Fit common_;
+  std::array<Fit, 8> byMagnitude_;
+  std::array<Fit, 19> byZone_;
+  std::array<Fit, 10> byPeak_;
+  std::array<Fit, 12> byFirst_;
+  std::array<Fit, 16> bySpeed_;
+  std::array<std::array<Fit, 8>, 19> byZoneMagnitude_;
+  std::array<std::array<Fit, 12>, 19> byZoneFirst_;
+  std::array<std::array<Fit, 12>, 10> byPeakFirst_;
+};
+
+}  // namespace silpack::sao
