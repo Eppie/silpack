@@ -39,6 +39,16 @@ int DigitModel::code(SymbolCoder& coder, const Expectation& grid, Coordinate coo
                                     &byZoneFirst_[zone][first],
                                     &byPeakFirst_[certainty][first]};
 
+  // The angular coordinates show the same rounding as the motions, on a coarser
+  // grid of 2^-26 radians. One last digit can cover three or four grid points in
+  // declination, four or five in right ascension.
+  constexpr double kPerHundredth = 67108864.0 / (57.2957795 * 360000.0);
+  const double scale = kPerHundredth * (second ? 1.0 : 1.5);
+  const double origin = static_cast<double>(second ? star.declination : star.rightAscension) * scale;
+  const auto below = [&](double edge) {
+    const double units = origin + edge * scale;
+    return std::floor(units);
+  };
   Inputs weights{1, 0, 0, 0};
   for (const Fit* fit : fits) {
     for (std::size_t j = 0; j < weights.size(); ++j) weights[j] += fit->weights[j];
@@ -47,7 +57,9 @@ int DigitModel::code(SymbolCoder& coder, const Expectation& grid, Coordinate coo
   for (std::size_t i = 0; i < inputs.size(); ++i) {
     float logWeight = 0;
     for (std::size_t j = 0; j < weights.size(); ++j) logWeight += inputs[i][j] * weights[j];
-    sums[i + 1] = sums[i] + exponential(std::clamp(logWeight, -15.0f, 15.0f));
+    const double middle = static_cast<double>(i);
+    const double count = below(middle + 0.5) - below(middle - 0.5);
+    sums[i + 1] = sums[i] + count * exponential(std::clamp(logWeight, -15.0f, 15.0f));
   }
   const std::size_t actual = coder.codeWeighted(sums, static_cast<std::size_t>(digit));
   firstChance_ = chances[actual];
