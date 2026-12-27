@@ -12,6 +12,7 @@
 
 #include "core/model/blended_predictor.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/mozilla/binary_model.h"
 #include "files/mozilla/charset_tables.h"
 #include "files/mozilla/gif.h"
 #include "files/mozilla/interface_coder.h"
@@ -78,6 +79,8 @@ enum Part : std::size_t {
 std::unique_ptr<FileFormat> formatOf(Part part, ByteView example) {
   switch (part) {
     case kNamePart: return std::make_unique<Stream<NameModel>>(example);
+    case kConstantPart:
+    case kDataPart: return std::make_unique<Stream<BinaryModel>>(example);
     default: return std::make_unique<Stream<SmallModel>>(example);
   }
 }
@@ -359,15 +362,18 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
     coder.code(constantTables);
     coder.code(dataTables);
   });
-  Bytes constants;
-  Bytes data;
-  auto textAndData = start([&] {
+  // The data model learns from the constants with their character tables
+  // removed. The pointers need the complete constants, but can run while
+  // the data is still being decoded. Share the compact form read-only.
+  const auto compact = start([&] {
     TextStream(package).decompress(parts[kTextPart]);
-    constants = decodeStream(parts[kConstantPart], kConstantPart, constantExamples(package, dataTables));
-    data = decodeStream(parts[kDataPart], kDataPart, constants);
+    return decodeStream(parts[kConstantPart], kConstantPart, constantExamples(package, dataTables));
+  }).share();
+  auto rest = start([&] {
+    Bytes data = decodeStream(parts[kDataPart], kDataPart, compact.get());
     restoreData(data);
-    putCharsetTables(constants, constantTables);
     putCharsetTables(data, dataTables);
+    return data;
   });
 
   const auto objectFiles = package.filesOf(Kind::kObject);
@@ -404,10 +410,11 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
   });
   decodeStage(parts[kCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder, tables); });
   namesAndSymbols.get();
-  textAndData.get();
+  Bytes constants = compact.get();
+  putCharsetTables(constants, constantTables);
   objects.putConstants(constants);
   decodeStage(parts[kPointerPart], [&](SymbolCoder& coder) { objects.codePointers(coder); });
-  objects.putRest(data);
+  objects.putRest(rest.get());
   objects.moveTo(objectFiles);
 
   decodeStage(parts[kIdPart], [&](SymbolCoder& coder) { codeIds(coder, libraries, constants); });
