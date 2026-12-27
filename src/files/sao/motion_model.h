@@ -28,7 +28,7 @@ class MotionModel {
   static std::uint32_t toCode(SignedNumber motion);
   static SignedNumber fromCode(std::uint32_t code);
 
-  MotionModel();
+  MotionModel(std::uint32_t seed, float rate);
 
   /// The position, spectrum and magnitude are known. Code right ascension first.
   void begin(const Star& star, const Star* companion);
@@ -74,11 +74,12 @@ class MotionModel {
   static Groups interpret(std::span<const float> output);
   void study();
 
+  float rate_;
   NeuralNet network_;
   WorkerPool workers_{1};
   NeuralNet::Shard next_;
   NeuralNet::Shard batch_;
-  std::mt19937 generator_{13579};
+  std::mt19937 generator_;
   std::vector<Case> history_;
   std::size_t count_ = 0;
   std::size_t kind_ = 0;

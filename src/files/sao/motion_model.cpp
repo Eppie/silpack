@@ -11,7 +11,6 @@ namespace {
 
 constexpr std::array<float, 8> kSizes = {5, 8, 12, 16, 20, 30, 60, 150};
 constexpr std::size_t kHidden = 96;
-constexpr float kRate = 0.0015f;
 constexpr int kLessons = 4;
 constexpr std::int32_t kZero = 1 << (MotionModel::kBits - 1);
 constexpr double kStepsPerUnit = 2147483648.0 * kPi / (180 * 3600000.0);
@@ -45,10 +44,12 @@ SignedNumber MotionModel::fromCode(std::uint32_t code) {
   return {.value = fromZero + (fromZero < 0), .isMinusZero = fromZero == -1};
 }
 
-MotionModel::MotionModel()
-    : network_({kInputs, kHidden, kHidden, 6 * kGroups}, 1),
+MotionModel::MotionModel(std::uint32_t seed, float rate)
+    : rate_(rate),
+      network_({kInputs, kHidden, kHidden, 6 * kGroups}, seed),
       next_(network_.makeShard(1)),
       batch_(network_.makeShard(kBatch)),
+      generator_(13579 * seed),
       history_(kHistory) {}
 
 float MotionModel::Distribution::below(std::int32_t code) const {
@@ -240,7 +241,7 @@ void MotionModel::study() {
       }
     }
     network_.findGradients(batch_);
-    network_.learn(std::span(&batch_, 1), kRate, workers_);
+    network_.learn(std::span(&batch_, 1), rate_, workers_);
   }
 }
 

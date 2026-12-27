@@ -55,7 +55,9 @@ class StarCoder {
   SymbolModel digit_{{.bits = 8, .contexts = 7}};
   SymbolModel magnitude_{{.bits = 8, .contexts = 3}};
   NumberModel otherMagnitude_;
-  MotionModel motions_;
+  // Learn at two scales. The slower model retains broader trends in the sky.
+  MotionModel motions_{1, 0.0015f};
+  MotionModel gradual_{2, 0.0006f};
   GuidedModel motionRa_;
   GuidedModel motionDec_;
   SourceGrid grid_;
