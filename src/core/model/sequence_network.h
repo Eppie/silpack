@@ -21,6 +21,8 @@ class SequenceNetwork {
     std::size_t tokens = 256;  // how many different ones there are
     std::size_t cells = 128;   // a multiple of 16
     std::size_t horizon = 16;  // how many steps back it looks for causes when it learns
+    float rate = 0.002f;       // how fast the cells learn
+    float outputRate = 0.02f;  // how fast the outputs learn
   };
 
   explicit SequenceNetwork(const Options& options);
@@ -34,6 +36,12 @@ class SequenceNetwork {
   std::span<const float> forecast(std::size_t output);
   /// Learns from the real value of the symbol that was forecast last. At most once for each step.
   void learn(std::uint32_t value);
+
+  /// The same for symbols whose values come and go, such as words: forecasts which of `items`
+  /// comes next. Each item number has weights of its own, made when it is first asked for.
+  std::span<const float> forecastAmong(std::span<const std::uint32_t> items);
+  /// Learns that the item at `chosen` among those of the last forecastAmong() came.
+  void learnAmong(std::size_t chosen);
 
  private:
   // Parameters that are trained together, and what Adam remembers about each: the average of
@@ -71,7 +79,12 @@ class SequenceNetwork {
   void train(Parameters& parameters, std::size_t start, std::size_t count);
 
   std::size_t cells_;
+  float rate_;
+  float outputRate_;
   std::vector<Output> outputs_;
+  Output items_;  // a row for each item number
+  std::vector<std::uint32_t> lastItems_;
+  std::vector<float> itemChances_;
 
   // The input of a step is a sum over the tokens, the cells and a constant. For each cell, it has
   // three parts: for `update`, `keep` and `content`. They are stored one after the other.

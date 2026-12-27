@@ -11,16 +11,9 @@
 namespace silpack::dickens {
 namespace {
 
-constexpr std::size_t kClasses = 64;  // learned ones; the bytes 0x80 to 0xBF stand for them
-constexpr std::size_t kSingles = 64;  // classes of one word each: 0xC0 to 0xFF
-constexpr std::uint8_t kCapital = 0x01;
-constexpr std::uint8_t kEscape = 0x02;
-constexpr std::uint8_t kCodeStart = 0x80;
-// Numbers below kShortNumbers take one byte, the others two.
-constexpr std::size_t kShortNumbers = 64;
+constexpr std::size_t kSingles = 128 - kClasses;
 constexpr std::size_t kMaxMembers = kShortNumbers + 64 * 128;
 
-bool isLetter(std::uint8_t c) { return (c | 0x20) >= 'a' && (c | 0x20) <= 'z'; }
 bool isUpper(std::uint8_t c) { return c >= 'A' && c <= 'Z'; }
 
 /// Whether a word starts at `i`: a letter after something else, except after an apostrophe

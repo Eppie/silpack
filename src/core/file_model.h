@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <span>
 #include <string_view>
 #include <vector>
 
@@ -73,6 +74,14 @@ class FileModel {
   virtual const Bytes* plainText() const { return nullptr; }
   /// Whether the next byte belongs to the plain text.
   virtual bool insidePlainText() const { return false; }
+
+  /// Forecasts of the next byte from models of the file's own, such as networks: how many there
+  /// are, the same for every byte, and the chance of each of the 256 values by each.
+  virtual std::size_t byteForecasts() const { return 0; }
+  virtual std::span<const float> byteForecast(std::size_t which) const {
+    static_cast<void>(which);
+    return {};
+  }
 
  protected:
   const History& history_;

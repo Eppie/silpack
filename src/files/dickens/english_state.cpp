@@ -26,6 +26,11 @@ void EnglishState::next(std::uint8_t byte) {
       gapSoFar_ = 0;
     }
     word_ = hashOf({word_, static_cast<std::uint8_t>(byte >= 128 ? byte : byte | 0x20)});
+    if (byte < 128) {
+      spelling_ = hashOf({spelling_, static_cast<std::uint8_t>(byte | 0x20)});
+      ++spelled_;
+      lastLetters_ = (lastLetters_ << 8 | (byte | 0x20u)) & 0xFFFFFF;
+    }
     ++letters_;
   } else {
     finishWord();
@@ -52,6 +57,9 @@ void EnglishState::finishWord() {
   classes_[0] = class_;
   word_ = 0;
   letters_ = 0;
+  spelling_ = 0;
+  spelled_ = 0;
+  lastLetters_ = 0;
   capitals_ = capitals_ << 1 | (capital_ ? 1u : 0u);
   ++wordsInSentence_;
 }

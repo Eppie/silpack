@@ -1,5 +1,8 @@
 #pragma once
 
+#include <cstddef>
+#include <cstdint>
+
 #include "core/bytes.h"
 
 namespace silpack::dickens {
@@ -12,6 +15,16 @@ namespace silpack::dickens {
 // is its class and a number: which of the words of the class it is, in the order they came.
 // The most common words each have a class of their own, and no number. A capital at the start
 // of a word is a mark before the code, and the word is coded as if it were small.
+
+inline constexpr std::uint8_t kCapital = 0x01;
+inline constexpr std::uint8_t kEscape = 0x02;
+inline constexpr std::uint8_t kCodeStart = 0x80;
+/// Classes found by the compressor: the codes 0x80 to 0xBF. The codes above are single words.
+inline constexpr std::size_t kClasses = 64;
+/// Numbers below this take one byte, 0x80 and up; the others two, 0xC0 and up, then 0x80 and up.
+inline constexpr std::size_t kShortNumbers = 64;
+
+inline bool isLetter(std::uint8_t c) { return (c | 0x20) >= 'a' && (c | 0x20) <= 'z'; }
 
 /// Codes the words of `text`. Bytes above 127 are kept with an escape.
 Bytes encodeWords(ByteView text);

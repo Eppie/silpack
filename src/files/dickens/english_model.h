@@ -1,11 +1,14 @@
 #pragma once
 
 #include <cstdint>
+#include <span>
 #include <vector>
 
 #include "core/file_model.h"
 #include "core/input/word_state.h"
+#include "core/model/byte_network.h"
 #include "files/dickens/english_state.h"
+#include "files/dickens/word_forecast.h"
 
 namespace silpack::dickens {
 
@@ -17,11 +20,17 @@ class EnglishModel final : public FileModel {
   void next(std::uint8_t byte) override;
 
   int tableBits() const override { return 22; }
+  std::size_t tableWays() const override { return 16; }
   LearningRates learningRates() const override;
+  std::vector<Context> refinerContexts() const override;
   std::vector<Context> contexts() const override;
   std::vector<Aspect> aspects() const override;
   std::vector<Aspect> mainAspects() const override;
   std::uint64_t currentUnit() const override { return words_.current(); }
+  std::size_t byteForecasts() const override { return 2; }
+  std::span<const float> byteForecast(std::size_t which) const override {
+    return which == 0 ? wordForecast_.chances() : bytes_.chances();
+  }
 
  private:
   /// What is going on, on a scale from 0 to kSituations - 1: how far into a word we are, and
@@ -31,6 +40,8 @@ class EnglishModel final : public FileModel {
 
   WordState words_;
   EnglishState english_;
+  WordForecast wordForecast_;
+  ByteNetwork bytes_;
 };
 
 }  // namespace silpack::dickens
