@@ -102,7 +102,8 @@ constexpr Set kCode = {{
      [](const TextState& s) -> Hash {
        const auto& match = s.tokenMatch();
        if (!match.hasGuess()) return tokens<7>(s);
-       return hashOf({match.guess(s.history().bytes()), match.quality(), match.relation(), s.code().insideToken(), 31});
+       return hashOf(
+           {match.guess(s.history().bytes()), match.quality(), match.relation(), s.code().insideToken(), 31});
      }},
     {"token, third before", tokensWithGap<3>},
     {"matching code, last byte",

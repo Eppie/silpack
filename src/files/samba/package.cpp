@@ -35,7 +35,9 @@ bool isGif(const File& file) { return file.name.ends_with(".gif"); }
 
 bool isConfigure(const File& file) { return file.name.ends_with("/configure"); }
 bool isPatch(const File& file) { return file.name.ends_with("/configure.patch"); }
-bool rewritten(const File& file) { return file.name.ends_with("proto.h") || isConfigure(file) || isPatch(file); }
+bool rewritten(const File& file) {
+  return file.name.ends_with("proto.h") || isConfigure(file) || isPatch(file);
+}
 
 // A generated header lists the public functions of a number of C files.
 // Read the declarations as the generator did, adding the semicolons. If

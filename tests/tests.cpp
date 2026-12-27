@@ -84,8 +84,8 @@ bool forwardBranches() {
   jumps.resolve(3, 12, image);
   if (image[1] != 10 || image[6] != 5 || image[9] != 0xFF) return false;
   jumps.resolve(100, 280, image);
-  return image[9] == 11 && image[10] == 1 && image[11] == 0 && image[12] == 0 &&
-         image[8] == 0xFF && image[13] == 0xFF;
+  return image[9] == 11 && image[10] == 1 && image[11] == 0 && image[12] == 0 && image[8] == 0xFF &&
+         image[13] == 0xFF;
 }
 
 bool forwardLabels() {
@@ -112,8 +112,7 @@ bool dickensWords() {
   using namespace silpack::dickens;
   // One common word, two words to classify, a double occurrence, and a single one.
   const auto groups = classifyWords({0, 1, 2, 3, 4, 0, 1, 2, 3, 0, 1, 2, 0}, 5, 4, 1);
-  if (groups[0] != 4 || groups[1] >= 2 || groups[2] >= 2 || groups[3] != 2 || groups[4] != 3)
-    return false;
+  if (groups[0] != 4 || groups[1] >= 2 || groups[2] >= 2 || groups[3] != 2 || groups[4] != 3) return false;
   // More recurring words than can have codes of their own.
   Bytes text;
   for (int pass = 0; pass < 3; ++pass) {
@@ -663,11 +662,13 @@ bool sambaHeaders() {
   // Two successive hunks only renumber messages in an earlier version.
   // The last line of each file starts with a literal marker at a position
   // where a generated line could occur.
-  const std::string script = "a\nb\nc\necho configure:5: test\nd\ne\nf\nseparator\n"
-                             "g\nh\ni\n#line 13 file\nj\nk\nl\n#line \1 literal\n";
-  const std::string patch = "@@ -10,7 +12,7 @@\n a\n b\n c\n-echo configure:14: test\n+echo configure:16: test\n"
-                            " d\n e\n f\n@@ -18,7 +20,7 @@\n g\n h\n i\n-#line 22 file\n+#line 24 file\n"
-                            " j\n k\n l\n\1literal\n";
+  const std::string script =
+      "a\nb\nc\necho configure:5: test\nd\ne\nf\nseparator\n"
+      "g\nh\ni\n#line 13 file\nj\nk\nl\n#line \1 literal\n";
+  const std::string patch =
+      "@@ -10,7 +12,7 @@\n a\n b\n c\n-echo configure:14: test\n+echo configure:16: test\n"
+      " d\n e\n f\n@@ -18,7 +20,7 @@\n g\n h\n i\n-#line 22 file\n+#line 24 file\n"
+      " j\n k\n l\n\1literal\n";
   file("configure.patch", patch);
   file("configure", script);
   file("test/one.c", declaration + "\n{\n  return a + b;\n}\n");
