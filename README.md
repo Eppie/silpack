@@ -14,12 +14,12 @@ file is needed to decode an archive.
 | `ooffice` | 6,152,192 | 1,011,460 | 315.493 | 19,500 | 282.417 | 21,784 |
 | `osdb` | 10,085,684 | 76 | 0.429 | 23,535,849 | 0.055 | 183,731,008 |
 | `reymont` | 6,627,202 | 515,267 | 399.780 | 16,577 | 353.657 | 18,739 |
-| `samba` | 21,606,400 | 1,464,507 | 441.803 | 48,905 | 448.190 | 48,208 |
+| `samba` | 21,606,400 | 1,449,712 | 491.066 | 43,999 | 587.490 | 36,778 |
 | `sao` | 7,251,944 | 1,806,640 | 10.702 | 677,613 | 11.671 | 621,381 |
 | `webster` | 41,458,703 | 4,108,980 | 530.237 | 78,189 | 495.215 | 83,719 |
 | `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
 | `xml` | 5,345,280 | 210,513 | 249.994 | 21,382 | 214.417 | 24,929 |
-| **Total** | **211,938,580** | **19,622,744** | | | | |
+| **Total** | **211,938,580** | **19,607,949** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
@@ -29,8 +29,8 @@ speed improvements that preserved the compressed bytes. Rates use the original
 file size in both directions. Some earlier timings were rounded to hundredths
 of a second before calculating throughput.
 
-The `mozilla` decode began on high power and finished on low power. Its measured
-time includes the switch and is unsuitable for comparing decoder speeds.
+The `mozilla` and `samba` decodes began on high power and finished on low power.
+Their measured times include the switch and are unsuitable for comparing decoder speeds.
 
 <details>
 <summary>Earlier sizes and savings by file</summary>
@@ -47,7 +47,7 @@ The last column is the original measurement with only the shared core enabled.
 | `ooffice` | 1,039,278 | 27,818 | 1,839,235 |
 | `osdb` | 76 | 0 | 2,139,972 |
 | `reymont` | 533,231 | 17,964 | 825,270 |
-| `samba` | 1,502,164 | 37,657 | 2,825,991 |
+| `samba` | 1,502,164 | 52,452 | 2,825,991 |
 | `sao` | 1,817,625 | 10,985 | 4,326,252 |
 | `webster` | 4,267,254 | 158,274 | 5,275,554 |
 | `x-ray` | 3,396,052 | 1,489 | 3,604,154 |
