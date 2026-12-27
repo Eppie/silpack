@@ -61,7 +61,7 @@ struct BitHistories {
 };
 const BitHistories kBitHistories;
 
-std::size_t confidenceLevel(std::uint8_t count) {
+constexpr std::size_t confidenceLevel(std::uint8_t count) {
   if (count <= 4) return count < 2 ? 0 : count - 1u;
   if (count <= 5) return 4;
   if (count <= 7) return 5;
@@ -71,6 +71,13 @@ std::size_t confidenceLevel(std::uint8_t count) {
   if (count < 100) return 9;
   return count < 250 ? 10 : 11;
 }
+
+constexpr auto kConfidenceOffset = [] {
+  std::array<std::uint16_t, 256> offsets{};
+  for (std::size_t k = 0; k < offsets.size(); ++k)
+    offsets[k] = static_cast<std::uint16_t>(confidenceLevel(static_cast<std::uint8_t>(k)) * kLogitLevels);
+  return offsets;
+}();
 
 /// The nearest of kLogitLevels levels, by the top 12 bits of a counter's probability.
 const std::vector<std::uint8_t> kLogitLevelOf = [] {
@@ -160,12 +167,13 @@ void ContextPredictor::prefetch(Place place) const {
 }
 
 ContextPredictor::Slot& ContextPredictor::findSlot(Place place) {
-  Slot* victim = nullptr;
-  for (std::size_t i = 0; i < ways_; ++i) {
+  Slot* victim = &table_[place.index];
+  if (victim->owner == place.owner) return *victim;
+  for (std::size_t i = 1; i < ways_; ++i) {
     Slot& slot = table_[place.index ^ i];
     if (slot.owner == place.owner) return slot;
     // Otherwise, take over whichever was used least. The first one wins a tie.
-    if (!victim || slot.counters[0].count < victim->counters[0].count) victim = &slot;
+    if (slot.counters[0].count < victim->counters[0].count) victim = &slot;
   }
   *victim = Slot{};
   victim->owner = place.owner;
@@ -196,7 +204,7 @@ float ContextPredictor::predict(std::uint32_t partialByte, float* chances) {
   bitHistory_ = &byBitHistory_[partialByte * kBitHistories.states.size() + counter_->bitHistory];
   chances[1] = bitHistory_->p1();
   confidence_ =
-      &byConfidence_[confidenceLevel(counter_->count) * kLogitLevels + kLogitLevelOf[counter_->p1 >> 4]];
+      &byConfidence_[kConfidenceOffset[counter_->count] + kLogitLevelOf[counter_->p1 >> 4]];
   chances[2] = confidence_->p1();
 
   const int bitsSeen = std::bit_width(partialByte) - 1;
@@ -222,7 +230,7 @@ void ContextPredictor::update(int bit) {
   float p = static_cast<float>(counter_->p1) * (1.0f / 65536.0f);
   p += (static_cast<float>(bit) - p) * kRates[counter_->count];
   counter_->p1 = static_cast<std::uint16_t>(std::clamp(p * 65536.0f, 16.0f, 65519.0f));
-  if (counter_->count < kCountLimit) ++counter_->count;
+  counter_->count += counter_->count != kCountLimit;
   counter_->bitHistory = kBitHistories.next[counter_->bitHistory][static_cast<std::size_t>(bit)];
 
   if (partialByte_ >= 16 && partialByte_ < 32) {
@@ -234,7 +242,7 @@ void ContextPredictor::update(int bit) {
 void ContextPredictor::endByte(std::uint8_t byte) {
   if (!firstHalf_) return;
   if (firstHalf_->repeats > 0 && firstHalf_->lastByte == byte) {
-    if (firstHalf_->repeats < 255) ++firstHalf_->repeats;
+    firstHalf_->repeats += firstHalf_->repeats != 255;
   } else {
     firstHalf_->lastByte = byte;
     firstHalf_->repeats = 1;

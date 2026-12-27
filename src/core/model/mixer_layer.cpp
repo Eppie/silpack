@@ -50,6 +50,12 @@ void MixerLayer::beginByte() {
 }
 
 std::span<const float> MixerLayer::mix(std::span<const float> inputs, const BitPosition& at) {
+  if (inputs.size() >= 128) {
+    for (std::size_t i = 0; i < mixers_.size(); ++i) {
+      const Detail detail = aspects_[i].detail;
+      mixers_[i].prefetch(values_[i] * detailCount(detail) + detailValue(detail, at));
+    }
+  }
   for (std::size_t i = 0; i < mixers_.size(); ++i) {
     const Detail detail = aspects_[i].detail;
     results_[i] = mixers_[i].mix(inputs, values_[i] * detailCount(detail) + detailValue(detail, at));
