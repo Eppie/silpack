@@ -36,8 +36,7 @@ class ObjectCoder {
   /// soon as it is known.
   void codeSymbols(SymbolCoder& coder, ByteView names);
   /// The machine code and what follows from it.
-  /// Each half uses an independent model, so the two calls can run together.
-  void codeInstructions(SymbolCoder& coder, bool secondHalf);
+  void codeInstructions(SymbolCoder& coder);
   /// Only to decompress, after codeSymbols().
   void putConstants(ByteView constants);
   /// All pointers and the tables that belong to them. Needs the constants.

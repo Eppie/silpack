@@ -188,14 +188,14 @@ class CodeCoder {
   static constexpr std::uint32_t kFactValues = 2048;
   static constexpr std::uint32_t kTokens = kUnits * (kValues + 1) + 16 * kFactValues;
   SequenceNetwork network_{
-      {.tokens = kTokens, .cells = 80, .horizon = 64, .rate = 0.002f, .outputRate = 0.025f}};
+      {.tokens = kTokens, .cells = 32, .horizon = 64, .rate = 0.002f, .outputRate = 0.025f}};
   std::array<std::size_t, kUnits> outputs_{};
   std::vector<std::uint32_t> tokens_;
 
   // This network sees entire instructions, so the same number of steps covers
   // several times as much code.
   SequenceNetwork operationNetwork_{
-      {.tokens = 32768, .cells = 80, .horizon = 48, .rate = 0.002f, .outputRate = 0.02f}};
+      {.tokens = 32768, .cells = 48, .horizon = 48, .rate = 0.002f, .outputRate = 0.02f}};
   std::size_t operationOutput_ = operationNetwork_.addOutput(64);
   std::span<const float> forecastOperation();
   std::span<const float> forecastRegister(Unit unit);
