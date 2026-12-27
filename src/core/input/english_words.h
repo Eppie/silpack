@@ -29,6 +29,8 @@ class EnglishWords {
   /// Hash of its last few letters, which hint at what kind of word it is.
   std::uint64_t ending(std::size_t age) const { return previous_[age - 1].ending; }
   std::size_t lengthOf(std::size_t age) const { return previous_[age - 1].length; }
+  /// Hash of its first few letters, which stand for the word with any ending.
+  std::uint64_t stem(std::size_t age) const { return previous_[age - 1].stem; }
   static constexpr std::size_t kMaxAge = 8;
 
   /// Hash of a finished word that is not one of the frequent ones, such as "of": 1 is the
@@ -58,6 +60,7 @@ class EnglishWords {
   struct Word {
     std::uint64_t hash = 0;
     std::uint64_t ending = 0;
+    std::uint64_t stem = 0;
     std::size_t length = 0;
   };
   static constexpr int kSlotBits = 18;

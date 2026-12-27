@@ -132,7 +132,7 @@ void EntryState::takeText(std::uint8_t byte) {
   if (byte == '(') insideParentheses_ = true;
   if (byte == ')') {
     insideParentheses_ = false;
-    if (inlineElement_ == Element::kItalic && element_ == Element::kNone) subject_ = sinceTag_;
+    if (inlineElement_ == Element::kItalic && element_ == Element::kNone) subject_ = recentSubject_ = sinceTag_;
   }
   if (byte != ' ' || (!plainText_.empty() && plainText_.back() != ' ')) plainText_.push_back(byte);
 }

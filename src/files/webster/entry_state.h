@@ -78,6 +78,8 @@ class EntryState {
 
   /// Hash of the field of knowledge that the sense belongs to, such as "(Bot.)".
   std::uint64_t subject() const { return subject_; }
+  /// The latest such field, in this entry or an earlier one.
+  std::uint64_t recentSubject() const { return recentSubject_; }
 
   /// The text without the markup.
   const Bytes& plainText() const { return plainText_; }
@@ -120,6 +122,7 @@ class EntryState {
   std::uint64_t language_ = 0;
   std::uint64_t paragraphKind_ = 0;
   std::uint64_t subject_ = 0;
+  std::uint64_t recentSubject_ = 0;
   Bytes plainText_;
 };
 

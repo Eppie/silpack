@@ -1,6 +1,8 @@
 #include "files/webster/dictionary_model.h"
 
 #include <algorithm>
+#include <array>
+#include <string_view>
 
 #include "core/contexts/english_contexts.h"
 #include "core/hash.h"
@@ -12,7 +14,24 @@ namespace {
 /// Boils a hash down to a number less than 2^bits.
 std::size_t toBits(std::uint64_t hash, int bits) { return hashOf({hash}) >> (64 - bits); }
 
+// Contexts that take few values, even in the whole file, need less room than the others.
+constexpr std::array<std::string_view, 15> kFewValues = {
+    "last 1 byte", "last 2 bytes", "bytes 2-3", "bytes 1 and 3", "kinds of bytes 2-4", "kinds of bytes 1-6",
+    "nothing", "expected byte, length", "all expected bytes", "place, last byte",
+    "headword like the one before", "headword again", "next known word", "recent letter, how long ago",
+    "recent letter, last letter"};
+constexpr std::array<std::string_view, 9> kSomeValues = {
+    "last 3 bytes", "bytes 2-4", "bytes 3-5", "expected byte, last 2 bytes", "place, last 2 bytes",
+    "last 2 bytes, kind of paragraph", "last 3 bytes of plain text", "word as headword",
+    "spelled like the headword, part of speech"};
+
 }  // namespace
+
+int DictionaryModel::tableBitsOf(std::string_view contextName) const {
+  if (std::ranges::find(kFewValues, contextName) != kFewValues.end()) return tableBits() - 2;
+  if (std::ranges::find(kSomeValues, contextName) != kSomeValues.end()) return tableBits() - 1;
+  return tableBits();
+}
 
 std::vector<Context> DictionaryModel::contexts() const {
   std::vector<Context> contexts;
@@ -52,6 +71,7 @@ std::vector<Aspect> DictionaryModel::aspects() const {
        Detail::kNone},
       {"last word", 1024, [&] { return toBits(words.previous(1), 10); }, Detail::kMatch},
       {"word before the last", 1024, [&] { return toBits(words.previous(2), 10); }, Detail::kNone},
+      {"word so far", 4096, [&] { return toBits(words.current(), 12); }, Detail::kNone},
   };
 }
 

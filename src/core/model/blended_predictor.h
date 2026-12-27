@@ -64,6 +64,7 @@ class BlendedPredictor final : public Predictor {
 
   History history_;
   std::unique_ptr<FileModel> model_;
+  FileModel::MixerRates rates_;
 
   std::vector<Context> contexts_;
   std::vector<ContextPredictor> contextPredictors_;  // one for each context

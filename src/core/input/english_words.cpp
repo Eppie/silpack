@@ -9,6 +9,7 @@ namespace silpack {
 namespace {
 
 constexpr std::size_t kEndingLength = 3;
+constexpr std::size_t kStemLength = 5;
 
 /// Keeps the last three words, as 16 bits each.
 void addFollower(std::uint64_t& followers, std::uint64_t word) {
@@ -69,9 +70,11 @@ void EnglishWords::endWord() {
   addFollower(afterTwo_[slotOfTwo()], word_);
   std::copy_backward(previous_.begin(), previous_.end() - 1, previous_.end());
   Word& word = previous_[0];
-  word = {word_, 0, letters_.size()};
+  word = {word_, 0, 0, letters_.size()};
   for (std::size_t i = letters_.size() - std::min(letters_.size(), kEndingLength); i < letters_.size(); ++i)
     word.ending = hashOf({word.ending, static_cast<std::uint8_t>(letters_[i])});
+  for (std::size_t i = 0; i < std::min(letters_.size(), kStemLength); ++i)
+    word.stem = hashOf({word.stem, static_cast<std::uint8_t>(letters_[i])});
   if (countWord()) {
     std::copy_backward(previousRare_.begin(), previousRare_.end() - 1, previousRare_.end());
     previousRare_[0] = word_;

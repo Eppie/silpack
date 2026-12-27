@@ -106,9 +106,10 @@ std::size_t counterIndex(std::uint32_t partialByte) {
 
 }  // namespace
 
-ContextPredictor::ContextPredictor(bool ignoresCase, int tableBits)
+ContextPredictor::ContextPredictor(bool ignoresCase, int tableBits, std::size_t ways)
     : ignoresCase_(ignoresCase),
       tableBits_(tableBits),
+      ways_(ways),
       // All zeros means unused. The system only provides memory for the parts that get used.
       memory_(std::calloc((std::size_t{1} << tableBits) + 1, sizeof(Slot))),
       byBitHistory_(kBitHistories.states.size() * 256),
@@ -137,7 +138,7 @@ void ContextPredictor::setContext(std::optional<std::uint64_t> context) {
   context_ = context;
   if (!context) return;
   next_ = locate(*context);
-  __builtin_prefetch(&table_[next_.index], 1);
+  prefetch(next_);
 }
 
 void ContextPredictor::beginByte() {
@@ -153,16 +154,22 @@ ContextPredictor::Place ContextPredictor::locate(std::uint64_t key) const {
   return {(key >> 40) & ((std::uint64_t{1} << tableBits_) - 1), owner == 0 ? std::uint16_t{1} : owner};
 }
 
+void ContextPredictor::prefetch(Place place) const {
+  // Two slots share a cache line of 128 bytes.
+  for (std::size_t i = 0; i < ways_; i += 2) __builtin_prefetch(&table_[place.index ^ i], 1);
+}
+
 ContextPredictor::Slot& ContextPredictor::findSlot(Place place) {
-  Slot& first = table_[place.index];
-  Slot& second = table_[place.index ^ 1];
-  if (first.owner == place.owner) return first;
-  if (second.owner == place.owner) return second;
-  // Take over whichever of the two was used less.
-  Slot& victim = first.counters[0].count <= second.counters[0].count ? first : second;
-  victim = Slot{};
-  victim.owner = place.owner;
-  return victim;
+  Slot* victim = nullptr;
+  for (std::size_t i = 0; i < ways_; ++i) {
+    Slot& slot = table_[place.index ^ i];
+    if (slot.owner == place.owner) return slot;
+    // Otherwise, take over whichever was used least. The first one wins a tie.
+    if (!victim || slot.counters[0].count < victim->counters[0].count) victim = &slot;
+  }
+  *victim = Slot{};
+  victim->owner = place.owner;
+  return *victim;
 }
 
 // Upper and lower case letters differ in one bit, 0x20. To ignore case, let both share
@@ -220,7 +227,7 @@ void ContextPredictor::update(int bit) {
 
   if (partialByte_ >= 16 && partialByte_ < 32) {
     next_ = locate(*context_ + foldCase(partialByte_, 2, 0b10100) * 0x9E3779B97F4A7C15);
-    __builtin_prefetch(&table_[next_.index], 1);
+    prefetch(next_);
   }
 }
 

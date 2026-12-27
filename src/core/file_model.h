@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 #include "core/bytes.h"
@@ -27,6 +29,24 @@ class FileModel {
 
   /// Each context has room for the statistics of 2^tableBits() half bytes, in 64 bytes each.
   virtual int tableBits() const { return 20; }
+  /// The same for one context, by its name, to give the sparse ones more room.
+  virtual int tableBitsOf(std::string_view contextName) const {
+    static_cast<void>(contextName);
+    return tableBits();
+  }
+
+  /// How many neighboring slots each half byte of a context may go in, a power of 2. More
+  /// keep more of what is used often, but take longer to look through.
+  virtual std::size_t tableWays() const { return 2; }
+  /// How fast the mixers learn. The first layer slows down from `first` toward `firstLate`,
+  /// and is halfway there after `firstHalfway` bytes.
+  struct MixerRates {
+    float first = 0.0015f;
+    float firstLate = 0.0015f;
+    float firstHalfway = 1e6f;
+    float second = 0.004f;
+  };
+  virtual MixerRates mixerRates() const { return {}; }
 
   // What these return may refer to this object, and is evaluated again for every byte.
 

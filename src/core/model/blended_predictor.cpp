@@ -12,11 +12,9 @@ namespace silpack {
 namespace {
 
 constexpr float kFirstInitialWeight = 0.02f;
-constexpr float kFirstRate = 0.0015f;
 constexpr float kFirstRateBoost = 2.0f;     // extra rate at the start of the file, fading out
 constexpr float kFirstRateFade = 50000.0f;  // bytes
 constexpr float kFirstNewSetBoost = 1.0f;
-constexpr float kSecondRate = 0.004f;
 constexpr float kLastRate = 0.0001f;
 constexpr float kBias = 0.4f;
 constexpr float kMinProbability = 1.0f / (1 << 22);
@@ -29,9 +27,10 @@ std::size_t refinerSlot(std::uint64_t situation, std::uint32_t partialByte) {
   return hashOf({situation, partialByte}) >> (64 - kRefinerBits);
 }
 
-std::vector<ContextPredictor> makePredictors(const std::vector<Context>& contexts, int tableBits) {
+std::vector<ContextPredictor> makePredictors(const std::vector<Context>& contexts, const FileModel& model) {
   std::vector<ContextPredictor> predictors;
-  for (const Context& context : contexts) predictors.emplace_back(context.ignoresCase, tableBits);
+  for (const Context& context : contexts)
+    predictors.emplace_back(context.ignoresCase, model.tableBitsOf(context.name), model.tableWays());
   return predictors;
 }
 
@@ -50,8 +49,9 @@ std::size_t inputCount(std::size_t contexts, std::size_t matches) {
 
 BlendedPredictor::BlendedPredictor(const FileFormat& format)
     : model_(format.makeModel(history_)),
+      rates_(model_->mixerRates()),
       contexts_(allContexts()),
-      contextPredictors_(makePredictors(contexts_, model_->tableBits())),
+      contextPredictors_(makePredictors(contexts_, *model_)),
       matches_{MatchModel(5, 2), MatchModel(12, 2), MatchModel(24, 2)},
       plainTextMatches_(makePlainTextMatches(*model_)),
       trust_(contexts_.size()),
@@ -129,9 +129,10 @@ Probability BlendedPredictor::p1() const {
 
 void BlendedPredictor::update(int bit) {
   const auto bytes = static_cast<float>(history_.bytes().size());
-  const float firstRate = kFirstRate * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
+  const float slowing = (rates_.first - rates_.firstLate) / (1.0f + bytes / rates_.firstHalfway);
+  const float firstRate = (rates_.firstLate + slowing) * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
   firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost);
-  secondLayer_.update(firstLayer_.results(), bit, kSecondRate);
+  secondLayer_.update(firstLayer_.results(), bit, rates_.second);
   for (Refiner& refiner : refiners_) refiner.update(bit);
   lastMixer_.update(opinions_, bit, kLastRate);
 

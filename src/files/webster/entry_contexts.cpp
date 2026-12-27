@@ -181,6 +181,36 @@ constexpr std::array kContexts = {
     Entry{"last 4 bytes of plain text", plainText<4>, kIgnoreCase},
     Entry{"last 5 bytes of plain text", plainText<5>, kIgnoreCase},
     Entry{"last 6 bytes of plain text", plainText<6>, kIgnoreCase},
+    Entry{"subject, word, word before",
+          [](const EntryState& s) -> Hash {
+            return hashOf({s.subject(), s.words().current(), s.words().previous(1), 12});
+          },
+          kIgnoreCase},
+    Entry{"recent subject, word",
+          [](const EntryState& s) -> Hash {
+            return hashOf({s.recentSubject(), s.subject() != 0, s.words().current(), 13});
+          },
+          kIgnoreCase},
+    Entry{"word + stems of 2 words before",
+          [](const EntryState& s) -> Hash {
+            return hashOf({s.words().current(), s.words().stem(1), s.words().stem(2), 14});
+          },
+          kIgnoreCase},
+    Entry{"word + stem before, place",
+          [](const EntryState& s) -> Hash {
+            return hashOf({s.words().current(), s.words().stem(1), s.place(), 15});
+          },
+          kIgnoreCase},
+    Entry{"start of the headword, word",
+          [](const EntryState& s) -> Hash {
+            return hashOf({hashText(s.headword().substr(0, 5)), s.words().current(), 16});
+          },
+          kIgnoreCase},
+    Entry{"word, part of speech, word before",
+          [](const EntryState& s) -> Hash {
+            return hashOf({s.partOfSpeech(), s.words().current(), s.words().previous(1), 17});
+          },
+          kIgnoreCase},
 };
 
 }  // namespace
