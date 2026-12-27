@@ -26,7 +26,13 @@ constexpr std::size_t kWavesAcross = 13;
 constexpr std::size_t kWaves = kWavesDown * kWavesAcross;
 
 // How strong the waves are in what was scanned, compared to the noise. High frequencies are weaker.
-constexpr std::array<double, WaveForecaster::kForecasts> kSignals = {1000.0, 100.0, 10000.0};
+constexpr std::array<double, WaveForecaster::kForecasts> kSignals = {1000, 100, 10000, 10000, 10000, 0};
+// Bright areas mostly show the part of the noise parallel to the signal. The
+// perpendicular part contributes its square, increasingly so where the signal is
+// weak. For pure noise the leading term of the magnitude covariance is pi/8
+// times the variance of either component times the squared correlation.
+constexpr double kPureNoise = Scanner::kNoise * 0.3926990817;
+constexpr std::array<double, WaveForecaster::kForecasts> kSquaredNoise = {0, 0, 0, 0.4, 3.2, kPureNoise};
 constexpr double kBend = 8.0;
 constexpr double kRoundingNoise = 1.0 / 12;  // of a number that was rounded
 constexpr double kAnyBrightness = 40000.0;
@@ -57,25 +63,6 @@ Wave waveAt(std::size_t i) {
   return {down * Scanner::kMostWavesDown / kSide, across * Scanner::kMostWavesAcross / kSide};
 }
 
-struct Complex {
-  double real = 0.0;
-  double imaginary = 0.0;
-};
-
-/// How strongly a row or column responds to a wave when it is interpolated at `position`.
-Complex respond(float position, double turnsPerStep) {
-  const float base = std::floor(position);
-  Complex total;
-  for (int i = -1; i <= 2; ++i) {
-    const float at = base + static_cast<float>(i);
-    const auto [cosine, sine] = directionAfter(static_cast<float>(at * turnsPerStep));
-    const double weight = interpolationWeight(position - at);
-    total.real += weight * cosine;
-    total.imaginary += weight * sine;
-  }
-  return total;
-}
-
 double dot(const double* a, const double* b, std::size_t size) {
   std::array<double, 8> totals{};
   std::size_t i = 0;
@@ -88,31 +75,96 @@ double dot(const double* a, const double* b, std::size_t size) {
   return total;
 }
 
-using Strengths = std::array<double, 2 * kWaves>;
+// The column step stays below 1.5 even at the largest stretch. The margin
+// covers rounding and both four-point interpolations.
+constexpr int kLag = 3 * static_cast<int>(Slice::kBorder) + 4;
+struct Covariance {
+  static constexpr std::size_t kStride = 2 * kLag + 1;
+  std::vector<double> values = std::vector<double>(kStride * kStride);
 
-/// The strength of each wave for each forecast, once for the real and once for the imaginary part.
-std::array<Strengths, WaveForecaster::kForecasts> findStrengths() {
-  std::array<Strengths, WaveForecaster::kForecasts> strengths{};
-  std::array<double, kWaves> noise{};
+  static std::size_t index(int down, int right) {
+    return static_cast<std::size_t>(down + kLag) * kStride + static_cast<std::size_t>(right + kLag);
+  }
+};
+using Kernels = std::array<Covariance, WaveForecaster::kForecasts>;
+
+/// The covariance at each integer displacement before the scanner interpolates.
+/// Squaring a Gaussian field gives correlations equal to the square of its
+/// correlations. This introduces frequencies above the highest one measured.
+Kernels findKernels() {
+  std::array<double, kWaves> noise{}, signal{};
   double total = 0.0;
   for (std::size_t i = 0; i < kWaves; ++i) {
     const auto [down, across] = waveAt(i);
     const double seen = Scanner::strengthOf(static_cast<float>(down * Scanner::kSide),
                                             static_cast<float>(across * Scanner::kSide));
-    noise[i] = seen * seen * (across > 0.0 ? 2.0 : 1.0);  // those to the left count, too
+    noise[i] = seen * seen * (across > 0.0 ? 2.0 : 1.0);
     total += noise[i];
-  }
-  for (std::size_t i = 0; i < kWaves; ++i) {
-    const auto [down, across] = waveAt(i);
     const double y = down * Scanner::kSide / kBend;
     const double x = across * Scanner::kSide * Scanner::kColumnStep / kBend;
     const double falloff = 1.0 + x * x + y * y;
-    for (std::size_t f = 0; f < strengths.size(); ++f) {
-      const double strength = noise[i] * (1.0 + kSignals[f] / (falloff * std::sqrt(falloff)));
-      strengths[f][2 * i] = strengths[f][2 * i + 1] = strength * Scanner::kNoise / total;
+    signal[i] = noise[i] / (falloff * std::sqrt(falloff));
+  }
+
+  Kernels result;
+  for (int y = -kLag; y <= kLag; ++y) {
+    for (int x = -kLag; x <= kLag; ++x) {
+      double noisePart = 0.0;
+      double signalPart = 0.0;
+      for (std::size_t i = 0; i < kWaves; ++i) {
+        const auto [down, across] = waveAt(i);
+        const double response = directionAfter(static_cast<float>(down * y + across * x)).cosine;
+        noisePart += noise[i] * response;
+        signalPart += signal[i] * response;
+      }
+      noisePart /= total;
+      signalPart /= total;
+      for (std::size_t f = 0; f < result.size(); ++f) {
+        const double linear =
+            kSignals[f] > 0.0 ? Scanner::kNoise * (noisePart + kSignals[f] * signalPart) : 0.0;
+        const double quadratic = kSquaredNoise[f] * noisePart * noisePart;
+        result[f].values[Covariance::index(y, x)] = linear + quadratic;
+      }
     }
   }
-  return strengths;
+  return result;
+}
+
+struct Interpolation {
+  int base;
+  std::array<double, 4> weights;
+
+  explicit Interpolation(float position) : base(static_cast<int>(std::floor(position))) {
+    for (std::size_t i = 0; i < weights.size(); ++i) {
+      const int at = base + static_cast<int>(i) - 1;
+      weights[i] = interpolationWeight(position - static_cast<float>(at));
+    }
+  }
+};
+
+// Group pairs of points by the difference in their positions.
+struct Difference {
+  int start;
+  std::array<double, 7> weights{};
+
+  Difference(const Interpolation& a, const Interpolation& b) : start(a.base - b.base - 3) {
+    for (std::size_t i = 0; i < a.weights.size(); ++i) {
+      for (std::size_t j = 0; j < b.weights.size(); ++j) weights[i + 3 - j] += a.weights[i] * b.weights[j];
+    }
+  }
+};
+
+/// The covariance between two pixels after both have been interpolated.
+double covariance(const Covariance& kernel, const Difference& y, const Difference& x) {
+  const double* values = &kernel.values[Covariance::index(y.start, x.start)];
+  double total = 0.0;
+  for (std::size_t j = 0; j < y.weights.size(); ++j) {
+    double row = 0.0;
+    for (std::size_t i = 0; i < x.weights.size(); ++i)
+      row += x.weights[i] * values[j * Covariance::kStride + i];
+    total += y.weights[j] * row;
+  }
+  return total;
 }
 
 /// Solves a system of linear equations. Row `size` of the symmetric table has the right side. Only
@@ -155,49 +207,28 @@ WaveForecaster::WaveForecaster(std::size_t width)
 }
 
 void WaveForecaster::findWeights(const Origin& origin, float* weights) const {
-  static const std::array<Strengths, kForecasts> kStrengths = findStrengths();
-
-  // How strongly the pixels respond to each wave.
-  constexpr std::size_t kSize = 2 * kWaves;
-  std::vector<double> responses(places_.size() * kSize);
-  constexpr int kReach = static_cast<int>(Slice::kBorder);
-  std::array<std::array<Complex, kWavesAcross>, 2 * kReach + 1> columns;
-  for (int right = -kReach; right <= kReach; ++right) {
-    const float step = Scanner::kColumnStep * (1.0f + origin.columnStretch);
-    const float column = origin.column + static_cast<float>(right) * step;
-    for (std::size_t i = 0; i < kWavesAcross; ++i)
-      columns[static_cast<std::size_t>(right + kReach)][i] = respond(column, waveAt(i).across);
+  static const Kernels kernels = findKernels();
+  const std::size_t size = places_.size();
+  std::vector<Interpolation> rows, columns;
+  rows.reserve(size);
+  columns.reserve(size);
+  const float rowStep = 1.0f + origin.rowStretch;
+  const float columnStep = Scanner::kColumnStep * (1.0f + origin.columnStretch);
+  for (const auto& place : places_) {
+    rows.emplace_back(origin.row - static_cast<float>(place.up) * rowStep);
+    columns.emplace_back(origin.column + static_cast<float>(place.right) * columnStep);
   }
-  std::array<std::array<Complex, kWavesDown>, kReach + 1> rows;
-  for (int up = 0; up <= kReach; ++up) {
-    const float row = origin.row - static_cast<float>(up) * (1.0f + origin.rowStretch);
-    for (std::size_t i = 0; i < kWavesDown; ++i)
-      rows[static_cast<std::size_t>(up)][i] = respond(row, waveAt(i * kWavesAcross).down);
-  }
-  for (std::size_t p = 0; p < places_.size(); ++p) {
-    const auto& row = rows[static_cast<std::size_t>(places_[p].up)];
-    const auto& column = columns[static_cast<std::size_t>(places_[p].right + kReach)];
-    for (std::size_t i = 0; i < kWaves; ++i) {
-      const Complex a = row[i / kWavesAcross];
-      const Complex b = column[i % kWavesAcross];
-      responses[p * kSize + 2 * i] = a.real * b.real - a.imaginary * b.imaginary;
-      responses[p * kSize + 2 * i + 1] = a.real * b.imaginary + a.imaginary * b.real;
+  std::array<std::vector<double>, kForecasts> tables;
+  for (auto& table : tables) table.resize(size * size);
+  for (std::size_t p = 0; p < size; ++p) {
+    for (std::size_t q = 0; q <= p; ++q) {
+      const Difference y(rows[p], rows[q]), x(columns[p], columns[q]);
+      for (std::size_t f = 0; f < kForecasts; ++f)
+        tables[f][p * size + q] =
+            covariance(kernels[f], y, x) + kAnyBrightness + (p == q ? kRoundingNoise : 0);
     }
   }
-
-  // From that follows how each pair of pixels depends on each other.
-  std::vector<double> table(places_.size() * places_.size());
-  std::array<double, kSize> scaled;
-  for (std::size_t f = 0; f < kForecasts; ++f) {
-    for (std::size_t p = 0; p < places_.size(); ++p) {
-      for (std::size_t i = 0; i < kSize; ++i) scaled[i] = responses[p * kSize + i] * kStrengths[f][i];
-      for (std::size_t q = 0; q <= p; ++q) {
-        table[p * places_.size() + q] = dot(scaled.data(), &responses[q * kSize], kSize) + kAnyBrightness;
-      }
-      table[p * places_.size() + p] += kRoundingNoise;
-    }
-    solve(table, kNeighbors, weights + f * kNeighbors);
-  }
+  for (std::size_t f = 0; f < kForecasts; ++f) solve(tables[f], kNeighbors, weights + f * kNeighbors);
 }
 
 WaveForecaster::Forecasts WaveForecaster::predict(const float* at, const Origin& origin) const {

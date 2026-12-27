@@ -28,7 +28,7 @@ class NoiseNetwork {
   /// Looks at the pixels before the one at `at`. To be called for all pixels of a slice, in order.
   void visit(const float* at, std::size_t y, std::size_t x, const Origin& origin);
   /// How likely each value is for the pixel of the last visit.
-  Chances expect() const;
+  Chances expect();
 
  private:
   // The states of all pixels in a part of an image, with a border of zeros.
@@ -38,8 +38,6 @@ class NoiseNetwork {
     float* at(std::size_t y, std::size_t x);
     const float* at(std::size_t y, std::size_t x) const;
     void clear();
-    /// Makes the first row the one above, in the border.
-    void moveUp();
     /// Puts the states of the neighbors of a pixel one after another.
     void gather(std::size_t y, std::size_t x, float* to) const;
     /// Adds these numbers to the neighbors.
@@ -59,8 +57,15 @@ class NoiseNetwork {
   // chances.
   std::vector<DenseLayer> layers_;
   std::vector<std::ptrdiff_t> offsets_;  // of the pixels to look at
-  std::vector<Grid> states_;             // before each step and after the last, for one row
+  // Each step looks at most one row up. Keep the inputs and partial
+  // results for as many rows as the network can still reach.
+  const float* state(std::size_t y, std::size_t x, std::size_t step);
+  std::size_t width_;
+  std::vector<Grid> states_;
+  std::vector<float> pixels_;
+  std::vector<std::size_t> ready_;
   std::size_t x_ = 0;
+  std::size_t y_ = 0;
 };
 
 }  // namespace silpack::mr

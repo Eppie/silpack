@@ -31,7 +31,9 @@
 #include "files/mozilla/picture_coder.h"
 #include "files/mozilla/png.h"
 #include "files/mozilla/relocation_coder.h"
+#include "files/mr/noise_network.h"
 #include "files/mr/scanner.h"
+#include "files/mr/slice.h"
 #include "files/nci/molecule.h"
 #include "files/osdb/test_table.h"
 #include "files/samba/header_list.h"
@@ -299,6 +301,34 @@ bool sharedWeights() {
       if (i == 6) {
         for (auto* network : serial) network->prepareSharing();
         for (auto* network : split) network->prepareSharing();
+      }
+    }
+  }
+  return true;
+}
+
+// Delaying a noise forecast must give the same states as computing them for
+// every pixel. Exercise both side borders, reuse of ring slots and new slices.
+bool delayedNoise() {
+  using namespace silpack::mr;
+  constexpr std::size_t kWidth = 12;
+  constexpr std::size_t kHeight = 25;
+  Scanner scanner({}, kWidth, kHeight, 2);
+  NoiseNetwork every({}, kWidth, 2, 0);
+  NoiseNetwork some({}, kWidth, 2, 0);
+  for (std::size_t s = 0; s < 2; ++s) {
+    Slice image(kWidth, kHeight);
+    for (std::size_t y = 0; y < kHeight; ++y) {
+      for (std::size_t x = 0; x < kWidth; ++x) {
+        const Origin origin = scanner.findOrigin(s, y, x);
+        float* pixel = image.row(y) + x;
+        every.visit(pixel, y, x, origin);
+        some.visit(pixel, y, x, origin);
+        const auto chances = every.expect();
+        if ((x + y) % 13 == 0 || y + 1 == kHeight) {
+          if (some.expect() != chances) return false;
+        }
+        *pixel = static_cast<float>((y * 17 + x * 11 + s * 23) % 32);
       }
     }
   }
@@ -600,6 +630,10 @@ int main(int argc, char** argv) {
     const bool fade = scannerFade();
     std::printf("%s  MR scanner fade\n", fade ? "ok  " : "FAIL");
     ok &= fade;
+
+    const bool delayed = delayedNoise();
+    std::printf("%s  MR delayed noise forecast\n", delayed ? "ok  " : "FAIL");
+    ok &= delayed;
 
     Bytes cut = molecules(3, "CO");
     cut.pop_back();

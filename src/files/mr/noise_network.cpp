@@ -16,12 +16,13 @@ namespace silpack::mr {
 namespace {
 
 constexpr std::size_t kSteps = 7;
+constexpr std::size_t kRows = kSteps + 1;
 constexpr std::size_t kState = 96;            // numbers for each pixel
 constexpr std::size_t kSummary = kSteps + 1;  // the last two layers
 constexpr std::size_t kOutput = kSteps + 2;
 
 constexpr std::size_t kPixels = 28;
-constexpr std::size_t kInputs = kPixels + kOriginInputs;
+constexpr std::size_t kInputs = 2 * kPixels + kOriginInputs;
 constexpr float kMaxPixel = 60.0f;
 constexpr float kUsualPixel = 7.7f;
 constexpr float kPixelScale = 0.25f;
@@ -45,11 +46,44 @@ void describePixels(const float* at, std::span<const std::ptrdiff_t> offsets, co
   for (const std::ptrdiff_t offset : offsets) {
     *inputs++ = (std::min(at[offset], kMaxPixel) - kUsualPixel) * kPixelScale;
   }
+  // The square of the magnitude is a sum of products of waves. Provide
+  // the quadratic term explicitly, centered and scaled like the magnitude.
+  // Limit it to the useful range of the noise model in bright regions.
+  for (const std::ptrdiff_t offset : offsets) {
+    const float centered = (std::min(at[offset], 26.0f) - 9.0f) * 0.2f;
+    *inputs++ = (centered * centered - 0.8f) * 0.7f;
+  }
   std::ranges::copy(silpack::mr::describe(origin), inputs);
+}
+
+// Adjacent values have very similar likelihoods before quantizing the measurement.
+// Smooth the predicted log probabilities along this axis. The same symmetric map
+// propagates gradients back from likelihoods to the network.
+void smooth(std::span<float> values) {
+  std::array<float, NoiseNetwork::kValues + 4> padded{};
+  std::copy(values.begin(), values.end(), padded.begin() + 2);
+  for (std::size_t p = 0; p < values.size(); ++p) {
+    values[p] =
+        0.85f * padded[p + 2] + 0.4f * (padded[p + 1] + padded[p + 3]) + 0.25f * (padded[p] + padded[p + 4]);
+  }
 }
 
 /// Turns numbers into chances that add up to 1.
 void toChances(std::span<float> values) {
+  // The magnitude of two independent Gaussian components is Rayleigh
+  // distributed. Use its log density as a starting point. Keep some weight
+  // on high values from the signal and on the bin around zero.
+  static const auto prior = [] {
+    std::array<float, NoiseNetwork::kValues> scores;
+    for (std::size_t i = 0; i < scores.size(); ++i) {
+      const float value = std::max(static_cast<float>(i), 0.25f);
+      scores[i] = naturalLog(value * 0.2f) - value * value * (0.5f / Scanner::kNoise);
+      scores[i] = std::max(scores[i], -5.0f);
+    }
+    return scores;
+  }();
+  smooth(values);
+  for (std::size_t i = 0; i < values.size(); ++i) values[i] += prior[i];
   const float highest = *std::max_element(values.begin(), values.end());
   float total = 0.0f;
   for (float& value : values) {
@@ -72,8 +106,6 @@ const float* NoiseNetwork::Grid::at(std::size_t y, std::size_t x) const {
 }
 
 void NoiseNetwork::Grid::clear() { std::fill(values_.begin(), values_.end(), 0.0f); }
-
-void NoiseNetwork::Grid::moveUp() { std::copy_n(&values_[stride_], stride_, values_.begin()); }
 
 void NoiseNetwork::Grid::gather(std::size_t y, std::size_t x, float* to) const {
   const float* const center = at(y, x);
@@ -117,7 +149,11 @@ struct NoiseNetwork::Tile {
 
 NoiseNetwork::NoiseNetwork(const Placement& placement, std::size_t width, std::size_t slices,
                            std::size_t lessons)
-    : offsets_(nearestBefore(kPixels, width)), states_(kSteps + 1, Grid(width, 1)) {
+    : offsets_(nearestBefore(kPixels, width)),
+      width_(width),
+      states_(kSteps + 1, Grid(width, kRows)),
+      pixels_(width * kRows * kInputs),
+      ready_(width * kRows) {
   const auto addLayer = [this](std::size_t inputs, std::size_t outputs) {
     layers_.emplace_back(inputs, outputs, 1.0f / std::sqrt(static_cast<float>(inputs)), layers_.size());
   };
@@ -202,6 +238,7 @@ void NoiseNetwork::study(Tile& tile) const {
     const std::span<float> chances = std::span(tile.chances).subspan(p * kValues, kValues);
     toChances(chances);
     chances[tile.pixels[p]] -= 1.0f;
+    smooth(chances);
   }
   for (std::vector<float>& gradient : tile.gradients) std::fill(gradient.begin(), gradient.end(), 0.0f);
   const auto addGradient = [&](std::size_t layer, const float* slopes) {
@@ -231,28 +268,51 @@ void NoiseNetwork::study(Tile& tile) const {
 }
 
 void NoiseNetwork::visit(const float* at, std::size_t y, std::size_t x, const Origin& origin) {
-  if (x == 0) {
-    for (Grid& states : states_) y == 0 ? states.clear() : states.moveUp();
-  }
+  y_ = y;
   x_ = x;
-  std::array<float, kInputs> pixels;
-  describePixels(at, offsets_, origin, pixels.data());
-  const std::span first(states_[0].at(0, x), kState);
-  layers_[0].predict(pixels.data(), first.data(), 1);
-  activate(first);
-  for (std::size_t step = 0; step < kSteps; ++step) {
-    std::array<float, kGathered> gathered;
-    states_[step].gather(0, x, gathered.data());
-    const std::span next(states_[step + 1].at(0, x), kState);
-    layers_[step + 1].predict(gathered.data(), next.data(), 1);
-    activate(next);
-    for (std::size_t k = 0; k < kState; ++k) next[k] += gathered[k];  // the state so far comes first
-  }
+  const std::size_t slot = (y % kRows) * width_ + x;
+  describePixels(at, offsets_, origin, &pixels_[slot * kInputs]);
+  ready_[slot] = 0;
 }
 
-NoiseNetwork::Chances NoiseNetwork::expect() const {
+// Only the dark parts of the image use this forecast. Fill in the states
+// that contribute to a requested forecast, once for each pixel and step.
+const float* NoiseNetwork::state(std::size_t y, std::size_t x, std::size_t step) {
+  const std::size_t row = y % kRows;
+  const std::size_t slot = row * width_ + x;
+  std::size_t& ready = ready_[slot];
+  if (ready == 0) {
+    const std::span first(states_[0].at(row, x), kState);
+    layers_[0].predict(&pixels_[slot * kInputs], first.data(), 1);
+    activate(first);
+    ready = 1;
+  }
+  while (ready <= step) {
+    std::array<float, kGathered> gathered;
+    float* next = gathered.data();
+    for (const auto [up, right] : kNeighbors) {
+      const auto column = static_cast<std::ptrdiff_t>(x) + right;
+      const auto above = static_cast<std::size_t>(up);
+      if (above > y || column < 0 || static_cast<std::size_t>(column) >= width_) {
+        next = std::fill_n(next, kState, 0.0f);
+      } else {
+        const float* previous = state(y - above, static_cast<std::size_t>(column), ready - 1);
+        next = std::copy_n(previous, kState, next);
+      }
+    }
+    const std::span values(states_[ready].at(row, x), kState);
+    layers_[ready].predict(gathered.data(), values.data(), 1);
+    activate(values);
+    // The first neighbor is the same pixel at the previous step.
+    for (std::size_t k = 0; k < kState; ++k) values[k] += gathered[k];
+    ++ready;
+  }
+  return states_[step].at(row, x);
+}
+
+NoiseNetwork::Chances NoiseNetwork::expect() {
   std::array<float, kState> summary;
-  layers_[kSummary].predict(states_.back().at(0, x_), summary.data(), 1);
+  layers_[kSummary].predict(state(y_, x_, kSteps), summary.data(), 1);
   activate(summary);
   Chances chances;
   layers_[kOutput].predict(summary.data(), chances.data(), 1);
