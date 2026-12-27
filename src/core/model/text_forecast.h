@@ -16,7 +16,8 @@ namespace silpack {
 // already recognized, such as an XML element or the shape of a token in C.
 class TextForecast : public FileModel {
  public:
-  using FileModel::FileModel;
+  explicit TextForecast(const History& history, std::size_t cells = 192)
+      : FileModel(history), network_({.tokens = 16384, .cells = cells, .horizon = 64, .outputRate = 0.04f}) {}
 
   std::size_t byteForecasts() const override { return 1; }
   std::span<const float> byteForecast(std::size_t) const override { return network_.chances(); }
@@ -55,7 +56,7 @@ class TextForecast : public FileModel {
   }
 
  private:
-  ByteNetwork network_{{.tokens = 16384, .cells = 192, .horizon = 64, .outputRate = 0.04f}};
+  ByteNetwork network_;
 };
 
 }  // namespace silpack

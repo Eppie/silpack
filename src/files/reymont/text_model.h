@@ -17,23 +17,21 @@ namespace silpack::reymont {
 // What the shared model gets to know about the text of the novel.
 class TextModel final : public TextForecast {
  public:
-  explicit TextModel(const History& history) : TextForecast(history) { words_.next(true, '\n'); }
+  explicit TextModel(const History& history) : TextForecast(history, 96) { words_.next(true, '\n'); }
 
   void next(std::uint8_t byte) override;
   std::vector<Context> refinerContexts() const override;
 
-  std::size_t byteForecasts() const override { return 4; }
+  std::size_t byteForecasts() const override { return 3; }
   std::span<const float> byteForecast(std::size_t which) const override {
-    if (which == 3) return plain_.chances();
     if (which == 2) return recent_.chances();
     return which == 0 ? TextForecast::byteForecast(0) : spellings_.chances();
   }
   int tableBitsOf(std::string_view name) const override {
     if (name.starts_with("recent letter") || name == "favorite spelling") return 16;
-    if (name == "last 2 letters, ending before" || name == "word, dialogue") return 19;
     return tableBits();
   }
-  int tableBits() const override { return 21; }
+  int tableBits() const override { return 19; }
   std::vector<Aspect> aspects() const override;
   std::vector<Aspect> mainAspects() const override;
   std::vector<Context> contexts() const override;
@@ -52,8 +50,7 @@ class TextModel final : public TextForecast {
   WordState words_;
   EnglishWords forms_;
   RecentWords recent_;
-  ByteNetwork plain_{{.tokens = 0, .cells = 192, .horizon = 64, .outputRate = 0.05f}};
-  PrefixNetwork spellings_{{.tokens = kTokens, .cells = 192, .horizon = 64, .outputRate = 0.04f}};
+  PrefixNetwork spellings_{{.tokens = kTokens, .cells = 112, .horizon = 64, .outputRate = 0.04f}};
   std::uint32_t ending_ = 0;
   std::uint32_t penultimateEnding_ = 0;
   bool dialogue_ = false;

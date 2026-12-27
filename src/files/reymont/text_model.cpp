@@ -49,7 +49,6 @@ std::vector<Context> TextModel::contexts() const {
 void TextModel::next(std::uint8_t byte) {
   words_.next(true, byte);
   readWord(byte);
-  plain_.next(byte);
   const WordState& words = words_;
   advance(byte, words,
           hashOf({static_cast<std::uint8_t>(words.punctuation()),
