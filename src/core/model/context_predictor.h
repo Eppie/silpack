@@ -21,8 +21,9 @@ class ContextPredictor {
  public:
   static constexpr std::size_t kInputs = 4;
 
-  /// There is room for 2^tableBits half bytes.
-  ContextPredictor(bool ignoresCase, int tableBits);
+  /// There is room for 2^tableBits half bytes. Each may go in any of `ways` neighboring slots,
+  /// which is a power of 2.
+  ContextPredictor(bool ignoresCase, int tableBits, std::size_t ways = 2);
 
   /// Sets the context of the next byte, and asks for the memory that it needs. Doing this for
   /// all predictors before beginning the byte lets the slow memory accesses overlap. No
@@ -64,12 +65,15 @@ class ContextPredictor {
   };
   Place locate(std::uint64_t key) const;
   Slot& findSlot(Place place);
+  /// Asks for the memory of the slots that `place` may use.
+  void prefetch(Place place) const;
 
   /// The bits so far, with a small letter turned into a capital one if case does not matter.
   std::uint32_t foldCase(std::uint32_t bits, std::uint32_t caseBit, std::uint32_t letterBit) const;
 
   bool ignoresCase_;
   int tableBits_;
+  std::size_t ways_;
   struct Free {
     void operator()(void* memory) const { std::free(memory); }
   };

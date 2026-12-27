@@ -15,6 +15,7 @@ matters for design decisions.
 | `reymont` | 6,627,202 | 533,231 | 825,270 |
 | `samba` | 21,606,400 | 1,543,533 | 2,825,991 |
 | `sao` | 7,251,944 | 1,817,625 | 4,326,252 |
+| `webster` | 41,458,703 | 4,267,254 | 5,275,554 |
 | `x-ray` | 8,474,240 | 3,396,052 | 3,604,154 |
 
 These have code of their own. Every other file goes through the shared core alone.
@@ -31,8 +32,8 @@ build/silpack d xml.xpk xml.out     # decompress
 
 `xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds,
 `sao` takes 6, and `osdb` less than one. `reymont` takes half a minute and 14 GB, `mr` about two minutes and 2 GB, `x-ray` 2 to 3
-minutes and 0.5 GB, `ooffice` 4 to 5 minutes and 16 GB, `mozilla` 4 to 5 minutes and 18 GB, and
-`samba` 10 minutes and 26 GB.
+minutes and 0.5 GB, `ooffice` 4 to 5 minutes and 16 GB, `mozilla` 4 to 5 minutes and 18 GB, 
+`samba` 10 minutes and 26 GB, and `webster` 18 to 20 minutes and 26 GB.
 
 ## How it works
 
@@ -239,6 +240,31 @@ the same way when unpacking. The few places where the original program did somet
 - **`SourceGrid`** predicts the last digit of each position. Several older catalogs had one
   digit less, and the digit was filled in when the stars were moved to where they were in 1950.
 - **`MotionModel`** predicts how a star moves from its place in the sky, type and brightness.
+
+### `webster`
+
+`webster` is Webster's Unabridged Dictionary of 1913, as a Project Gutenberg text with HTML-like
+markup. `WebsterFormat` condenses it before the core sees it:
+
+- **Line breaks** follow from the width of the lines, so `line_wrapping` codes only where they
+  differ from what that predicts.
+- **Markup**: frequent tags, tag pairs and character entities become single bytes
+  (`markup_codes`).
+- **Syllable marks** in headwords and derived words (`*`, `"`, `` ` ``) are taken out and coded by
+  a model of their own that looks at the letters around them and at the headword before
+  (`syllable_marks`).
+
+`DictionaryModel` adds contexts for the text that is left. `EntryState` follows the element that
+the text is in (headword, definition, quotation, etymology, and so on), the headword, the part of
+speech, the subject such as "(Bot.)", and the language of the etymology. `SpellingGuide`
+expects a word to be spelled like the headword, the headword before or the latest foreign
+word, and `WordList` knows the next word in alphabetical order for a new headword.
+`english_contexts` in the core follow the latest words, their stems and endings, and the letter
+that came next the last time a word started the same way.
+
+The text is long and much the same all through, so the model is set up for that: the mixers
+slow down as the file goes on and as each set of weights is trained, every half byte may go in
+any of 16 slots, and the contexts of words and long strings get twice the room.
 
 ### `x-ray`
 

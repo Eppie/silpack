@@ -64,6 +64,7 @@ class BlendedPredictor final : public Predictor {
 
   History history_;
   std::unique_ptr<FileModel> model_;
+  FileModel::LearningRates rates_;
 
   std::vector<Context> contexts_;
   std::vector<ContextPredictor> contextPredictors_;  // one for each context
@@ -74,6 +75,8 @@ class BlendedPredictor final : public Predictor {
   std::vector<float> inputs_;
   MixerLayer firstLayer_;
   MixerLayer secondLayer_;
+  std::vector<Context> refinerContexts_;            // of the FileModel
+  std::vector<std::uint64_t> refinerContextValues_;  // for the current byte
   std::vector<Refiner> refiners_;
   std::array<float, Mixer::kLanes> opinions_{};
   Mixer lastMixer_;

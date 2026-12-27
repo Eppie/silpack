@@ -1,6 +1,8 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <string_view>
 #include <vector>
 
 #include "core/bytes.h"
@@ -27,11 +29,35 @@ class FileModel {
 
   /// Each context has room for the statistics of 2^tableBits() half bytes, in 64 bytes each.
   virtual int tableBits() const { return 20; }
+  /// The same for one context, by its name, to give the sparse ones more room.
+  virtual int tableBitsOf(std::string_view contextName) const {
+    static_cast<void>(contextName);
+    return tableBits();
+  }
+
+  /// How many neighboring slots each half byte of a context may go in, a power of 2. More
+  /// keep more of what is used often, but take longer to look through.
+  virtual std::size_t tableWays() const { return 2; }
+  /// How fast the mixers and refiners learn. The first layer of mixers slows down from `first`
+  /// toward `firstLate`, and is halfway there after `firstHalfway` bytes.
+  struct LearningRates {
+    float first = 0.0015f;
+    float firstLate = 0.0015f;
+    float firstHalfway = 1e6f;
+    float second = 0.004f;
+    // Each set of weights of the first layer slows down too, as it is trained; see MixerLayer.
+    float firstSetLate = 1.0f;
+    float firstSetHalfway = 1.0f;
+    float refiner = 0.02f;
+  };
+  virtual LearningRates learningRates() const { return {}; }
 
   // What these return may refer to this object, and is evaluated again for every byte.
 
   /// These come on top of the contexts that every file gets.
   virtual std::vector<Context> contexts() const { return {}; }
+  /// Each of these gets a refiner of its own, on top of the shared ones. At most 11.
+  virtual std::vector<Context> refinerContexts() const { return {}; }
   /// Each aspect gets its own mixer in the first layer.
   virtual std::vector<Aspect> aspects() const { return {}; }
   /// The same for the second layer, which blends the results of the first.
