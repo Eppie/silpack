@@ -17,6 +17,7 @@
 
 #include "core/bytes.h"
 #include "core/codec.h"
+#include "core/input/tar.h"
 #include "core/model/byte_network.h"
 #include "core/model/context_predictor.h"
 #include "core/model/match_model.h"
@@ -32,6 +33,9 @@
 #include "files/mr/scanner.h"
 #include "files/nci/molecule.h"
 #include "files/osdb/test_table.h"
+#include "files/samba/header_list.h"
+#include "files/samba/package.h"
+#include "files/samba/pdf_page.h"
 #include "files/sao/star.h"
 
 namespace {
@@ -395,6 +399,45 @@ bool pngFilters() {
   return !expandPng(file);
 }
 
+// The second list starts with a literal copy marker, and the third has
+// a different declaration. Only the first list should be regenerated.
+bool sambaHeaders() {
+  using namespace silpack;
+  using namespace silpack::samba;
+  const std::string label = "/*The following definitions come from  test/one.c  */\n\n";
+  const std::string declaration = "int apply(int a, int b)";
+  const std::string header = label + declaration + ";\n" + label + '\1' + '\0' + "literal\n" + label +
+                             "int fallback(void);\n";
+  Bytes archive;
+  const auto file = [&](const std::string& name, const std::string& contents) {
+    const std::string path = "samba-2.2.3a/source/" + name + "\n";
+    HeaderList list;
+    list.names.assign(path.begin(), path.end());
+    list.numbers.push_back({.size = contents.size()});
+    const Bytes block = joinHeaders(list);
+    archive.insert(archive.end(), block.begin(), block.end());
+    archive.insert(archive.end(), contents.begin(), contents.end());
+    archive.resize((archive.size() + kTarBlock - 1) / kTarBlock * kTarBlock);
+  };
+  file("test/one.c", declaration + "\n{\n  return a + b;\n}\n");
+  file("include/proto.h", header);
+  file("codepages/UnicodeData-Latest.txt", "0041;LATIN CAPITAL LETTER A;Lu;0;L;;;;;N;;;;0061;\n");
+  const auto package = unpack(archive);
+  return package && package->prototypeSizes.size() == 1 && package->prototypeSizes[0] < header.size() &&
+         packUp(*package, archive.size()) == archive;
+}
+
+bool pdfEscapes() {
+  using silpack::samba::PdfPage;
+  for (unsigned byte = 0; byte < 256; ++byte) {
+    const auto text = std::string("(a)Tj\n1.2 0 Td\n(x)Tj\n~~~\n~") + static_cast<char>(byte) + "abc\n~\n";
+    const Bytes original(text.begin(), text.end());
+    const auto packed = PdfPage{}.rewrite(original, true);
+    if (PdfPage{}.rewrite(packed, false) != original) return false;
+  }
+  return true;
+}
+
 // The original index must survive even if two palette entries have the
 // same color. Each panel also copies some colors from the one to its left.
 bool paletteRoundTrip() {
@@ -445,6 +488,8 @@ int main(int argc, char** argv) {
 
     check(fieldCorrections(), "learned symbol corrections");
     check(pngFilters(), "PNG filters and original Deflate block");
+    check(sambaHeaders(), "Samba generated declarations and literal markers");
+    check(pdfEscapes(), "PDF move escape followed by any byte");
     const bool order = linkerOrder();
     const bool colors = paletteRoundTrip();
     std::printf("%s  linker order with repeated symbols\n", order ? "ok  " : "FAIL");
