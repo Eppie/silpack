@@ -1,16 +1,22 @@
 // Round-trips the files given as arguments, or a few small edge cases if there are none.
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdio>
 #include <fstream>
 #include <iterator>
+#include <memory>
 #include <numeric>
 #include <random>
 #include <string>
+#include <string_view>
 
 #include "core/bytes.h"
 #include "core/codec.h"
+#include "core/model/byte_network.h"
+#include "core/model/context_predictor.h"
+#include "core/model/match_model.h"
 #include "files/all_formats.h"
 #include "files/mozilla/picture_coder.h"
 #include "files/mozilla/relocation_coder.h"
@@ -34,7 +40,9 @@ bool roundTrips(const std::string& name, const Bytes& data) {
   const bool ok = unpacked == data;
   const std::chrono::duration<double> encode = middle - start;
   const std::chrono::duration<double> decode = end - middle;
-  const auto rate = [&](double seconds) { return seconds > 0 ? static_cast<double>(data.size()) / seconds : 0; };
+  const auto rate = [&](double seconds) {
+    return seconds > 0 ? static_cast<double>(data.size()) / seconds : 0;
+  };
   std::printf("%s  %s: %zu -> %zu  encode %.3f s (%.0f B/s)  decode %.3f s (%.0f B/s)\n",
               ok ? "ok  " : "FAIL", name.c_str(), data.size(), packed.size(), encode.count(),
               rate(encode.count()), decode.count(), rate(decode.count()));
@@ -46,6 +54,98 @@ Bytes randomBytes(std::size_t size) {
   Bytes data(size);
   for (auto& byte : data) byte = static_cast<std::uint8_t>(generator());
   return data;
+}
+
+bool sharedMatches() {
+  using silpack::MatchModel;
+  MatchModel first(5, 1), second(5, 1);
+  std::array<MatchModel*, 2> streams{&first, &second};
+  Bytes a, b;
+  const auto add = [](MatchModel& model, Bytes& bytes, std::string_view text) {
+    for (char c : text) {
+      bytes.push_back(static_cast<std::uint8_t>(c));
+      model.next(bytes);
+    }
+  };
+  add(first, a, "prefix");
+  add(second, b, "prefix");
+  MatchModel::share(streams);
+  add(first, a, "abcd");
+  for (auto* stream : streams) stream->publish();
+  add(first, a, "efghi");
+  add(second, b, "abcde");
+  if (second.expectedByte()) return false;  // first has not published the continuation
+  for (auto* stream : streams) stream->publish();
+  add(second, b, "f");
+  if (second.expectedByte() != 'g') return false;
+  add(second, b, "gh");
+  if (second.expectedByte() != 'i') return false;
+  add(second, b, "i");
+  return !second.expectedByte();
+}
+
+bool sharedCounters() {
+  using silpack::ContextPredictor;
+  ContextPredictor first(false, 10), second(false, 10);
+  auto common = std::make_shared<ContextPredictor>(false, 12);
+  first.share(common);
+  second.share(common);
+  const auto begin = [](ContextPredictor& model, std::uint64_t key) {
+    model.setContext(key);
+    model.beginByte();
+  };
+  const auto finish = [](ContextPredictor& model, std::uint8_t byte) {
+    std::uint32_t partial = 1;
+    float chances[ContextPredictor::kInputs];
+    for (int shift = 7; shift >= 0; --shift) {
+      const auto bit = (byte >> shift) & 1;
+      model.predict(partial, chances);
+      model.update(bit);
+      partial = partial * 2 + static_cast<std::uint32_t>(bit);
+    }
+    model.endByte(byte);
+  };
+  begin(first, 17);
+  finish(first, 'a');
+  begin(first, 21);
+  begin(second, 42);
+  // A block ends after the predictor has already started the first byte of the next one.
+  first.publish();
+  second.publish();
+  finish(first, 'b');
+  finish(second, 'c');
+  begin(second, 17);
+  if (!second.seenBefore()) return false;
+  finish(second, 'a');
+  begin(first, 42);
+  if (first.seenBefore()) return false;
+  first.publish();
+  second.publish();
+  begin(second, 21);
+  return second.seenBefore();
+}
+
+bool sharedWeights() {
+  using silpack::ByteNetwork;
+  using silpack::SequenceNetwork;
+  const SequenceNetwork::Options options{.tokens = 3, .cells = 16, .horizon = 4};
+  ByteNetwork a(options), b(options), c(options), d(options);
+  std::array<SequenceNetwork*, 2> serial{&a.network(), &b.network()};
+  std::array<SequenceNetwork*, 2> split{&c.network(), &d.network()};
+  for (std::uint8_t i = 0; i < 32; ++i) {
+    a.next(i);
+    b.next(31 - i);
+    c.next(i);
+    d.next(31 - i);
+    if (!std::ranges::equal(a.chances(), c.chances()) || !std::ranges::equal(b.chances(), d.chances()))
+      return false;
+    if (i % 7 == 6) {
+      SequenceNetwork::synchronize(serial);
+      // Reversing the slices must give the same predictions as a single pass.
+      for (std::size_t j = 3; j > 0; --j) SequenceNetwork::synchronize(split, j - 1, 3);
+    }
+  }
+  return true;
 }
 
 bool scannerFade() {
@@ -193,6 +293,14 @@ int main(int argc, char** argv) {
     ok &= roundTrips("all zeros", Bytes(100000, 0x00));
     ok &= roundTrips("all ones", Bytes(100000, 0xFF));
     ok &= roundTrips("random", randomBytes(100000));
+    const auto check = [&](bool passed, const char* name) {
+      std::printf("%s  %s\n", passed ? "ok  " : "FAIL", name);
+      ok &= passed;
+    };
+    check(sharedMatches(), "matches across block boundaries");
+    check(sharedCounters(), "shared counters with a pending byte");
+    check(sharedWeights(), "weight averaging in different worker orders");
+
     const bool order = linkerOrder();
     const bool colors = paletteRoundTrip();
     std::printf("%s  linker order with repeated symbols\n", order ? "ok  " : "FAIL");
