@@ -118,7 +118,7 @@ int ImageCoder::code(int pixel) {
   estimate.center += added;
   for (float& prediction : predictions_) prediction += added;
   const Estimate corrected = calibration_.predict(image_.x(), image_.y(), estimate, start, added);
-  pixel = pixels_.code(pixel, corrected, estimate,
+  pixel = pixels_.code(pixel, corrected, estimate, calibration_.mixture(),
                        std::span<const float>(predictions_).last<PixelCoder::kExperts>(),
                        image_.y() % Stage::kMirrors);
 

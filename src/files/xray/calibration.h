@@ -9,13 +9,23 @@
 
 namespace silpack::xray {
 
-// Learns when the prediction is biased and when it is too confident, in one network.
-// All distances in its inputs and outputs are in units of the expected error.
+// The distribution of errors is skewed in the brightest parts of the image.
+// Use a mixture of three normal distributions. Shifts and widths are in units
+// of the original spread.
+struct Component {
+  float weight;
+  float shift;
+  float width;
+};
+using Mixture = std::array<Component, 3>;
+
+// Estimates a distribution of errors from the recent pixels.
 class Calibration {
  public:
   explicit Calibration(std::size_t width);
   Estimate predict(std::size_t x, std::size_t y, Estimate estimate, float start, float interference);
   void learn(float pixel);
+  const Mixture& mixture() const { return mixture_; }
 
  private:
   static constexpr std::size_t kBatch = 512;
@@ -25,6 +35,7 @@ class Calibration {
     float error = 0;
     float spread = 1;
   };
+  Mixture mixture_;
   std::size_t width_;
   std::vector<Previous> pixels_;
   Previous* current_ = nullptr;

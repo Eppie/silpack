@@ -7,6 +7,7 @@
 
 #include "core/model/mixer.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/xray/calibration.h"
 #include "files/xray/stage.h"
 
 namespace silpack::xray {
@@ -25,8 +26,8 @@ class PixelCoder {
   explicit PixelCoder(SymbolCoder& coder);
 
   /// Takes the calibrated estimate, the original one and a few other predictions of the center.
-  int code(int pixel, Estimate estimate, Estimate uncorrected, std::span<const float, kExperts> others,
-           std::size_t mirror);
+  int code(int pixel, Estimate estimate, Estimate uncorrected, const Mixture& mixture,
+           std::span<const float, kExperts> others, std::size_t mirror);
 
  private:
   // How far from the center values are, in units of the spread, as the chance to be below.
@@ -89,6 +90,7 @@ class PixelCoder {
   // For the pixel at hand:
   Estimate estimate_;
   Estimate uncorrected_;
+  Mixture mixture_;
   std::array<float, kExperts> others_{};
   std::array<const LearnedShape*, 3> learned_{};
   std::array<std::size_t, kMixers> situations_{};
