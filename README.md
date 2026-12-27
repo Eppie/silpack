@@ -7,19 +7,19 @@ file is needed to decode an archive.
 
 | File | Original bytes | Compressed bytes | Encode s | Encode B/s | Decode s | Decode B/s |
 |---|---:|---:|---:|---:|---:|---:|
-| `dickens` | 10,192,446 | 1,783,572 | 478.928 | 21,282 | 530.891 | 19,199 |
-| `mozilla` | 51,220,480 | 4,051,062 | 470.939 | 108,762 | 497.296 | 102,998 |
+| `dickens` | 10,192,446 | 1,781,072 | 528.234 | 19,295 | 496.202 | 20,541 |
+| `mozilla` | 51,220,480 | 4,004,986 | 574.407 | 89,171 | 526.194 | 97,341 |
 | `mr` | 9,970,564 | 1,180,669 | 427.928 | 23,300 | 466.650 | 21,366 |
-| `nci` | 33,553,445 | 217,770 | 52.747 | 636,120 | 47.398 | 707,904 |
-| `ooffice` | 6,152,192 | 1,017,928 | 330.461 | 18,617 | 333.075 | 18,471 |
+| `nci` | 33,553,445 | 217,554 | 45.284 | 740,954 | 46.592 | 720,149 |
+| `ooffice` | 6,152,192 | 1,014,007 | 341.656 | 18,007 | 308.250 | 19,958 |
 | `osdb` | 10,085,684 | 76 | 0.429 | 23,535,849 | 0.055 | 183,731,008 |
-| `reymont` | 6,627,202 | 515,981 | 259.678 | 25,521 | 281.801 | 23,517 |
+| `reymont` | 6,627,202 | 515,267 | 498.199 | 13,302 | 479.691 | 13,816 |
 | `samba` | 21,606,400 | 1,474,282 | 557.881 | 38,729 | 507.896 | 42,541 |
-| `sao` | 7,251,944 | 1,807,144 | 16.651 | 435,538 | 17.668 | 410,451 |
+| `sao` | 7,251,944 | 1,806,958 | 15.028 | 482,556 | 15.464 | 468,971 |
 | `webster` | 41,458,703 | 4,119,898 | 490.582 | 84,509 | 479.138 | 86,528 |
 | `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
-| `xml` | 5,345,280 | 210,671 | 228.282 | 23,415 | 186.006 | 28,737 |
-| **Total** | **211,938,580** | **19,773,616** | | | | |
+| `xml` | 5,345,280 | 210,513 | 222.148 | 24,062 | 236.855 | 22,568 |
+| **Total** | **211,938,580** | **19,719,845** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
@@ -35,18 +35,18 @@ The last column is the original measurement with only the shared core enabled.
 
 | File | Earlier bytes | Saved bytes | Core alone, bytes |
 |---|---:|---:|---:|
-| `dickens` | 1,868,739 | 85,167 | 2,020,854 |
-| `mozilla` | 4,775,063 | 724,001 | 11,208,073 |
+| `dickens` | 1,868,739 | 87,667 | 2,020,854 |
+| `mozilla` | 4,775,063 | 770,077 | 11,208,073 |
 | `mr` | 1,219,311 | 38,642 | 2,087,333 |
-| `nci` | 270,016 | 52,246 | 942,544 |
-| `ooffice` | 1,039,278 | 21,350 | 1,839,235 |
+| `nci` | 270,016 | 52,462 | 942,544 |
+| `ooffice` | 1,039,278 | 25,271 | 1,839,235 |
 | `osdb` | 76 | 0 | 2,139,972 |
-| `reymont` | 533,231 | 17,250 | 825,270 |
+| `reymont` | 533,231 | 17,964 | 825,270 |
 | `samba` | 1,502,164 | 27,882 | 2,825,991 |
-| `sao` | 1,817,625 | 10,481 | 4,326,252 |
+| `sao` | 1,817,625 | 10,667 | 4,326,252 |
 | `webster` | 4,267,254 | 147,356 | 5,275,554 |
 | `x-ray` | 3,396,052 | 1,489 | 3,604,154 |
-| `xml` | 214,146 | 3,475 | 280,901 |
+| `xml` | 214,146 | 3,633 | 280,901 |
 
 </details>
 
@@ -155,7 +155,8 @@ and words, and knows some particular files:
 - **Specifications and plays** share a spelling model. It revisits earlier passages and
   uses the surrounding element and previous word as clues to the next character.
   A word model learns which letters can follow each prefix given the current
-  XML element and the stems and endings of recent words.
+  XML element and the stems and endings of recent words. In the plays, earlier
+  lines from the same speaker also help predict how a word continues.
 - **`tpc.xml`** is sample data from the TPC database benchmark. Its random-looking text came
   from a simple random number generator. `TpcData` runs the same generator from the same
   seeds, so the contents are known in advance and the file costs about 1 KB.
@@ -171,10 +172,11 @@ and words, and knows some particular files:
 - **`line_wrap`** joins the lines of each paragraph. `WrapCoder` codes where the line breaks
   were, and nearly all of them follow from the width of the lines.
 - **`word_codes`** writes each word as its class and then which word of the class it is.
-  `classifyWords()` finds the classes: words that occur in similar places, by the words before
-  and after them. A capital at the start of a word becomes a mark before it.
-  Words used only once share a code followed by their spelling. The predictor can
-  leave them out when choosing which familiar word will come next.
+  `classifyWords()` groups words by their neighbors and the punctuation between phrases.
+  It accounts for the cost of scoring every word in a class on each occurrence.
+  Words seen twice have their own class. Words used only once share a code followed
+  by their spelling and never enter the list of candidates for later words.
+  A capital at the start of a word becomes a mark before it.
 
 `EnglishModel` adds contexts for the result: the latest words and their classes, sentences and
 quotations. `WordForecast` predicts which member of a word class to expect and what comes
@@ -194,8 +196,9 @@ inside, and codes each kind of content in a stream of its own:
   of registers, jump targets, and which function or variable an address stands for. Recurrent
   predictions for Alpha instructions use the preceding operations, register uses and offsets.
   The models learn from a single instruction stream across all programs and libraries.
-  Recent instruction fields and register use help correct the network's predictions
-  as each bit of a field becomes known.
+  For a memory access, the model predicts the base register first. It tracks which
+  instructions supplied each register's value and where the code used it afterward.
+  Recent fields help correct the forecast as each bit becomes known.
   A separate model learns which slots in the global offset table an instruction can refer to.
 - **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names. The linker
   sorted the relocations with an old, unstable quicksort. `findLinkOrder()` searches for the
@@ -264,6 +267,8 @@ codes only what cannot be worked out:
   recurring grid lines help predict how each coordinate was rounded. Separate networks
   follow the shapes and orientations for heavy atoms and for hydrogen atoms.
   Each group has a second predictor that tracks rounding errors on both axes.
+  The coordinates of the heavy atoms also narrow the range of offsets that can
+  place the entire drawing on the observed grid.
   The model corrects its forecasts as each bit reveals more of the shape or position.
 - **`SmilesCoder`** codes the SMILES as a walk through the molecule: where it starts, and
   which way it turns at each branch. The text follows from that.
@@ -295,9 +300,9 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
   it was used. A second score learns how the features work together by comparing all the
   candidates for the same field.
 - **Jumps, stack variables and object fields** are picked in the same way from the places that
-  make sense. Short forward jumps count instructions when the target lies on an
-  instruction boundary. The decoder fills in the byte offset when it reaches the
-  target. Jumps across tables and padding can still use byte offsets.
+  make sense. Short and long forward jumps can name the same destination by counting
+  instructions. The decoder fills in the byte offsets when it reaches the target.
+  Jumps across tables and padding can still use byte offsets.
 - **`CodeForecaster`** is a small neural network that reads the code as one long sequence and
   learns as it goes. `ValueHistory` compares the forecast with recently seen values for
   each context. It scores whole values before the model predicts individual bits.
@@ -331,6 +336,7 @@ file apart into the text, its layout, and the rest:
   It is most of what has to be stored. `TextModel` learns from Polish word endings, dialogue
   and repeated words, including words that have appeared only recently. A second
   character network revisits earlier passages to learn spelling without word hints.
+  Both recurrent networks use 224 cells.
   `ValueHistory` adjusts that forecast using the stems and endings of the last five words.
 - **`LayoutCoder`** codes how many lines each page has and where they end, going by how far the
   spaces in a line would have to stretch. It learns which pairs of letters are moved closer
@@ -387,7 +393,8 @@ the same way when unpacking. The few places where the original program did somet
   For close pairs, the first star helps predict the separation and spectrum of the second.
   The spectral type also depends on brightness and the star’s latitude in the Galaxy.
 - **`MotionModel`** uses location, spectrum and brightness to predict both components of
-  motion together. The first component helps predict the second.
+  motion together. For close pairs it also considers whether the two stars are
+  moving together. The first component helps predict the second.
 
 ### `webster`
 
