@@ -7,7 +7,6 @@
 #include <vector>
 
 #include "core/file_model.h"
-#include "core/model/byte_network.h"
 
 namespace silpack::mozilla {
 
@@ -33,9 +32,6 @@ class NameModel final : public FileModel {
             .firstSetHalfway = 100000.0f,
             .refiner = 0.012f};
   }
-  std::size_t byteForecasts() const override { return 1; }
-  std::span<const float> byteForecast(std::size_t) const override { return bytes_.chances(); }
-
   std::uint64_t currentUnit() const override { return part_; }
 
  private:
@@ -57,7 +53,6 @@ class NameModel final : public FileModel {
   /// The letter that the previous name has at this place in its class, or 0.
   std::uint64_t letterBefore() const;
 
-  ByteNetwork bytes_{{.tokens = 4096, .cells = 144, .horizon = 64, .outputRate = 0.035f}};
   Name name_;                     // so far
   std::array<Name, 2> previous_;  // the latest first
   Phase phase_ = kMethod;

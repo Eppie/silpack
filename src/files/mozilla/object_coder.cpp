@@ -407,10 +407,23 @@ void ObjectCoder::putConstants(ByteView constants) {
   }
 }
 
-void ObjectCoder::codeInstructions(SymbolCoder& coder) {
+void ObjectCoder::codeInstructions(SymbolCoder& coder, bool secondHalf) {
+  // Keep related libraries together. Place the cut at the library boundary
+  // nearest half the total amount of machine code.
+  std::size_t total = 0;
+  for (const auto& object : objects_) total += object.library.layout.section(".text").size;
+  std::size_t split = 0, before = 0;
+  for (; split < objects_.size(); ++split) {
+    const auto size = objects_[split].library.layout.section(".text").size;
+    if (2 * before + size > total) break;
+    before += size;
+  }
+  auto objects = std::span(objects_);
+  const auto selected = secondHalf ? objects.subspan(split) : objects.first(split);
+  if (selected.empty()) return;
   CodeCoder instructions(coder);
   NameNumbers numbers;
-  for (Object& object : objects_) {
+  for (Object& object : selected) {
     Library& library = object.library;
     CodeSection code = readCode(object.contents, library, numbers);
     removeJumpHints(code);

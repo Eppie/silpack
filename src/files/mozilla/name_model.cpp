@@ -33,11 +33,6 @@ void NameModel::addToType(std::uint8_t byte) {
 }
 
 void NameModel::next(std::uint8_t byte) {
-  const std::array<std::uint32_t, 4> hints = {static_cast<std::uint32_t>(phase_ * 256 + lettersLeft_),
-                                              1024 + static_cast<std::uint32_t>(part_ >> 54),
-                                              2048 + static_cast<std::uint32_t>(previous_[0].owner >> 54),
-                                              3072 + static_cast<std::uint32_t>(letterBefore())};
-  bytes_.next(byte, hints);
   if (byte == 0) {
     previous_[1] = std::move(previous_[0]);
     previous_[0] = std::move(name_);
