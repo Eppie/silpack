@@ -68,6 +68,23 @@ void drift(Chances& chances, float share, bool wrapsAround) {
   }
 }
 
+// Convolve two distributions of offsets, or correlate them to infer one
+// offset from their sum. A second copy makes each rotation contiguous, so
+// the inner loop can update several offsets at once, in the same order.
+template <std::size_t N>
+std::array<float, N> combine(const std::array<float, N>& a, const std::array<float, N>& b, bool infer) {
+  std::array<float, 2 * N> repeated;
+  std::copy(b.begin(), b.end(), repeated.begin());
+  std::copy(b.begin(), b.end(), repeated.begin() + N);
+  std::array<float, N> result{};
+  for (std::size_t i = 0; i < N; ++i) {
+    if (a[i] == 0.0f) continue;
+    const std::size_t start = infer ? i : N - i;
+    for (std::size_t j = 0; j < N; ++j) result[j] += a[i] * repeated[start + j];
+  }
+  return result;
+}
+
 // A small change of angle, given its tangent. In the strip where we use this
 // the changes are under 0.01 radians, so four terms suffice.
 double smallAngle(double t) {
@@ -218,16 +235,8 @@ const Expectation& SourceGrid::expect(Coordinate coordinate) {
   }
 
   // Add up the independent offsets.
-  const auto sumOf = [](const Offsets& a, const Offsets& b) {
-    Offsets sum{};
-    for (std::size_t i = 0; i < kOffsets; ++i) {
-      if (a[i] == 0.0f) continue;
-      for (std::size_t j = 0; j < kOffsets; ++j) sum[(i + j) % kOffsets] += a[i] * b[j];
-    }
-    return sum;
-  };
-  correction_ = sumOf(entryShift_, curve);
-  total_ = sumOf(yearShift_, correction_);
+  correction_ = combine(entryShift_, curve, false);
+  total_ = combine(yearShift_, correction_, false);
 
   // DigitModel counts how many points on the 2^-26 radian grid give each
   // last digit. Locate that digit at the midpoint of the same points.
@@ -271,17 +280,10 @@ void SourceGrid::learn(Coordinate coordinate, int digit) {
   }
 
   // From that, how well each value of one part explains it, given what is known about the others.
-  const auto fitGiven = [](const Offsets& known, const Offsets& fitOfSum) {
-    Offsets result{};
-    for (std::size_t i = 0; i < kOffsets; ++i) {
-      for (std::size_t j = 0; j < kOffsets; ++j) result[i] += known[j] * fitOfSum[(i + j) % kOffsets];
-    }
-    return result;
-  };
-  const Offsets fitOfYear = fitGiven(correction_, fit);
-  const Offsets fitOfCorrection = fitGiven(yearShift_, fit);
-  const Offsets fitOfEntry = fitGiven(curve, fitOfCorrection);
-  const Offsets fitOfCurve = fitGiven(entryShift_, fitOfCorrection);
+  const Offsets fitOfYear = combine(correction_, fit, true);
+  const Offsets fitOfCorrection = combine(yearShift_, fit, true);
+  const Offsets fitOfEntry = combine(curve, fitOfCorrection, true);
+  const Offsets fitOfCurve = combine(entryShift_, fitOfCorrection, true);
 
   for (Years* years : {wide_, narrow_}) {
     for (std::size_t i = 0; i < kYears; ++i) (*years)[i] *= fitOfYear[shiftOfYear_[i]];
