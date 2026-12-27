@@ -18,8 +18,8 @@ namespace silpack {
 template <std::size_t N>
 class ReviewNetwork {
  public:
-  ReviewNetwork(SequenceNetwork::Options options, unsigned repeats)
-      : network_(options), output_(network_.addOutput(256)), window_(options.horizon), repeats_(repeats) {
+  ReviewNetwork(SequenceNetwork::Options options, unsigned repeats, std::size_t limit = SIZE_MAX)
+      : network_(options), output_(network_.addOutput(256)), window_(options.horizon), repeats_(repeats), limit_(limit) {
     chances_ = network_.forecast(output_);
   }
 
@@ -32,9 +32,16 @@ class ReviewNetwork {
     static_assert(N <= 255);
     assert(tokens.size() <= N);
     if (!examples_.empty() && examples_.size() % window_ == 0) review();
-    Example& example = examples_.emplace_back();
-    example.count = static_cast<std::uint8_t>(tokens.size());
-    std::copy(tokens.begin(), tokens.end(), example.input.begin());
+    if (examples_.size() >= limit_) {
+      // Once the network has had enough examples, stay with the current
+      // passage. Revisiting other stories competes with the local vocabulary.
+      examples_.clear();
+      limit_ = 0;
+    } else {
+      Example& example = examples_.emplace_back();
+      example.count = static_cast<std::uint8_t>(tokens.size());
+      std::copy(tokens.begin(), tokens.end(), example.input.begin());
+    }
     network_.advance(tokens);
     chances_ = network_.forecast(output_);
   }
@@ -71,6 +78,7 @@ class ReviewNetwork {
   std::size_t output_;
   std::size_t window_;
   unsigned repeats_;
+  std::size_t limit_;
   std::span<const float> chances_;
   std::uint32_t random_ = 193002;
   std::vector<Example> examples_;

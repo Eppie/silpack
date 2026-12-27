@@ -27,7 +27,10 @@ void WordCache::next(std::uint64_t identity, std::size_t group) {
 
 void WordCache::separator(std::uint8_t byte) {
   if (byte == '"') quoted_ = !quoted_;
-  if (byte == '\n') quoted_ = false;
+  if (byte == '\n') {
+    quoted_ = false;
+    ++paragraph_;
+  }
   if (byte == '.' || byte == '!' || byte == '?' || byte == '\n') sentence_ = true;
   chances_.fill(0);
 }
@@ -39,6 +42,17 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
   const std::size_t n = g.words.size();
   features_.resize(n + 1);
   probabilities_.resize(n + 1);
+  affinity_.assign(n, 0);
+  for (unsigned j = 0; j < stored_; ++j) {
+    const auto anchor = anchors_[j];
+    const Word& word = groups_[anchor.group].words[anchor.item];
+    const unsigned count = std::min(kNeighbors, word.associations);
+    const float strength = 256.0f / ((12.0f + static_cast<float>(count)) * (1.0f + static_cast<float>(j)));
+    for (unsigned k = 0; k < count; ++k) {
+      const Link link = word.neighbors[k];
+      if (link.group == group) affinity_[link.item] += strength;
+    }
+  }
   const auto& h = history_;
   keys_ = {hashOf({group, 0, h[0]}),
            hashOf({group, 1, h[1]}),
@@ -58,6 +72,11 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
     const auto r = level(static_cast<unsigned>(recent * 4));
     const auto t = level(static_cast<unsigned>(chapter * 4));
     const auto style = static_cast<unsigned>(capital_) * 2 + sentence_;
+    const unsigned affinity = level(static_cast<unsigned>(affinity_[i] * 8));
+    const unsigned name = 8 * w.names / (w.ordinary + 1);
+    const unsigned beginning = 8 * w.beginning / w.count;
+    const unsigned p = level(paragraph_ - w.paragraph);
+    const unsigned u = level(static_cast<unsigned>(w.story * fading(age, 125000) * 4));
     features_[i] = {1 + c,
                     32 + a,
                     64 + level(w.gap) * 32 + a,
@@ -69,7 +88,15 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
                     6100 + t * 32 + r,
                     7200 + static_cast<unsigned>(group) * 32 + a,
                     9300 + static_cast<unsigned>(group) * 32 + c,
-                    11400 + style * 256 + cap * 32 + a};
+                    11400 + style * 256 + cap * 32 + a,
+                    64000 + c * 32 + affinity,
+                    65100 + a * 32 + affinity,
+                    66200 + style * 256 + name * 32 + c,
+                    67500 + sentence_ * 512 + beginning * 32 + c,
+                    68600 + p * 32 + a,
+                    69700 + u * 32 + c,
+                    70800 + level(time_ - w.first) * 32 + c,
+                    71900 + t * 32 + u};
     probabilities_[i] = 0.52f * naturalLog(float(w.count) - 0.45f) + 0.48f * naturalLog(network[i] + 1e-9f);
   }
   features_[n] = {12500, 12501 + static_cast<unsigned>(group), 12600 + level(g.total),
@@ -85,7 +112,7 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
       if (f.item >= n) continue;
       const unsigned count = std::min(12u, level(f.count));
       const unsigned frequency = std::min(16u, level(g.words[f.item].count));
-      features_[f.item][12 + j] = 13000 + j * 7000 + support * 512 + count * 32 + frequency;
+      features_[f.item][20 + j] = 13000 + j * 7000 + support * 512 + count * 32 + frequency;
     }
   }
   float highest = -1e6f;
@@ -129,11 +156,29 @@ void WordCache::learn(std::size_t item) {
   Word& w = g.words[item];
   if (w.count == 0) ++g.singletons;
   if (w.count == 1) --g.singletons;
+  if (w.count == 0) w.first = time_;
   ++w.count;
+  w.paragraph = paragraph_;
+  w.beginning += sentence_;
+  w.ordinary += !sentence_;
+  w.names += !sentence_ && capital_;
+  if (w.count < 12 + time_ / 1000) {
+    const Link here{static_cast<unsigned>(group_), static_cast<unsigned>(item)};
+    for (unsigned j = 0; j < stored_; ++j) {
+      const Link other = anchors_[j];
+      if (other.group == here.group && other.item == here.item) continue;
+      w.connect(other);
+      groups_[other.group].words[other.item].connect(here);
+    }
+    if (stored_ < kAnchors) ++stored_;
+    std::copy_backward(anchors_.begin(), anchors_.end() - 1, anchors_.end());
+    anchors_[0] = here;
+  }
   w.capitals += capital_;
   w.quoted += quoted_;
   w.gap = time_ - w.last;
   w.last = time_;
+  w.story = w.story * fading(w.gap, 125000) + 1;
   w.recent = w.recent * fading(w.gap, 100) + 1;
   w.chapter = w.chapter * fading(w.gap, 6000) + 1;
   for (auto key : keys_) {

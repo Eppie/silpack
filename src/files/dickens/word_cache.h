@@ -24,7 +24,25 @@ class WordCache {
   std::span<const float> chances() const { return chances_; }
 
  private:
+  // Keep a sample of a word's neighbors, including occasions on which it
+  // followed them and occasions on which it came first.
+  struct Link {
+    unsigned group, item;
+  };
+  static constexpr unsigned kNeighbors = 128;
+  static constexpr unsigned kAnchors = 10;
+  std::array<Link, kAnchors> anchors_{};
+  unsigned stored_ = 0;
   struct Word {
+    std::array<Link, kNeighbors> neighbors;
+    unsigned associations = 0;
+    void connect(Link other) { neighbors[associations++ % kNeighbors] = other; }
+    unsigned ordinary = 0;
+    unsigned names = 0;
+    unsigned beginning = 0;
+    unsigned first = 0;
+    unsigned paragraph = 0;
+    float story = 0;
     unsigned count = 0;
     unsigned capitals = 0;
     unsigned quoted = 0;
@@ -48,14 +66,16 @@ class WordCache {
   };
   using List = std::vector<Follower>;
   static constexpr std::size_t kSources = 7;
-  static constexpr std::size_t kInputs = 12 + kSources;
+  static constexpr std::size_t kInputs = 20 + kSources;
   using Features = std::array<unsigned, kInputs>;
-  std::array<Weight, 1 << 16> weights_{};
+  std::array<Weight, 1 << 17> weights_{};
   std::array<Group, kClasses> groups_;
   std::unordered_map<std::uint64_t, List> followers_;
   std::array<std::uint64_t, kSources> keys_{};
   std::array<std::uint64_t, 4> history_{};
   std::size_t previousGroup_ = 0, group_ = 0;
+  std::vector<float> affinity_;
+  unsigned paragraph_ = 0;
   unsigned time_ = 0;
   bool quoted_ = false, capital_ = false, sentence_ = true;
   std::vector<Features> features_;

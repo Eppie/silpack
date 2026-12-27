@@ -137,21 +137,28 @@ bool replay() {
   const auto output = plain.addOutput(256);
   plain.forecast(output);
   silpack::ReviewNetwork<2> once(options, 0), a(options, 2), b(options, 2);
+  // Keep one model on the current stream after two training windows.
+  silpack::ReviewNetwork<2> limited(options, 2, 16), noReview(options, 2, 0);
   bool changed = false;
+  bool diverged = false;
   for (std::uint8_t i = 0; i < 64; ++i) {
     const std::array<std::uint32_t, 2> tokens = {i, 255u - i};
     const auto inputs = std::span(tokens).first(1 + (i & 1u));
     plain.learn(i);
     plain.advance(inputs);
     const auto expected = plain.forecast(output);
-    for (auto* network : {&once, &a, &b}) {
+    for (auto* network : {&once, &a, &b, &limited, &noReview}) {
       network->learn(i);
       network->advance(inputs);
     }
     if (!std::ranges::equal(once.chances(), expected) || !std::ranges::equal(a.chances(), b.chances())) return false;
+    if (!std::ranges::equal(noReview.chances(), expected)) return false;
+    const bool differs = !std::ranges::equal(a.chances(), limited.chances());
+    if (i < 24 && differs) return false;
+    diverged |= differs;
     changed |= !std::ranges::equal(a.chances(), expected);
   }
-  return changed;
+  return changed && diverged;
 }
 
 // Each alphabet takes a different number of bits. Exercise the last symbol

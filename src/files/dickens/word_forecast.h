@@ -6,7 +6,7 @@
 #include <span>
 #include <vector>
 
-#include "core/model/sequence_network.h"
+#include "core/model/review_network.h"
 #include "files/dickens/word_cache.h"
 
 namespace silpack::dickens {
@@ -41,8 +41,7 @@ class WordForecast {
   void forecastBlock(std::size_t block);
 
   WordCache cache_;
-  SequenceNetwork network_;
-  std::size_t byteOutput_;
+  ReviewNetwork<3> network_;
   std::vector<float> byteChances_;  // what the network expects between words
   std::vector<float> chances_;
   std::uint8_t favorite_ = 0;
