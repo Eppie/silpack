@@ -235,7 +235,7 @@ void StarCoder::codeMagnitude(Star& star) {
 }
 
 void StarCoder::codeMotion(Star& star) {
-  motions_.begin(star);
+  motions_.begin(star, companion_);
   const auto code = [&](Coordinate coordinate, GuidedModel& model, SignedNumber& motion) {
     model.begin({motions_.expect()}, {0, degree_}, motions_.kind(), motions_.surprise());
     motion = MotionModel::fromCode(coder_.codeWith(model, MotionModel::toCode(motion)));

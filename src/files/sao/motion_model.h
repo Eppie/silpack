@@ -31,7 +31,7 @@ class MotionModel {
   MotionModel();
 
   /// The position, spectrum and magnitude are known. Code right ascension first.
-  void begin(const Star& star);
+  void begin(const Star& star, const Star* companion);
   std::size_t kind() const { return kind_; }
   std::size_t surprise() const { return surprise_; }
   const Expectation* expect() const { return &prediction_; }
@@ -64,9 +64,11 @@ class MotionModel {
     float below(std::int32_t code) const override;
     double unit;
     double steps;
-    std::array<double, kGroups> weight;
-    std::array<double, kGroups> center;
-    std::array<double, kGroups> precision;
+    // One optional component for the measured motion of a nearby star.
+    std::size_t count = kGroups;
+    std::array<double, kGroups + 1> weight;
+    std::array<double, kGroups + 1> center;
+    std::array<double, kGroups + 1> precision;
   };
 
   static Groups interpret(std::span<const float> output);
@@ -81,7 +83,7 @@ class MotionModel {
   std::size_t count_ = 0;
   std::size_t kind_ = 0;
   std::size_t surprise_ = 0;
-  Groups groups_;
+  std::array<Group, kGroups + 1> groups_;
   Distribution prediction_;
 };
 

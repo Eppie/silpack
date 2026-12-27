@@ -59,7 +59,7 @@ float MotionModel::Distribution::below(std::int32_t code) const {
   const double edge = fromZero > 0 ? fromZero - 0.5 : fromZero == 0 ? 0.0 : fromZero + 0.5;
   const double boundary = (std::ceil(edge * steps) - 0.5) / steps * unit;
   double p = 0;
-  for (std::size_t i = 0; i < kGroups; ++i) {
+  for (std::size_t i = 0; i < count; ++i) {
     const double z = (boundary - center[i]) * precision[i];
     p += weight[i] * logistic(static_cast<float>(std::clamp(z, -60.0, 60.0)));
   }
@@ -85,7 +85,7 @@ MotionModel::Groups MotionModel::interpret(std::span<const float> output) {
   return groups;
 }
 
-void MotionModel::begin(const Star& star) {
+void MotionModel::begin(const Star& star, const Star* companion) {
   auto& example = history_[count_ % kHistory];
   auto& in = example.inputs;
   in.fill(0);
@@ -140,10 +140,23 @@ void MotionModel::begin(const Star& star) {
   in[34 + std::min<std::size_t>(static_cast<std::size_t>(star.declination + kRightAngle) / 3600000, 17)] = 1;
   std::ranges::copy(in, next_.inputs().begin());
   network_.run(next_);
-  groups_ = interpret(next_.outputs());
+  std::ranges::copy(interpret(next_.outputs()), groups_.begin());
   prediction_.unit = 1.5 * std::max(cosine(dec), 0.001);
   prediction_.steps = kStepsPerUnit * 1.5;
-  for (std::size_t i = 0; i < kGroups; ++i) {
+  prediction_.count = kGroups;
+  if (companion) {
+    // Stars in a pair often move together. Let the first component of
+    // motion determine how strongly to rely on the companion for the second.
+    const float share = companion->spectrum == star.spectrum ? 0.55f : 0.25f;
+    for (std::size_t i = 0; i < kGroups; ++i) groups_[i].weight *= 1.0f - share;
+    groups_[prediction_.count++] = {share,
+                                    static_cast<float>(companion->motionRa.value * prediction_.unit),
+                                    static_cast<float>(companion->motionDec.value),
+                                    0.1f,
+                                    0.1f,
+                                    0};
+  }
+  for (std::size_t i = 0; i < prediction_.count; ++i) {
     const Group& group = groups_[i];
     prediction_.weight[i] = group.weight;
     prediction_.center[i] = group.across;
@@ -165,7 +178,7 @@ void MotionModel::learn(Coordinate coordinate, SignedNumber motion) {
     prediction_.unit = 1;
     prediction_.steps = kStepsPerUnit;
     double total = 0;
-    for (std::size_t i = 0; i < kGroups; ++i) {
+    for (std::size_t i = 0; i < prediction_.count; ++i) {
       const Group& group = groups_[i];
       const float dx = example.across - group.across;
       prediction_.weight[i] *= density(dx * group.precisionAcross) * group.precisionAcross;
@@ -173,7 +186,7 @@ void MotionModel::learn(Coordinate coordinate, SignedNumber motion) {
       prediction_.precision[i] = group.precisionDown;
       total += prediction_.weight[i];
     }
-    for (double& weight : prediction_.weight) weight /= total;
+    for (std::size_t i = 0; i < prediction_.count; ++i) prediction_.weight[i] /= total;
   } else {
     example.down = static_cast<float>(motion.value);
     if (++count_ % kBatch == 0) study();
