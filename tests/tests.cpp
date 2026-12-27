@@ -33,7 +33,7 @@ Bytes randomBytes(std::size_t size) {
 }
 
 /// An alcohol with the given number of hydrogens on its first atom, twice.
-Bytes molecules(int hydrogens, const std::string& smiles) {
+Bytes molecules(int hydrogens, const std::string& smiles, const std::string& registry = {}) {
   using namespace silpack::nci;
   Molecule molecule;
   molecule.atoms = {{.element = 6, .x = 20000}, {.element = 8, .x = 28660, .y = 5000}};
@@ -43,6 +43,9 @@ Bytes molecules(int hydrogens, const std::string& smiles) {
     molecule.bonds.push_back({0, i + 2, 1});
   }
   molecule.smiles = smiles;
+  molecule.casNumber = registry;
+  molecule.comment = registry;
+  molecule.hash = 123456;
   const std::string text = writeRecord(molecule) + writeRecord(molecule);
   return Bytes(text.begin(), text.end());
 }
@@ -58,9 +61,24 @@ int main(int argc, char** argv) {
     ok &= roundTrips("all ones", Bytes(100000, 0xFF));
     ok &= roundTrips("random", randomBytes(100000));
 
+    // More than 64 distinct words exercise both the individual and the grouped word codes.
+    std::string paragraph = "I couldn't, said Emma. \"Why?\"\r\n";
+    for (char a = 'a'; a <= 'z'; ++a) {
+      for (char b = 'a'; b <= 'h'; ++b) {
+        paragraph += a;
+        paragraph += b;
+        paragraph += ' ';
+      }
+    }
+    paragraph += "\r\n";
+    const std::string book = paragraph + paragraph;
+    ok &= roundTrips("repeated paragraph", Bytes(book.begin(), book.end()));
+
     Bytes cut = molecules(3, "CO");
     cut.pop_back();
     ok &= roundTrips("molecules", molecules(3, "CO"));
+    ok &= roundTrips("molecules with a registry number", molecules(3, "CO", "67-56-1"));
+    ok &= roundTrips("molecules with a nonstandard check digit", molecules(3, "CO", "67-56-9"));
     ok &= roundTrips("molecules without the last newline", cut);
     ok &= roundTrips("molecules with too many hydrogens", molecules(9, "CO"));
     ok &= roundTrips("molecules with a strange SMILES", molecules(3, "C\x80"));
