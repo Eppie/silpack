@@ -23,7 +23,7 @@ constexpr std::size_t kWordBuckets = 1024;
 }  // namespace
 
 EnglishModel::EnglishModel(const History& history)
-    : FileModel(history), bytes_({.tokens = 0, .cells = 192, .horizon = 64, .outputRate = 0.05f}) {
+    : FileModel(history), bytes_({.tokens = 0, .cells = 96, .horizon = 64, .outputRate = 0.05f}) {
   next('\n');
 }
 

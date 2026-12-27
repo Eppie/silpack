@@ -19,7 +19,7 @@ class EnglishModel final : public FileModel {
 
   void next(std::uint8_t byte) override;
 
-  int tableBits() const override { return 21; }
+  int tableBits() const override { return 19; }
   std::size_t tableWays() const override { return 16; }
   LearningRates learningRates() const override;
   std::vector<Context> refinerContexts() const override;
