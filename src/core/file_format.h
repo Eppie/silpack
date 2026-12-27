@@ -37,6 +37,10 @@ class FileFormat {
     return std::make_unique<FileModel>(history);
   }
 
+  /// Something that the input is expected to resemble, and that both sides know. The model learns
+  /// from it before the first byte.
+  virtual Bytes example() const { return {}; }
+
  protected:
   /// Codes bytes one by one, predicted by the shared model and that of makeModel().
   void encodeBytes(ByteView bytes, ArithmeticEncoder& encoder) const;
