@@ -11,16 +11,16 @@ namespace {
 
 constexpr std::size_t kNeighbors = 80;
 constexpr std::size_t kNeighborErrors = 48;
-constexpr std::size_t kWidth = 160;
+constexpr std::size_t kWidth = 192;
 
 constexpr std::size_t kThreads = 2;  // besides the one that codes. Any number gives the same result
-constexpr std::size_t kBatchesPerRow = 7;
+constexpr std::size_t kBatchesPerRow = 10;
 constexpr std::size_t kShards = 8;
 constexpr std::size_t kShardSize = 64;
 constexpr std::size_t kMinExamples = 200;
 constexpr std::size_t kRecent = 20000;  // half the examples are picked from this many recent ones
 
-constexpr float kRate = 0.0018f;
+constexpr float kRate = 0.0015f;
 constexpr float kMinRate = 0.0002f;
 constexpr float kRateFade = 300000.0f;  // examples
 

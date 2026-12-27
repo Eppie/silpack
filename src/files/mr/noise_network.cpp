@@ -15,8 +15,8 @@
 namespace silpack::mr {
 namespace {
 
-constexpr std::size_t kSteps = 6;
-constexpr std::size_t kState = 64;            // numbers for each pixel
+constexpr std::size_t kSteps = 7;
+constexpr std::size_t kState = 96;            // numbers for each pixel
 constexpr std::size_t kSummary = kSteps + 1;  // the last two layers
 constexpr std::size_t kOutput = kSteps + 2;
 
@@ -36,7 +36,7 @@ constexpr std::size_t kTileSide = 16;
 constexpr std::size_t kTilePixels = kTileSide * kTileSide;
 constexpr std::size_t kScans = 6;  // to pick tiles from
 constexpr std::size_t kLessonsPerScan = 32;
-constexpr float kRate = 0.002f;
+constexpr float kRate = 0.0015f;
 constexpr float kLastRate = 0.000001f;
 constexpr float kWarmUp = 200.0f;  // lessons
 
