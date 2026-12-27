@@ -52,7 +52,7 @@ class LayoutCoder {
     SymbolModel side{{.bits = 1, .contexts = kSideContexts, .tableBits = 17, .guides = 2}};
     NumberModel along{17};
     NumberModel across{17};
-    SymbolModel error{{.bits = 4, .contexts = 10, .guides = 2}};
+    SymbolModel error{{.bits = 4, .contexts = 17, .guides = 2}};
     std::unordered_map<int, unsigned> coordinates;
     NumberModel largeError;
   };
@@ -94,6 +94,8 @@ class LayoutCoder {
   NumberModel originX_;
   NumberModel originY_;
 
+  // Rounded grid lines reused by atoms of the same molecule.
+  std::unordered_map<int, int> localLines_;
   // Of the molecule at hand:
   std::vector<Point> places_;  // as predicted, by atom
   std::vector<bool> placed_;

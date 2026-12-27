@@ -89,6 +89,7 @@ std::vector<int> smallestRing(const Skeleton& skeleton, int from, int to,
 }  // namespace
 
 void LayoutCoder::code(const Skeleton& skeleton, Molecule& molecule) {
+  localLines_.clear();
   places_.assign(molecule.atoms.size(), {});
   placed_.assign(molecule.atoms.size(), false);
   placementOf_.assign(molecule.atoms.size(), -1);
@@ -274,6 +275,14 @@ int LayoutCoder::codeError(ShapeSet& set, double predicted, int actual, int uses
   const auto line = u(nearest + 3) * 16 + u(std::bit_width(peak));
   const auto share = total ? peak * 8 / total : 0;
   const int units = roundToInt(predicted * 100) - rounded * 100;
+  // A whole drawing shares the same fractional offset. In particular, atoms above
+  // and below the axis often use the same absolute coordinates.
+  const int sign = rounded < 0 ? -1 : 1;
+  const int key = std::abs(rounded);
+  const auto prior = localLines_.find(key);
+  const auto nearby = prior == localLines_.end() ? 0 : u(std::clamp(sign * prior->second, -3, 3) + 4);
+  const int cell = roundToInt((predicted - 5000 * roundToInt(predicted / 5000)) * 100);
+  const auto position = hashOf({u(cell), u(trust)});
   int error = actual - rounded;
   const int symbol = std::abs(error) <= kCenter ? error + kCenter : kLarge;
   const int coded = static_cast<int>(coder_.code(
@@ -281,9 +290,13 @@ int LayoutCoder::codeError(ShapeSet& set, double predicted, int actual, int uses
       {hashOf({u(trust), u(lastError)}), hashOf({u(trust), u(fraction)}),
        hashOf({u(trust), u(fraction), u(lastError)}), u(fraction), hashOf({line, share}),
        hashOf({u(fraction), line, share}), hashOf({u(rounded), u(trust)}), hashOf({u(units), u(trust)}),
-       hashOf({u(rounded), u(units)}), hashOf({u(rounded), u(fraction)})}));
+       hashOf({u(rounded), u(units)}), hashOf({u(rounded), u(fraction)}),
+       hashOf({nearby, u(fraction), u(trust)}), hashOf({nearby, line, u(fraction)}),
+       hashOf({u(key), u(units * sign), u(sign)}), hashOf({nearby, u(lastError)}), position,
+       hashOf({position, nearby}), hashOf({u(key), nearby, u(sign)})}));
   error = coded == kLarge ? static_cast<int>(set.largeError.code(coder_, error)) : coded - kCenter;
   lastError = coded;
+  localLines_[key] = sign * error;
   ++set.coordinates[std::abs(rounded + error)];
   return rounded + error;
 }
