@@ -115,10 +115,29 @@ void XmlModel::readText(std::uint8_t byte) {
   }
   match_.next(byte);
   const auto lower = static_cast<std::uint8_t>(byte | 32);
-  if (lower >= 'a' && lower <= 'z')
+  if (lower >= 'a' && lower <= 'z') {
     forms_.letter(lower);
-  else
+    if (proseFile()) words_.next(byte, forms_.current(), {});
+  } else {
+    const bool completed = forms_.length() != 0;
     forms_.separator(byte);
+    if (!proseFile()) return;
+    // A stage direction, a line of dialogue and a technical definition
+    // have different vocabularies. Advance once per separator and let
+    // the current prefix select which continuations can follow.
+    std::array<std::uint32_t, 7> tokens{};
+    std::size_t n = 0;
+    tokens[n++] = byte;
+    tokens[n++] = 256u + static_cast<std::uint32_t>(elementClass());
+    tokens[n++] = 512u + static_cast<std::uint32_t>(fileKind());
+    if (completed) {
+      tokens[n++] = 1024u + static_cast<std::uint32_t>(forms_.previous(1) >> 50);
+      tokens[n++] = 17408u + static_cast<std::uint32_t>(forms_.ending(1) >> 52);
+      tokens[n++] = 21504u + static_cast<std::uint32_t>(forms_.stem(1) >> 51);
+      tokens[n++] = 29696u + static_cast<std::uint32_t>(forms_.previous(2) >> 53);
+    }
+    words_.next(byte, 0, std::span(tokens).first(n));
+  }
 }
 
 std::vector<Context> XmlModel::refinerContexts() const {

@@ -9,6 +9,7 @@
 #include "core/file_model.h"
 #include "core/input/english_words.h"
 #include "core/input/letter_match.h"
+#include "core/model/prefix_network.h"
 #include "core/model/review_network.h"
 #include "files/xml/xml_document.h"
 
@@ -32,9 +33,10 @@ class XmlModel final : public FileModel {
   }
 
   void next(std::uint8_t byte) override;
-  std::size_t byteForecasts() const override { return 1; }
-  std::span<const float> byteForecast(std::size_t) const override {
-    return insideText() && proseFile() ? spelling_.chances() : std::span<const float>(empty_);
+  std::size_t byteForecasts() const override { return 2; }
+  std::span<const float> byteForecast(std::size_t which) const override {
+    if (!insideText() || !proseFile()) return empty_;
+    return which ? words_.chances() : spelling_.chances();
   }
   std::vector<Context> refinerContexts() const override;
 
@@ -60,6 +62,7 @@ class XmlModel final : public FileModel {
   // In coded order the two prose groups are the specifications and the plays.
   bool proseFile() const { return fileKind() == 1 || fileKind() == 2; }
   ReviewNetwork<3> spelling_{{.tokens = 4608, .cells = 144, .horizon = 96, .outputRate = 0.04f}, 2};
+  PrefixNetwork words_{{.tokens = 32768, .cells = 160, .horizon = 64, .outputRate = 0.04f}};
   std::array<float, 256> empty_{};
   XmlDocument document_;
   EnglishWords forms_;
