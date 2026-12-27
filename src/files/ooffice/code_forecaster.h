@@ -36,7 +36,7 @@ class CodeForecaster final : public SymbolForecaster {
   void addFacts();
 
   const CodeState& state_;
-  SequenceNetwork network_{{.tokens = kTokens, .cells = 192, .horizon = 64, .outputRate = 0.04f}};
+  SequenceNetwork network_{{.tokens = kTokens, .cells = 96, .horizon = 64, .outputRate = 0.04f}};
   std::unordered_map<const FieldModel*, Field> fields_;
   std::vector<std::uint32_t> tokens_;  // that the network has not seen yet
 };
