@@ -10,7 +10,7 @@ matters for design decisions.
 | `nci` | 33,553,445 | 270,016 | 942,544 |
 | `dickens` | 10,192,446 | 1,868,739 | 2,020,854 |
 | `mozilla` | 51,220,480 | 4,775,063 | 11,208,073 |
-| `mr` | 9,970,564 | 1,271,475 | 2,087,333 |
+| `mr` | 9,970,564 | 1,219,311 | 2,087,333 |
 | `ooffice` | 6,152,192 | 1,039,278 | 1,839,235 |
 | `osdb` | 10,085,684 | 76 | 2,139,972 |
 | `reymont` | 6,627,202 | 533,231 | 825,270 |
@@ -34,9 +34,9 @@ build/silpack d xml.xpk xml.out     # decompress
 
 `xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds, `sao`
 takes 6, and `osdb` less than one. `reymont` takes half a minute and 14 GB, `dickens` about two
-minutes and 17 GB, `mr` about two minutes and 2 GB, `x-ray` 2 to 3 minutes and 0.5 GB,
-`ooffice` 4 to 5 minutes and 16 GB, `mozilla` 4 to 5 minutes and 18 GB, `samba` 10 minutes and
-26 GB, and `webster` 18 to 20 minutes and 26 GB.
+minutes and 17 GB, `mr` a little over two minutes and 2.5 GB, `x-ray` 2 to 3 minutes and 0.5
+GB, `ooffice` 4 to 5 minutes and 16 GB, `mozilla` 4 to 5 minutes and 18 GB, `samba` 10 minutes
+and 26 GB, and `webster` 18 to 20 minutes and 26 GB.
 
 ## How it works
 
@@ -149,12 +149,20 @@ Anything that cannot be rebuilt exactly is coded as plain bytes.
 `mr` is a scan of a head: a DICOM header, then 19 slices of 512 x 512 pixels. The core codes
 the header. `SliceCoder` codes the pixels one by one:
 
-- **`LocalLeastSquares`** forecasts a pixel as a weighted sum of its neighbors. The weights are
-  those that would have worked best nearby, and at the same place in earlier slices. Five of
-  these run side by side, with 12 to 80 neighbors.
-- **`PixelNetwork`** is a small neural network that sees the neighbors, the forecasts, and how
-  wrong forecasts were nearby. It keeps learning from the pixels so far, in the background.
-  Almost half of the scan is noise, where weighted sums are not enough.
+- **`Scanner`** knows how the image was made. The scanner measures waves up to some frequency,
+  and computes an image from them. That image is bent, because the magnets are not perfect, so
+  the scanner takes each pixel from a slightly different place and interpolates. The header says
+  where the patient was, and from that follows the place for each pixel.
+- **`WaveForecaster`** forecasts a pixel as a weighted sum of 112 neighbors. The weights are not
+  learned, but follow from the waves and the interpolation. There are three such forecasts, for
+  weak to strong signals.
+- **`LocalLeastSquares`** improves these forecasts with the weights that would have worked best
+  nearby, and at the same place in earlier slices. Five of these run side by side, with 12 to 80
+  neighbors.
+- **`PixelNetwork`** is a small neural network that sees the neighbors, the forecasts, how wrong
+  forecasts were nearby, and how the pixel was interpolated. It keeps learning from the pixels
+  so far, in the background. Almost half of the scan is noise, where weighted sums are not
+  enough.
 - **`SplitModel`** blends all of these. A pixel is coded by splitting the range of possible
   values in two, again and again, where the network finds both sides about equally likely.
 
