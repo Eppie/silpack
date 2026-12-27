@@ -12,6 +12,7 @@ matters for design decisions.
 | `mr` | 9,970,564 | 1,271,475 | 2,087,333 |
 | `ooffice` | 6,152,192 | 1,039,278 | 1,839,235 |
 | `osdb` | 10,085,684 | 76 | 2,139,972 |
+| `reymont` | 6,627,202 | 533,231 | 825,270 |
 | `samba` | 21,606,400 | 1,543,533 | 2,825,991 |
 | `sao` | 7,251,944 | 1,817,625 | 4,326,252 |
 | `x-ray` | 8,474,240 | 3,396,052 | 3,604,154 |
@@ -29,7 +30,7 @@ build/silpack d xml.xpk xml.out     # decompress
 ```
 
 `xml` takes about 75 seconds and 6 GB of memory in each direction. `nci` takes 3 seconds,
-`sao` takes 6, and `osdb` less than one. `mr` takes about two minutes and 2 GB, `x-ray` 2 to 3
+`sao` takes 6, and `osdb` less than one. `reymont` takes half a minute and 14 GB, `mr` about two minutes and 2 GB, `x-ray` 2 to 3
 minutes and 0.5 GB, `ooffice` 4 to 5 minutes and 16 GB, `mozilla` 3 to 4 minutes and 15 GB, and
 `samba` 10 minutes and 26 GB.
 
@@ -179,6 +180,26 @@ So the compressed file holds only where the generator was when it shuffled each 
 numbers of 31 bits, and how long the 100 different addresses are. The compressor finds the nine
 numbers by undoing the shuffles: the value in the last row leaves few candidates, and the rows
 before it decide. A table that this does not reproduce exactly goes through the core instead.
+
+### `reymont`
+
+`reymont` is a Polish novel as an uncompressed PDF file, made by pdfTeX. Between the letters are
+numbers that say how far to move, and nearly all of them can be calculated. `unpack()` takes the
+file apart into the text, its layout, and the rest:
+
+- **Text** is one paragraph after another, without line breaks, hyphens at line ends, or numbers.
+  It is most of what has to be stored. `TextModel` adds contexts for words.
+- **`LayoutCoder`** codes how many lines each page has and where they end, going by how far the
+  spaces in a line would have to stretch. It learns which pairs of letters are moved closer
+  together or further apart.
+- **Typesetting** gives the numbers. `justify()` stretches the spaces of a line as TeX did, and
+  `Pen` repeats how pdfTeX rounded: each letter has a whole number of units as its width, and
+  when the error adds up to half a unit, a 1 or -1 makes up for it. Where the file has something
+  else, the difference is stored.
+- **The frame** is the rest of the PDF file. The lengths of streams, the table of positions, and
+  the page numbers follow from the file itself. Object numbers become relative to the last one.
+
+If this does not restore a file exactly, it goes through the core instead.
 
 ### `samba`
 

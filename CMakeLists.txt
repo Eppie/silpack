@@ -108,6 +108,15 @@ add_library(silpack_files
   src/files/ooffice/table_coder.cpp
   src/files/osdb/osdb_format.cpp
   src/files/osdb/test_table.cpp
+  src/files/reymont/layout_coder.cpp
+  src/files/reymont/novel.cpp
+  src/files/reymont/pdf_frame.cpp
+  src/files/reymont/pdf_writer.cpp
+  src/files/reymont/reymont_format.cpp
+  src/files/reymont/roman_font.cpp
+  src/files/reymont/text_line.cpp
+  src/files/reymont/text_model.cpp
+  src/files/reymont/typesetting.cpp
   src/files/samba/character_names.cpp
   src/files/samba/code_page.cpp
   src/files/samba/code_page_coder.cpp
@@ -170,6 +179,7 @@ add_test(NAME xml COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../xml")
 add_test(NAME mr COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../mr")
 add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")
 add_test(NAME osdb COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../osdb")
+add_test(NAME reymont COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../reymont")
 add_test(NAME samba COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../samba")
 add_test(NAME sao COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../sao")
 add_test(NAME mozilla COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../mozilla")
