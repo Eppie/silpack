@@ -36,14 +36,23 @@ class RegisterForecast {
     std::uint32_t writer = 0;
     std::uint32_t reader = 0;
     std::uint32_t uses = 0;
-  };
 
+    // How the current value was made and how this register was used
+    // before it. A set bit in inputs marks a register read by the writer.
+    std::uint32_t writes = 0, previousWrite = 0, previousReader = 0, inputs = 0;
+    std::uint32_t function = 0, base = 0, readerPosition = 0;
+    std::uint32_t firstUse = 0, block = 0;
+  };
+  // Two bits per instruction. Values 1 and 2 are the first and second
+  // reads and 3 marks a write or both reads.
+  std::array<std::uint32_t, kCount> events_{};
+  std::uint32_t lastBranch_ = 0, lastPair_ = 0, priorOperation_ = 0, blocks_ = 0;
   std::array<Register, kCount> registers_{};
   std::uint32_t clock_ = 0;
   std::uint32_t lastCall_ = 0;
   std::uint32_t lastOperation_ = 0;
   std::uint32_t previousWrite_ = 0;
-  FieldScores<kCount, 36> scores_;
+  FieldScores<kCount, 68> scores_;
   FieldMatch<kCount> match_;
   std::span<const float> chances_;
   std::uint32_t lastRead_ = 0;

@@ -71,7 +71,7 @@ class FieldScores {
     return std::span(chances_).first(count * stride_);
   }
 
-  void learn(std::uint32_t value) {
+  void learn(std::uint32_t value, float rate = 0.1f) {
     if (value % stride_ != 0) return;
     for (std::size_t i = 0; i < active_; ++i) {
       const float error = (i * stride_ == value ? 1.0f : 0.0f) - chances_[i * stride_];
@@ -79,7 +79,7 @@ class FieldScores {
       for (const std::uint32_t index : indices_[i]) {
         Weight& weight = weights_[index];
         weight.squares = std::min(400.0f, weight.squares + error * error);
-        weight.value += 0.1f * error / std::sqrt(0.5f + weight.squares);
+        weight.value += rate * error / std::sqrt(0.5f + weight.squares);
       }
     }
   }

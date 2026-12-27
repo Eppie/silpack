@@ -27,6 +27,8 @@ uint32_t age(uint32_t clock, uint32_t stamp) {
 
 void RegisterForecast::reset() {
   registers_ = {};
+  events_ = {};
+  lastBranch_ = lastPair_ = priorOperation_ = blocks_ = 0;
   lastRead_ = lastTemp_ = lastSaved_ = saved_ = arguments_ = 0;
   nextArgument_ = kFirstArgument;
   clock_ = lastCall_ = lastOperation_ = previousWrite_ = 0;
@@ -35,9 +37,23 @@ void RegisterForecast::reset() {
 void RegisterForecast::observe(uint32_t word) {
   ++clock_;
   const uint32_t op = word >> 26, a = field(word, 21, 5), b = field(word, 16, 5);
+  priorOperation_ = lastOperation_;
   lastOperation_ = op;
+  uint32_t inputs = 0, readPosition = 0;
+  if (op >= kFirstBranch || op == kJump) {
+    lastBranch_ = clock_;
+    ++blocks_;
+  }
+  lastPair_ = (a << 5) | b;
+  for (auto& v : events_) v <<= 2;
   const auto read = [&](uint32_t r) {
     Register& reg = registers_[r];
+    if (!reg.firstUse) reg.firstUse = clock_;
+    ++readPosition;
+    inputs |= 1u << r;
+    events_[r] |= readPosition;
+    reg.previousReader = reg.reader;
+    reg.readerPosition = readPosition;
     reg.read = clock_;
     reg.reader = op;
     ++reg.uses;
@@ -45,7 +61,17 @@ void RegisterForecast::observe(uint32_t word) {
   };
   const auto write = [&](uint32_t r) {
     if (r != kZero) {
-      registers_[r] = {.written = clock_, .writer = op};
+      events_[r] |= 3;
+      Register& reg = registers_[r];
+      reg = {.written = clock_,
+             .writer = op,
+             .writes = reg.writes + 1,
+             .previousWrite = reg.written,
+             .previousReader = reg.reader,
+             .inputs = inputs,
+             .function = isInteger(op) ? field(word, 5, 7) : 0,
+             .base = b,
+             .block = blocks_};
       previousWrite_ = r;
       if (group(r) == 1) lastTemp_ = r;
       if (group(r) == 2) lastSaved_ = r;
@@ -88,7 +114,17 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
   match_.ask({op, f.position, f.operation, f.function, f.first, f.second, dest, lastOperation_,
               previousWrite_, argument, call, start, lastRead_, arguments_, hashOf({op, f.first}),
               hashOf({op, lastOperation_})});
-  uint32_t unused = 0;
+  // The allocator tends to reuse a temporary once its value has been
+  // consumed. Estimate pressure from values with no use since the call.
+  uint32_t unused = 0, pressure = 0, pending = 0, unseen = 0, recent = 0, savedRank = 0;
+  const auto branch = age(clock_, lastBranch_);
+  for (uint32_t r = 0; r < kCount; ++r) {
+    const auto& reg = registers_[r];
+    if (reg.written && !reg.uses && reg.written >= lastCall_) {
+      ++pressure;
+      if (group(r) == 1) pending |= 1u << r;
+    }
+  }
   for (uint32_t r = 0; r < kCount; ++r) {
     const Register& reg = registers_[r];
     const uint32_t g = group(r);
@@ -101,6 +137,18 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
     const uint32_t next = (r - previousWrite_) & 31;
     const auto saved = (saved_ >> r) & 1;
     const auto free = !live || (!fresh && g == 1);
+    const auto past = age(clock_, reg.previousWrite);
+    const auto access = age(clock_, std::max(reg.written, reg.read));
+    const auto writeCount = std::min(reg.writes, 3u);
+    const auto firstUse = age(clock_, reg.firstUse);
+    const auto block = std::min(3u, blocks_ - reg.block);
+    // Test for a dependency in either direction between the first
+    // operand and this candidate, independent of their physical numbers.
+    uint32_t pair = 0;
+    if (f.first < kCount)
+      pair = ((reg.inputs >> f.first) & 1u) | (((registers_[f.first].inputs >> r) & 1u) << 1);
+    const auto event = events_[r] & 255;
+    const auto neighbor = ((pending << 1) >> r) & 7;
     const float interaction =
         match_.offer(r, {r, g, w, a, uses, tied, fresh, reg.writer, reg.reader, live, saved, unused, next,
                          r == argument, hashOf({reg.writer, w}), hashOf({g, free, uses})});
@@ -140,8 +188,45 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
                    hashOf({dest, g, r == argument}),
                    hashOf({dest, g, (r - lastSaved_) & 31}),
                    hashOf({op, reg.writer, w}),
-                   hashOf({dest, r, a, fresh})},
+                   hashOf({dest, r, a, fresh}),
+                   hashOf({dest, g, w, block}),
+                   hashOf({dest, g, a, block}),
+                   hashOf({dest, g, w, past}),
+                   hashOf({dest, g, writeCount}),
+                   hashOf({op, g, reg.writer, reg.function}),
+                   hashOf({op, g, reg.base}),
+                   hashOf({op, g, reg.readerPosition}),
+                   hashOf({op, g, firstUse}),
+                   hashOf({op, access}),
+                   hashOf({op, pair}),
+                   hashOf({dest, g, pair, tied}),
+                   hashOf({dest, g, event}),
+                   hashOf({op, event}),
+                   hashOf({dest, g, unseen}),
+                   hashOf({dest, g, recent}),
+                   hashOf({dest, g, savedRank, saved}),
+                   hashOf({op, r, pressure}),
+                   hashOf({op, access, g}),
+                   hashOf({op, g, w, priorOperation_}),
+                   hashOf({op, r, branch}),
+                   hashOf({op, g, w, branch}),
+                   hashOf({op, g, block, uses}),
+                   hashOf({dest, g, neighbor}),
+                   hashOf({dest, g, access, free}),
+                   hashOf({dest, g, live, reg.previousReader}),
+                   hashOf({dest, g, writeCount, free, unused}),
+                   hashOf({op, g, w, lastOperation_}),
+                   hashOf({op, g, a, lastOperation_}),
+                   hashOf({dest, g, pair, w}),
+                   hashOf({op, r, lastPair_}),
+                   hashOf({dest, r, w, block}),
+                   hashOf({dest, g, reg.base, uses})},
                   interaction);
+    if (g == 1) {
+      unseen += !reg.written;
+      recent += access <= 4;
+    }
+    if (g == 2) savedRank += saved && !reg.uses;
     if (g == 1 && free) ++unused;
   }
   chances_ = scores_.probabilities(f.isOperand ? 8 : 1);
@@ -149,7 +234,7 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
 }
 
 void RegisterForecast::learn(uint32_t actual) {
-  scores_.learn(actual);
+  scores_.learn(actual, 0.15f);
   match_.learn(chances_, actual);
 }
 
