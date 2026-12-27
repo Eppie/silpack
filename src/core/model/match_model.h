@@ -2,7 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "core/bytes.h"
@@ -21,6 +23,11 @@ class MatchModel {
   /// `maxMisses` wrong guesses.
   MatchModel(std::size_t minLength, int maxMisses);
 
+  /// Share matches between streams that have finished their common prefix. Call publish()
+  /// once per stream in a fixed order, with all streams paused between blocks.
+  static void share(std::span<MatchModel*> models);
+  void publish();
+
   /// Call after each byte is added to `history`.
   void next(const Bytes& history);
 
@@ -38,6 +45,20 @@ class MatchModel {
 
  private:
   void findMatch(const Bytes& history);
+
+  struct Published {
+    struct Occurrence {
+      std::uint32_t stream = 0;
+      std::uint32_t position = 0;
+    };
+    std::vector<Bytes> streams;
+    std::vector<Occurrence> latest;
+  };
+  std::shared_ptr<Published> published_;
+  std::uint32_t stream_ = 0;
+  Bytes pending_;
+  std::vector<std::uint32_t> keys_;
+  const Bytes* source_ = nullptr;  // null for a match in our own history
 
   std::size_t minLength_;
   int maxMisses_;

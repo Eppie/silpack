@@ -158,15 +158,23 @@ ContextPredictor::Place ContextPredictor::locate(std::uint64_t key) const {
   key ^= key >> 31;
   key *= 0xD6E8FEB86659FD93;
   const auto owner = static_cast<std::uint16_t>(key);
-  return {(key >> 40) & ((std::uint64_t{1} << tableBits_) - 1), owner == 0 ? std::uint16_t{1} : owner};
+  return {(key >> 40) & ((std::uint64_t{1} << (shared_ ? shared_->tableBits_ : tableBits_)) - 1),
+          owner == 0 ? std::uint16_t{1} : owner};
 }
 
 void ContextPredictor::prefetch(Place place) const {
+  if (shared_) {
+    __builtin_prefetch(&block_[place.index & (kBlockSlots - 1)], 1);
+    __builtin_prefetch(&shared_->table_[place.index], 0);
+    __builtin_prefetch(&shared_->table_[place.index ^ 2], 0);
+    place.index &= (std::size_t{1} << tableBits_) - 1;
+  }
   // Two slots share a cache line of 128 bytes.
   for (std::size_t i = 0; i < ways_; i += 2) __builtin_prefetch(&table_[place.index ^ i], 1);
 }
 
 ContextPredictor::Slot& ContextPredictor::findSlot(Place place) {
+  if (shared_) return findSharedSlot(place);
   Slot* victim = &table_[place.index];
   if (victim->owner == place.owner) return *victim;
   for (std::size_t i = 1; i < ways_; ++i) {
@@ -178,6 +186,71 @@ ContextPredictor::Slot& ContextPredictor::findSlot(Place place) {
   *victim = Slot{};
   victim->owner = place.owner;
   return *victim;
+}
+
+ContextPredictor::Slot& ContextPredictor::findSharedSlot(Place place) {
+  // Entries are private only until the block ends. Look in the shared table first
+  // on each new visit, falling back to the table that learned the common prefix.
+  const std::size_t index = place.index & (kBlockSlots - 1);
+  Slot* victim = &block_[index];
+  for (std::size_t i = 0; i < 4; ++i) {
+    Slot& slot = block_[index ^ i];
+    if (slot.owner == place.owner) return slot;
+    if (!slot.owner) {
+      victim = &slot;
+      break;
+    }
+    if (slot.counters[0].count < victim->counters[0].count) victim = &slot;
+  }
+  updates_.push_back({static_cast<std::uint32_t>(place.index),
+                      static_cast<std::uint32_t>(victim - block_.data()), place.owner});
+  for (std::size_t i = 0; i < shared_->ways_; ++i) {
+    const Slot& other = shared_->table_[place.index ^ i];
+    if (other.owner == place.owner) return *victim = other;
+  }
+  const std::size_t original = place.index & ((std::size_t{1} << tableBits_) - 1);
+  for (std::size_t i = 0; i < ways_; ++i) {
+    const Slot& other = table_[original ^ i];
+    if (other.owner == place.owner) return *victim = other;
+  }
+  *victim = Slot{};
+  victim->owner = place.owner;
+  return *victim;
+}
+
+void ContextPredictor::publish() {
+  if (!shared_) return;
+  // The prediction for the first byte after the split was already in progress when
+  // the workers split. Once it is finished, keep only one copy of the prefix table.
+  if (memory_) {
+    if (!shared_->prefix_) {
+      shared_->prefixMemory_ = std::move(memory_);
+      shared_->prefix_ = table_;
+    } else {
+      memory_.reset();
+      table_ = shared_->prefix_;
+    }
+  }
+  for (std::size_t i = 0; i < updates_.size(); ++i) {
+    if (i + 32 < updates_.size()) {
+      const auto& ahead = updates_[i + 32];
+      shared_->prefetch({ahead.index, ahead.owner});
+      __builtin_prefetch(&block_[ahead.slot], 1);
+    }
+    const auto& item = updates_[i];
+    Slot& row = block_[item.slot];
+    if (row.owner != item.owner) continue;
+    if (row.counters[0].count) {
+      auto& dest = shared_->findSlot({item.index, item.owner});
+      if (dest.counters[0].count <= row.counters[0].count) dest = row;
+    }
+    if (&row != firstHalf_) row.owner = 0;
+  }
+  updates_.clear();
+  // beginByte() has already opened the first slot of the next block.
+  if (firstHalf_)
+    updates_.push_back({static_cast<std::uint32_t>(next_.index),
+                        static_cast<std::uint32_t>(firstHalf_ - block_.data()), next_.owner});
 }
 
 // Upper and lower case letters differ in one bit, 0x20. To ignore case, let both share

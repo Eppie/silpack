@@ -17,6 +17,13 @@ class TopicForecast {
  public:
   TopicForecast() { chances_.fill(1.0f / 256); }
   void next(std::uint8_t byte, const EntryState& state);
+  /// Save the words from each completed block so other sections can learn their associations.
+  void clearAdditions() {
+    additions_.clear();
+    collecting_ = true;
+    newEntry_ = true;
+  }
+  void import(const TopicForecast& other);
   std::span<const float> chances() const { return chances_; }
   std::size_t support() const { return support_; }
   std::size_t favorite() const { return favorite_; }
@@ -37,7 +44,17 @@ class TopicForecast {
     float weight;
   };
 
+  struct Addition {
+    std::string spelling;
+    bool head;
+    bool newEntry;
+  };
+  std::vector<Addition> additions_;
+  bool collecting_ = false;
+  bool newEntry_ = true;
+
   void addWord();
+  void associate(const std::string& spelling, bool head);
   void start();
   void forecast();
 

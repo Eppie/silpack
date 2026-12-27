@@ -132,6 +132,31 @@ std::vector<Aspect> BlendedPredictor::secondLayerAspects() const {
   return aspects;
 }
 
+void BlendedPredictor::share(std::span<BlendedPredictor*> models) {
+  auto& base = *models[0];
+  for (const auto group : {&BlendedPredictor::matches_, &BlendedPredictor::plainTextMatches_}) {
+    for (std::size_t i = 0; i < (base.*group).size(); ++i) {
+      std::vector<MatchModel*> matches;
+      for (auto* p : models) matches.push_back(&(p->*group)[i]);
+      MatchModel::share(matches);
+    }
+  }
+  // Keep small tables and predictions of the local match models private.
+  for (std::size_t i = 0; i < base.contexts_.size(); ++i) {
+    const auto& c = base.contexts_[i];
+    const int bits = base.contextPredictors_[i].tableBits();
+    if (bits < 19 || c.name.starts_with("expected byte")) continue;
+    auto common = std::make_shared<ContextPredictor>(c.ignoresCase, std::min(24, bits + 4), 4);
+    for (auto* p : models) p->contextPredictors_[i].share(common);
+  }
+}
+
+void BlendedPredictor::publish(std::size_t from, std::size_t by) {
+  for (std::size_t i = from; i < matches_.size(); i += by) matches_[i].publish();
+  for (std::size_t i = from; i < plainTextMatches_.size(); i += by) plainTextMatches_[i].publish();
+  for (std::size_t i = from; i < contextPredictors_.size(); i += by) contextPredictors_[i].publish();
+}
+
 Probability BlendedPredictor::p1() const {
   return static_cast<Probability>(static_cast<double>(p_) * 4294967296.0);
 }

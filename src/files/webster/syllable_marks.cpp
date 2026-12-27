@@ -46,10 +46,20 @@ std::uint64_t kindOf(std::uint8_t letter) {
 
 class MarkModel {
  public:
-  void beginWord(ByteView word) {
+  void beginWord(ByteView word, ByteView following) {
     previousWord_ = std::exchange(word_, {});
     previousMarks_ = std::exchange(marks_, {});
     for (const std::uint8_t byte : word) word_ += static_cast<char>(simplify(byte));
+    // The pronunciation often has the same stress and syllable breaks, even when
+    // the spelling differs. Count its syllables and keep their marks in order.
+    accents_.clear();
+    syllable_ = 0;
+    if (following.size() > 2 && following[0] == ' ' && following[1] == '(') {
+      for (auto byte : following.subspan(2, std::min<std::size_t>(64, following.size() - 2))) {
+        if (byte == ')' || isTag(byte)) break;
+        if (const auto mark = markNumber(byte)) accents_ += static_cast<char>(mark);
+      }
+    }
     sinceMark_ = 0;
     hasMainAccent_ = false;
     isLikePrevious_ = true;
@@ -63,13 +73,16 @@ class MarkModel {
     begin(i);
     mark = coder.codeWith(model_, mark);
     marks_ += static_cast<char>(mark);
-    if (mark != kNoMark) sinceMark_ = 0;
+    if (mark != kNoMark) {
+      sinceMark_ = 0;
+      ++syllable_;
+    }
     if (mark == kMainAccent) hasMainAccent_ = true;
     return mark;
   }
 
  private:
-  static constexpr std::size_t kContexts = 18;
+  static constexpr std::size_t kContexts = 24;
 
   static std::uint8_t at(const std::string& text, std::size_t i) {
     return i < text.size() ? static_cast<std::uint8_t>(text[i]) : std::uint8_t{0};
@@ -92,6 +105,8 @@ class MarkModel {
     const std::uint64_t previous = isLikePrevious_ ? 1u + at(previousMarks_, i) : 0u;
     const bool nextIsLikePrevious = isLikePrevious_ && letter(i + 1) == at(previousWord_, i + 1);
 
+    const std::uint64_t accent = accents_.empty() ? 0 : 1u + at(accents_, syllable_);
+    const auto others = std::min<std::size_t>(accents_.size() - std::min(accents_.size(), syllable_), 5);
     const std::array<std::optional<std::uint64_t>, kContexts> contexts = {
         hashOf({letter(i), letter(i + 1), since}),
         around,
@@ -112,16 +127,26 @@ class MarkModel {
         hashOf({kinds, since, hasMainAccent_}),
         hashOf({kinds, left, hasMainAccent_}),
         hashOf({lastMarks, around}),
+        hashOf({accent, left, since}),
+        hashOf({accent, kinds, since}),
+        hashOf({accent, others, left, hasMainAccent_}),
+        hashOf({accent, around}),
+        hashOf({accent, since, letter(i), letter(i + 1)}),
+        hashOf({accent, hasMainAccent_, left, kinds >> 4}),
     };
-    const std::array<std::size_t, 3> aspects = {
+    const std::array<std::size_t, 4> aspects = {
         static_cast<std::size_t>((since * 16 + left) * 2 + hasMainAccent_),
         static_cast<std::size_t>(previous * 2 + nextIsLikePrevious),
         static_cast<std::size_t>(kinds >> 4 & 0xFF),
+        static_cast<std::size_t>(accent * 6 + others),
     };
     model_.begin(contexts, {}, aspects);
   }
 
-  BlendedSymbolModel model_{{.bits = 2, .contexts = kContexts, .aspects = {256, 10, 256}, .tableBits = 18}};
+  BlendedSymbolModel model_{
+      {.bits = 2, .contexts = kContexts, .aspects = {256, 10, 256, 30}, .tableBits = 18}};
+  std::size_t syllable_ = 0;
+  std::string accents_;
   std::string word_;
   std::string marks_;  // one number for each letter so far
   std::string previousWord_;
@@ -159,8 +184,9 @@ Bytes codeSyllableMarks(SymbolCoder& coder, ByteView plain, ByteView original) {
       isMarked = isMarkedElement(plain[i]);
       if (!isMarked) continue;
       const auto rest = plain.subspan(i + 1);
-      model.beginWord(
-          rest.first(static_cast<std::size_t>(std::find_if(rest.begin(), rest.end(), isTag) - rest.begin())));
+      const auto end = std::find_if(rest.begin(), rest.end(), isTag);
+      const auto length = static_cast<std::size_t>(end - rest.begin());
+      model.beginWord(rest.first(length), rest.subspan(length + (end != rest.end())));
     } else if (isMarked) {
       const std::uint32_t mark = text.size() < original.size() ? markNumber(original[text.size()]) : kNoMark;
       if (const std::uint32_t coded = model.code(coder, mark); coded != kNoMark) {

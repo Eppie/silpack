@@ -109,6 +109,43 @@ std::size_t SequenceNetwork::addOutput(std::size_t values) {
   return outputs_.size() - 1;
 }
 
+void SequenceNetwork::synchronize(std::span<SequenceNetwork*> networks, std::size_t worker,
+                                  std::size_t workers, std::size_t commonItems) {
+  if (networks.size() < 2) return;
+  const float scale = 1.0f / static_cast<float>(networks.size());
+  // Each worker handles disjoint ranges of weights in all networks. Use the same addition
+  // order regardless of scheduling, and take differences so unchanged weights stay exact.
+  auto average = [&](auto weights) {
+    const auto& first = weights(*networks.front());
+    const std::size_t end = first.size() * (worker + 1) / workers;
+    std::array<float, 512> delta;
+    for (std::size_t start = first.size() * worker / workers; start < end; start += delta.size()) {
+      const std::size_t count = std::min(end - start, delta.size());
+      std::fill_n(delta.data(), count, 0.0f);
+      const float* base = first.data() + start;
+      for (SequenceNetwork* network : networks.subspan(1)) {
+        const float* other = weights(*network).data() + start;
+        for (std::size_t i = 0; i < count; ++i) delta[i] += other[i] - base[i];
+      }
+      for (std::size_t i = 0; i < count; ++i) delta[i] = base[i] + scale * delta[i];
+      for (SequenceNetwork* network : networks)
+        std::copy_n(delta.data(), count, weights(*network).data() + start);
+    }
+  };
+  // Cell state, optimizer history and items first seen after the split are local.
+  if (commonItems) {
+    average([&](SequenceNetwork& n) { return std::span(n.items_.weights).first(commonItems * n.cells_); });
+    average([&](SequenceNetwork& n) { return std::span(n.items_.biases).first(commonItems); });
+  }
+  average([](SequenceNetwork& n) -> auto& { return n.fromTokens_.values; });
+  average([](SequenceNetwork& n) -> auto& { return n.fromCells_.values; });
+  average([](SequenceNetwork& n) -> auto& { return n.constant_.values; });
+  for (std::size_t i = 0; i < networks.front()->outputs_.size(); ++i) {
+    average([i](SequenceNetwork& n) -> auto& { return n.outputs_[i].weights; });
+    average([i](SequenceNetwork& n) -> auto& { return n.outputs_[i].biases; });
+  }
+}
+
 void SequenceNetwork::advance(std::span<const std::uint32_t> tokens) {
   if (stepsMade_ == steps_.size()) learnFromSteps();
   const std::size_t n = cells_;

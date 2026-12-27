@@ -25,6 +25,16 @@ class ContextPredictor {
   /// which is a power of 2.
   ContextPredictor(bool ignoresCase, int tableBits, std::size_t ways = 2);
 
+  // Exchange sparse observations between parallel parts of a file. During one
+  // block every worker reads the shared history and trains its own table. Only
+  // between blocks are the new observations published, in a fixed order.
+  void share(std::shared_ptr<ContextPredictor> previous) {
+    shared_ = std::move(previous);
+    block_.resize(kBlockSlots);
+  }
+  int tableBits() const { return tableBits_; }
+  void publish();
+
   /// Sets the context of the next byte, and asks for the memory that it needs. Doing this for
   /// all predictors before beginning the byte lets the slow memory accesses overlap. No
   /// context means no opinion.
@@ -65,6 +75,7 @@ class ContextPredictor {
   };
   Place locate(std::uint64_t key) const;
   Slot& findSlot(Place place);
+  Slot& findSharedSlot(Place place);
   /// Asks for the memory of the slots that `place` may use.
   void prefetch(Place place) const;
 
@@ -79,6 +90,17 @@ class ContextPredictor {
   };
   std::unique_ptr<void, Free> memory_;
   Slot* table_;
+  struct Note {
+    std::uint32_t index;
+    std::uint32_t slot;
+    std::uint16_t owner;
+  };
+  std::shared_ptr<ContextPredictor> shared_;
+  std::vector<Note> updates_;
+  static constexpr std::size_t kBlockSlots = 32768;
+  std::vector<Slot> block_;
+  std::unique_ptr<void, Free> prefixMemory_;
+  Slot* prefix_ = nullptr;
   std::optional<std::uint64_t> context_;
   Place next_;                     // of the half byte that comes next
   std::uint32_t partialByte_ = 1;  // the bits so far, after a leading 1

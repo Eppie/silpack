@@ -24,6 +24,7 @@ class EntryState {
   /// Takes in the byte that the history just took in.
   void next(std::uint8_t byte);
 
+  WordList& dictionary() { return knownWords_; }
   const History& history() const { return history_; }
   const EnglishWords& words() const { return words_; }
 
