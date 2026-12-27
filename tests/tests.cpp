@@ -27,6 +27,7 @@
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/value_history.h"
 #include "files/all_formats.h"
+#include "files/dickens/word_classes.h"
 #include "files/dickens/word_codes.h"
 #include "files/mozilla/deflate.h"
 #include "files/mozilla/picture_coder.h"
@@ -102,6 +103,10 @@ bool forwardLabels() {
 
 bool dickensWords() {
   using namespace silpack::dickens;
+  // One common word, two words to classify, a double occurrence, and a single one.
+  const auto groups = classifyWords({0, 1, 2, 3, 4, 0, 1, 2, 3, 0, 1, 2, 0}, 5, 4, 1);
+  if (groups[0] != 4 || groups[1] >= 2 || groups[2] >= 2 || groups[3] != 2 || groups[4] != 3)
+    return false;
   // More recurring words than can have codes of their own.
   Bytes text;
   for (int pass = 0; pass < 3; ++pass) {
@@ -112,7 +117,7 @@ bool dickensWords() {
       text.push_back(' ');
     }
   }
-  const std::string suffix = "Unusual words, aab  Aab! Aac's Faraway";
+  const std::string suffix = "Unusual words, aab  Aab! Aac's Faraway.\n\"Faraway,\" said Aab.";
   text.insert(text.end(), suffix.begin(), suffix.end());
   text.insert(text.end(), {kCapital, kEscape, kCodeStart, 0xFF});
   const auto coded = encodeWords(text);

@@ -43,6 +43,23 @@ void appendNumber(std::size_t number, Bytes& out) {
   }
 }
 
+// Punctuation tokens separate phrases for the classifier. They are never
+// emitted as word numbers, so the decoder still sees the original punctuation.
+std::uint32_t boundary(std::uint8_t c, std::uint32_t pending) {
+  switch (c) {
+    case ',': return 1;
+    case ':':
+    case ';': return 2;
+    case '.':
+    case '?':
+    case '!': return 3;
+    case '\n': return 4;
+    case '"': return pending ? 6 : 5;
+    case '-': return 7;
+    default: return pending;
+  }
+}
+
 // The words known so far, by class, in the order they came.
 struct Lexicon {
   std::vector<std::vector<std::string>> members = std::vector<std::vector<std::string>>(kClasses + kSingles);
@@ -55,30 +72,31 @@ Bytes encodeWords(ByteView text) {
   // The words, as numbers.
   std::unordered_map<std::string, std::uint32_t> numbers;
   std::vector<std::string> keys;
+  // Reserve the low numbers for boundaries. A run of punctuation marks
+  // contributes a single boundary, leaving adjacent words in a phrase together.
+  constexpr std::uint32_t kBoundaries = 7;
   std::vector<std::uint32_t> words;
+  std::vector<std::uint32_t> series;
+  std::uint32_t pending = 0;
   for (std::size_t i = 0; i < text.size(); ++i) {
-    if (!startsWord(text, i)) continue;
+    if (!startsWord(text, i)) {
+      pending = boundary(text[i], pending);
+      continue;
+    }
     std::size_t end = i;
     while (end < text.size() && isLetter(text[end])) ++end;
     std::string word(text.begin() + static_cast<std::ptrdiff_t>(i), text.begin() + static_cast<std::ptrdiff_t>(end));
     if (hasCapital(word)) word[0] = static_cast<char>(word[0] | 0x20);
     const auto [found, isNew] = numbers.try_emplace(word, static_cast<std::uint32_t>(keys.size()));
     if (isNew) keys.push_back(word);
+    if (pending) series.push_back(pending - 1);
+    pending = 0;
+    series.push_back(found->second + kBoundaries);
     words.push_back(found->second);
     i = end - 1;
   }
-  std::vector<std::uint8_t> classOf = classifyWords(words, keys.size(), kLiteralClass, kSingles);
-  // Leave a gap between the learned groups and the common words. A spelling
-  // in that gap never competes for probability on a later occurrence.
-  std::vector<unsigned> count(keys.size());
-  for (const auto word : words) ++count[word];
-  for (std::size_t i = 0; i < keys.size(); ++i) {
-    if (classOf[i] >= kLiteralClass) {
-      ++classOf[i];
-    } else if (count[i] == 1) {
-      classOf[i] = kLiteralClass;
-    }
-  }
+  const std::vector<std::uint8_t> classOf =
+      classifyWords(series, keys.size() + kBoundaries, kClasses, kSingles);
 
   Bytes out;
   out.reserve(text.size());
@@ -96,7 +114,7 @@ Bytes encodeWords(ByteView text) {
     while (end < text.size() && isLetter(text[end])) ++end;
     const std::uint32_t number = words[next++];
     const std::string& key = keys[number];
-    const std::size_t cls = classOf[number];
+    const std::size_t cls = classOf[number + kBoundaries];
     std::vector<std::string>& members = lexicon.members[cls];
     if (place[number] == SIZE_MAX && cls != kLiteralClass && members.size() == kMaxMembers) {
       out.insert(out.end(), text.begin() + static_cast<std::ptrdiff_t>(i), text.begin() + static_cast<std::ptrdiff_t>(end));

@@ -9,6 +9,11 @@ namespace silpack::dickens {
 namespace {
 
 constexpr int kRounds = 6;
+// Ranking a word requires scoring its whole class. Penalize the expected
+// number of comparisons as well as the log loss of the class pairs.
+constexpr double kComparisonCost = 0.00025;
+// Count once-only and twice-used words separately from the learned classes.
+constexpr std::size_t kRare = 2;
 
 // x log x, the building block of the likelihood of the text under a model of class pairs.
 double xlogx(double x) { return x > 0 ? x * std::log(x) : 0.0; }
@@ -27,9 +32,19 @@ std::vector<std::uint8_t> classifyWords(const std::vector<std::uint32_t>& words,
   std::stable_sort(byCount.begin(), byCount.end(), [&](std::uint32_t a, std::uint32_t b) { return counts[a] > counts[b]; });
 
   const std::size_t all = classes + singles;
+  const std::size_t fixed = std::min(kRare, classes - 1);
+  const std::size_t learned = classes - fixed;
   std::vector<std::uint8_t> classOf(vocabulary);
   for (std::size_t rank = 0; rank < vocabulary; ++rank) {
-    classOf[byCount[rank]] = static_cast<std::uint8_t>(rank < singles ? classes + rank : rank % classes);
+    const auto word = byCount[rank];
+    const auto count = static_cast<std::size_t>(counts[word]);
+    std::size_t group = rank % learned;
+    if (rank < singles) {
+      group = classes + rank;
+    } else if (count > 0 && count <= fixed) {
+      group = classes - count;
+    }
+    classOf[word] = static_cast<std::uint8_t>(group);
   }
 
   // The neighbors of each word, with how often they follow or precede it.
@@ -55,10 +70,13 @@ std::vector<std::uint8_t> classifyWords(const std::vector<std::uint32_t>& words,
   for (std::size_t i = 0; i + 1 < words.size(); ++i) ++pairCounts[classOf[words[i]] * all + classOf[words[i + 1]]];
   for (std::size_t w = 0; w < vocabulary; ++w) classCounts[classOf[w]] += counts[w];
 
+  std::vector<double> members(all);
+  for (auto group : classOf) ++members[group];
   std::vector<double> toAfter(all), toBefore(all);
   for (int round = 0; round < kRounds; ++round) {
     for (std::size_t rank = singles; rank < vocabulary; ++rank) {
       const std::uint32_t w = byCount[rank];
+      if (counts[w] <= static_cast<double>(fixed)) break;
       std::fill(toAfter.begin(), toAfter.end(), 0.0);
       std::fill(toBefore.begin(), toBefore.end(), 0.0);
       double self = 0.0;
@@ -73,11 +91,12 @@ std::vector<std::uint8_t> classifyWords(const std::vector<std::uint32_t>& words,
         }
         pairCounts[c * all + c] += sign * self;
         classCounts[c] += sign * counts[w];
+        members[c] += sign;
       };
       move(classOf[w], -1.0);
       double bestGain = -1e300;
       std::size_t best = 0;
-      for (std::size_t c = 0; c < classes; ++c) {
+      for (std::size_t c = 0; c < learned; ++c) {
         double gain = 0.0;
         for (std::size_t d = 0; d < all; ++d) {
           if (d == c) continue;
@@ -87,6 +106,9 @@ std::vector<std::uint8_t> classifyWords(const std::vector<std::uint32_t>& words,
         const double within = toAfter[c] + toBefore[c] + self;
         gain += xlogx(pairCounts[c * all + c] + within) - xlogx(pairCounts[c * all + c]);
         gain -= 2.0 * (xlogx(classCounts[c] + counts[w]) - xlogx(classCounts[c]));
+        // Adding one member increases the cost on old occurrences as well as
+        // adding the new word's own occurrences. The constant term cancels.
+        gain -= kComparisonCost * (classCounts[c] + members[c] * counts[w]);
         if (gain > bestGain) {
           bestGain = gain;
           best = c;
