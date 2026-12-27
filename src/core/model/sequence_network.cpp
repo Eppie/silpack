@@ -21,7 +21,7 @@ constexpr float kFirstKeepBias = 1.0f;
 constexpr float kMaxInput = 20.0f;
 constexpr float kMinLogit = -30.0f;
 
-// Multiply one or two rows by the same vector. Keep the same four partial
+// Multiply several rows by the same vector. Keep the same four partial
 // sums and reduction order for each row. The vector length is a multiple of 16.
 template <std::size_t Rows>
 std::array<float, Rows> dotProducts(std::array<const float*, Rows> rows, const float* x, std::size_t count) {
@@ -240,8 +240,16 @@ std::span<const float> SequenceNetwork::forecast(std::size_t output) {
   lastOutput_ = output;
   const Output& o = outputs_[output];
   float* const p = chances_.data();
-  for (std::size_t i = 0; i < o.values; ++i)
-    p[i] = dotProducts<1>({&o.weights[i * cells_]}, state_.data(), cells_)[0] + o.biases[i];
+  // Reuse each load of the recurrent state across four output rows.
+  std::size_t at = 0;
+  for (; at + 4 <= o.values; at += 4) {
+    const float* row = o.weights.data() + at * cells_;
+    const auto scores =
+        dotProducts<4>({row, row + cells_, row + 2 * cells_, row + 3 * cells_}, state_.data(), cells_);
+    for (std::size_t i = 0; i < 4; ++i) p[at + i] = scores[i] + o.biases[at + i];
+  }
+  for (; at < o.values; ++at)
+    p[at] = dotProducts<1>({&o.weights[at * cells_]}, state_.data(), cells_)[0] + o.biases[at];
   const float highest = *std::max_element(p, p + o.values);
   for (std::size_t i = 0; i < o.values; ++i) p[i] = exponential(std::max(p[i] - highest, kMinLogit));
   float sum = 0.0f;
