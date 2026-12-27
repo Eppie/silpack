@@ -18,6 +18,7 @@
 #include "core/model/context_predictor.h"
 #include "core/model/match_model.h"
 #include "core/model/review_network.h"
+#include "core/symbols/value_history.h"
 #include "files/all_formats.h"
 #include "files/mozilla/deflate.h"
 #include "files/mozilla/picture_coder.h"
@@ -151,6 +152,32 @@ bool replay() {
     changed |= !std::ranges::equal(a.chances(), expected);
   }
   return changed;
+}
+
+// Each alphabet takes a different number of bits. Exercise the last symbol
+// and all its prefixes, as well as replacement of a context's older values.
+bool fieldHistory() {
+  using silpack::ValueHistory;
+  constexpr std::array<std::uint64_t, 4> clues = {13, 67, 91, 127};
+  for (const int bits : {1, 3, 5, 8}) {
+    const std::uint32_t count = 1u << bits;
+    const std::vector<float> forecast(count, 1.0f / static_cast<float>(count));
+    ValueHistory history;
+    float inputs[2]{};
+    for (unsigned i = 0; i < 300; ++i) {
+      history.begin(clues, forecast);
+      const auto value = i < 80 ? i % count : count - 1;
+      std::uint32_t prefix = 1;
+      for (int left = bits; left > 0; --left) {
+        history.predict(inputs, prefix, left);
+        if (!(inputs[1] >= -1 && inputs[1] <= 1)) return false;
+        if (i == 299 && !(inputs[1] > 0)) return false;
+        prefix = 2 * prefix + ((value >> (left - 1)) & 1);
+      }
+      history.update(value);
+    }
+  }
+  return true;
 }
 
 bool sharedWeights() {
@@ -363,6 +390,7 @@ int main(int argc, char** argv) {
     check(sharedMatches(), "matches across block boundaries");
     check(sharedCounters(), "shared counters with a pending byte");
     check(replay(), "repeatable review of past training windows");
+    check(fieldHistory(), "whole-value history at multiple field widths");
     check(sharedWeights(), "weight averaging in different worker orders");
 
     check(pngFilters(), "PNG filters and original Deflate block");

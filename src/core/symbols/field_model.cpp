@@ -25,7 +25,7 @@ constexpr float kMinProbability = 1.0f / (1 << 20);
 constexpr int kRefinerBits = 16;
 constexpr std::size_t kGuessInputs = 2;
 constexpr std::size_t kForecastInputs = 2;
-constexpr std::size_t kCorrectionInputs = 2;
+constexpr std::size_t kCorrectionInputs = 4;
 constexpr int kCorrectionBits = 22;
 constexpr std::size_t kGuessPatterns = 32;  // which of the first five guesses there are
 
@@ -84,6 +84,7 @@ void FieldModel::begin(const Situation& situation, std::span<const float> foreca
     for (auto set : situation.sets) clues_.push_back(hashOf({clues_.size(), set}));
     for (auto key : situation.contexts) clues_.push_back(hashOf({clues_.size(), key}));
     active_.resize(clues_.size());
+    if (!forecast_.empty()) values_.begin(clues_, forecast_);
   }
   mainContexts_ = {contexts[0], contexts[1]};
 
@@ -143,6 +144,10 @@ void FieldModel::predict() {
     readForecast(next);
     if (options_.correctForecast) {
       correctForecast(next);
+      if (!forecast_.empty())
+        values_.predict(next + kForecastInputs + 2, partial_, bitsLeft);
+      else
+        next[kForecastInputs + 2] = next[kForecastInputs + 3] = 0;
       next += kCorrectionInputs;
     }
     next += kForecastInputs;
@@ -230,6 +235,7 @@ void FieldModel::update(int bit) {
 void FieldModel::end() {
   // ContextPredictor expects whole bytes: the symbol makes up the top bits.
   const auto byte = static_cast<std::uint8_t>(partial_ << (8 - options_.bits));
+  if (options_.correctForecast && !forecast_.empty()) values_.update(partial_ - (1u << options_.bits));
   for (ContextPredictor& context : contexts_) context.endByte(byte);
 }
 

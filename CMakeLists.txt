@@ -42,6 +42,7 @@ add_library(silpack_core
   src/core/symbols/blended_symbol_model.cpp
   src/core/symbols/candidate_scorer.cpp
   src/core/symbols/field_model.cpp
+  src/core/symbols/value_history.cpp
   src/core/symbols/guided_model.cpp
   src/core/symbols/number_model.cpp
   src/core/symbols/symbol_model.cpp

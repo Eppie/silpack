@@ -14,6 +14,7 @@
 #include "core/model/mixer.h"
 #include "core/model/refiner.h"
 #include "core/symbols/candidate_scorer.h"
+#include "core/symbols/value_history.h"
 
 namespace silpack {
 
@@ -83,6 +84,7 @@ class FieldModel {
   std::vector<Correction> corrections_;
   std::vector<std::uint64_t> clues_;
   std::vector<Correction*> active_;
+  ValueHistory values_;
   float corrected_ = 0.5f;
   void end();
   std::size_t bitSlot(std::size_t set) const { return (set << options_.bits) + partial_; }
