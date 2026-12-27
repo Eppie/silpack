@@ -32,6 +32,7 @@ add_library(silpack_core
   src/core/model/blended_predictor.cpp
   src/core/model/byte_network.cpp
   src/core/model/context_predictor.cpp
+  src/core/model/dense_layer.cpp
   src/core/model/match_model.cpp
   src/core/model/mixer.cpp
   src/core/model/mixer_layer.cpp
@@ -92,8 +93,10 @@ add_library(silpack_files
   src/files/mr/local_least_squares.cpp
   src/files/mr/logistic_mixture.cpp
   src/files/mr/mr_format.cpp
+  src/files/mr/noise_network.cpp
   src/files/mr/pixel_network.cpp
   src/files/mr/scanner.cpp
+  src/files/mr/simulated_scan.cpp
   src/files/mr/slice_coder.cpp
   src/files/mr/split_model.cpp
   src/files/mr/wave_forecaster.cpp

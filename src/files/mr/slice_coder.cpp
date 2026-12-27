@@ -19,6 +19,7 @@ constexpr std::array<LocalLeastSquares::Options, 5> kFits = {{
     {.neighbors = 80, .fade = 0.90f, .shareOfPast = 0.3f},
 }};
 
+constexpr std::size_t kLessons = 20000;
 constexpr std::size_t kBlankNeighbors = 24;  // a pixel is blank if this many before it are 0
 
 constexpr std::size_t kErrorRows = 3;
@@ -106,9 +107,12 @@ SliceCoder::SliceCoder(SymbolCoder& coder, const ImageLayout& layout, std::size_
       waves_(layout.width),
       records_(WaveForecaster::kForecasts + kFits.size(), Record(layout.width)),
       forecasts_(records_.size()),
+      noise_(layout.placement, layout.width,
+             std::max<std::size_t>(pixels / (layout.width * layout.height), 1),
+             pixels < layout.width * layout.height ? 0 : kLessons),
       network_(layout.width, layout.height, pixels, records_.size()),
       ranges_(records_.size() + 1),
-      split_(ranges_.size()) {
+      split_(ranges_.size() + 1) {
   for (const auto& options : kFits) fits_.emplace_back(options, layout.width, layout.height);
 }
 
@@ -121,6 +125,8 @@ void SliceCoder::code(std::span<std::uint16_t> slice) {
     for (LocalLeastSquares& fit : fits_) fit.beginRow(y);
     for (std::size_t x = 0; x < width_ && y * width_ + x < slice.size(); ++x) {
       std::uint16_t& pixel = slice[y * width_ + x];
+      const Origin origin = scanner_.findOrigin(slice_, y, x);
+      noise_.visit(network_.pixel(y, x), y, x, origin);
       if (isBlank(network_.pixel(y, x))) {
         pixel = static_cast<std::uint16_t>(codeBlank(pixel, x));
         network_.skip(y, x, pixel);
@@ -128,7 +134,7 @@ void SliceCoder::code(std::span<std::uint16_t> slice) {
         for (Record& record : records_) record.skip(y, x);
       } else {
         blankRun_ = 0;
-        pixel = static_cast<std::uint16_t>(codePixel(pixel, y, x));
+        pixel = static_cast<std::uint16_t>(codePixel(pixel, y, x, origin));
       }
     }
   }
@@ -147,9 +153,8 @@ std::uint32_t SliceCoder::codeBlank(std::uint32_t value, std::size_t x) {
   return static_cast<std::uint32_t>(afterBlank_.code(coder_, value)) % limit_;
 }
 
-std::uint32_t SliceCoder::codePixel(std::uint32_t value, std::size_t y, std::size_t x) {
+std::uint32_t SliceCoder::codePixel(std::uint32_t value, std::size_t y, std::size_t x, const Origin& origin) {
   const float* const at = network_.pixel(y, x);
-  const Origin origin = scanner_.findOrigin(slice_, y, x);
   const WaveForecaster::Forecasts waves = waves_.predict(at, origin);
   float averageError = 0.0f;
   for (std::size_t i = 0; i < records_.size(); ++i) {
@@ -180,6 +185,15 @@ std::uint32_t SliceCoder::codePixel(std::uint32_t value, std::size_t y, std::siz
 // where: both sides of a split are about as likely.
 std::uint32_t SliceCoder::codeInRange(std::uint32_t value, const LogisticMixture& expected) {
   std::fill(ranges_.begin(), ranges_.end(), Range{});
+  // The simulated scan predicts only the dark parts of a slice. In bright areas, or after a split
+  // that rules out all the values the model knows, it has no opinion.
+  const float trust = std::clamp((40.0f - network_.forecast()) * 0.1f, 0.0f, 1.0f);
+  NoiseNetwork::Chances cumulative{};
+  if (trust > 0.0f) {
+    const auto chances = noise_.expect();
+    for (std::size_t i = 1; i < cumulative.size(); ++i) cumulative[i] = cumulative[i - 1] + chances[i - 1];
+  }
+  Range dark;
   std::uint32_t low = 0;
   std::uint32_t high = limit_;
   situation_.node = 1;
@@ -188,9 +202,12 @@ std::uint32_t SliceCoder::codeInRange(std::uint32_t value, const LogisticMixture
     for (std::size_t i = 0; i < records_.size(); ++i) ranges_[i].belowSplit = records_[i].below(split);
     ranges_.back().belowSplit = expected.below(static_cast<float>(split) - 0.5f);
     for (std::size_t i = 0; i < ranges_.size(); ++i) split_.opinions()[i] = ranges_[i].logit();
+    dark.belowSplit = split < cumulative.size() ? cumulative[split] : dark.belowHigh;
+    split_.opinions().back() = split < cumulative.size() ? dark.logit() * trust : 0.0f;
     split_.begin(situation_);
     const auto bit = static_cast<int>(coder_.codeWith(split_, value >= split));
     for (Range& range : ranges_) range.narrow(bit);
+    dark.narrow(bit);
     (bit ? low : high) = split;
     situation_.node = situation_.node * 2 + static_cast<std::size_t>(bit);
     if (situation_.node >= SplitModel::kNodes) {
