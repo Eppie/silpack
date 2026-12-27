@@ -3,25 +3,18 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/model/logistic.h"
 #include "files/sao/angles.h"
 
 namespace silpack::sao {
 namespace {
 
+constexpr std::array<float, 8> kSizes = {5, 8, 12, 16, 20, 30, 60, 150};
+constexpr std::size_t kHidden = 96;
+constexpr float kRate = 0.0015f;
+constexpr int kLessons = 4;
 constexpr std::int32_t kZero = 1 << (MotionModel::kBits - 1);
-
-constexpr double kFirstWidth = 25.0;
-constexpr double kTail = 6.0;             // how much less far-off values count
-constexpr double kMaxExamples = 3000.0;   // for a width. Older ones are forgotten gradually
-constexpr double kPriorExamples = 6.0;    // how much a more general width counts
-constexpr double kRidge = 20.0;           // keeps the weights of a flow small at first
-constexpr int kSolveEvery = 64;
-constexpr double kMaxShapeTotal = 60000.0;
-
-constexpr std::size_t kLetters = MotionModel::kKinds;
-constexpr std::size_t kDigits = 11;
-constexpr std::size_t kBrightnesses = 12;
-constexpr std::size_t kBands = 37;
+constexpr double kStepsPerUnit = 2147483648.0 * kPi / (180 * 3600000.0);
 
 std::size_t letterOf(std::uint8_t letter) {
   switch (letter) {
@@ -36,6 +29,11 @@ std::size_t letterOf(std::uint8_t letter) {
   }
 }
 
+float density(float z) {
+  const float small = logistic(-std::min(std::abs(z), 60.0f));
+  return small * (1 - small);
+}
+
 }  // namespace
 
 std::uint32_t MotionModel::toCode(SignedNumber motion) {
@@ -47,208 +45,190 @@ SignedNumber MotionModel::fromCode(std::uint32_t code) {
   return {.value = fromZero + (fromZero < 0), .isMinusZero = fromZero == -1};
 }
 
-double MotionModel::Flow::at(const Terms& terms) const {
-  double sum = 0;
-  for (std::size_t i = 0; i < kTerms; ++i) sum += weights[i] * terms[i];
-  return sum;
-}
+MotionModel::MotionModel()
+    : network_({kInputs, kHidden, kHidden, 6 * kGroups}, 1),
+      next_(network_.makeShard(1)),
+      batch_(network_.makeShard(kBatch)),
+      history_(kHistory) {}
 
-void MotionModel::Flow::learn(const Terms& terms, double target, double importance) {
-  for (std::size_t i = 0; i < kTerms; ++i) {
-    const double scaled = terms[i] * importance;
-    for (std::size_t j = 0; j <= i; ++j) products[i][j] += scaled * terms[j];
-    targets[i] += scaled * target;
-  }
-  if (++examples % kSolveEvery == 0) solve();
-}
-
-// Solves products * weights = targets, by splitting the matrix into a triangular one times its
-// mirror image.
-void MotionModel::Flow::solve() {
-  std::array<Terms, kTerms> l{};
-  for (std::size_t i = 0; i < kTerms; ++i) {
-    for (std::size_t j = 0; j <= i; ++j) {
-      double sum = products[i][j] + (i == j ? kRidge : 0.0);
-      for (std::size_t k = 0; k < j; ++k) sum -= l[i][k] * l[j][k];
-      l[i][j] = i == j ? std::sqrt(sum) : sum / l[j][j];
-    }
-  }
-  for (std::size_t i = 0; i < kTerms; ++i) {
-    double sum = targets[i];
-    for (std::size_t k = 0; k < i; ++k) sum -= l[i][k] * weights[k];
-    weights[i] = sum / l[i][i];
-  }
-  for (std::size_t i = kTerms; i-- > 0;) {
-    double sum = weights[i];
-    for (std::size_t k = i + 1; k < kTerms; ++k) sum -= l[k][i] * weights[k];
-    weights[i] = sum / l[i][i];
-  }
-}
-
-MotionModel::Shape::Shape() {
-  for (std::size_t i = 0; i < kBins; ++i) {
-    // A distribution with long tails to start with.
-    const double position = (static_cast<double>(i) + 0.5) / (kBins / 2) - 1;
-    const double x = position / (1 - std::abs(position));
-    const double density = 1 / ((1 + x * x / kTail) * (1 + x * x / kTail));
-    weights_[i] = 100 * density / ((1 - std::abs(position)) * (1 - std::abs(position))) + 0.1;
-  }
-  addUp();
-}
-
-void MotionModel::Shape::addUp() {
-  total_ = 0;
-  for (const double weight : weights_) total_ += weight;
-  double sum = 0;
-  for (std::size_t i = 0; i < kBins; ++i) {
-    below_[i] = static_cast<float>(sum / total_);
-    sum += weights_[i];
-  }
-  below_[kBins] = 1.0f;
-}
-
-double MotionModel::Shape::toBins(double x) { return (x / (1 + std::abs(x)) + 1) * (kBins / 2); }
-
-float MotionModel::Shape::below(double x) const {
-  const double position = toBins(x);
-  const auto bin = std::min(static_cast<std::size_t>(position), kBins - 1);
-  const auto rest = static_cast<float>(position - static_cast<double>(bin));
-  return below_[bin] + (below_[bin + 1] - below_[bin]) * rest;
-}
-
-void MotionModel::Shape::learn(double x) {
-  // The value and its mirror image, each spread over the bins around it.
-  for (const double side : {x, -x}) {
-    const auto bin = static_cast<std::ptrdiff_t>(toBins(side));
-    for (std::ptrdiff_t i = -1; i <= 1; ++i) {
-      const auto at = static_cast<std::size_t>(std::clamp<std::ptrdiff_t>(bin + i, 0, kBins - 1));
-      weights_[at] += i == 0 ? 0.25 : 0.125;
-    }
-  }
-  if (total_ > kMaxShapeTotal) {
-    for (double& weight : weights_) weight *= 0.5;
-  }
-  addUp();
-}
-
-float MotionModel::MotionExpectation::below(std::int32_t code) const {
-  // Each number stands for everything that is rounded to it. For the two zeros, that is only half
-  // as much.
+float MotionModel::Distribution::below(std::int32_t code) const {
+  // The counts of motions fit two stages of rounding, first to an integer in
+  // units of 2^-31 radians per year, then to one of the decimal numbers in the
+  // file. Count the integers below the boundary. An exact zero is positive.
   const std::int32_t fromZero = code - kZero;
   const double edge = fromZero > 0 ? fromZero - 0.5 : fromZero == 0 ? 0.0 : fromZero + 0.5;
-  // The counts of motions fit two rounds of rounding, first in units of 2^-31
-  // radians per year, then to one of the decimal numbers in the file. Count the
-  // integers that would round to less than the code. An exact zero is positive.
-  constexpr double kPerThousandth = 2147483648.0 * kPi / (180 * 3600000.0);
-  const double steps = kPerThousandth * (unit != 1.0 ? 1.5 : 1.0);
-  const double boundary = (std::ceil(edge * steps) - 0.5) / steps;
-  return shape->below((boundary * unit - center) / width);
+  const double boundary = (std::ceil(edge * steps) - 0.5) / steps * unit;
+  double p = 0;
+  for (std::size_t i = 0; i < kGroups; ++i) {
+    const double z = (boundary - center[i]) * precision[i];
+    p += weight[i] * logistic(static_cast<float>(std::clamp(z, -60.0, 60.0)));
+  }
+  return static_cast<float>(std::min(p, 1.0));
 }
 
-MotionModel::MotionModel() {
-  for (std::size_t i = 0; i < 2; ++i) {
-    byKind_[i].resize(kLetters);
-    byStar_[i].resize(kLetters * kDigits * kBrightnesses);
-    byPlace_[i].resize(kLetters * kBands);
+MotionModel::Groups MotionModel::interpret(std::span<const float> output) {
+  Groups groups;
+  float total = 0;
+  for (std::size_t i = 0; i < kGroups; ++i) {
+    Group& group = groups[i];
+    const float b = kSizes[i];
+    const auto values = output.subspan(i * 6, 6);
+    group.weight = exponential(std::clamp(values[0], -20.0f, 20.0f));
+    total += group.weight;
+    group.across = b * values[1];
+    group.down = b * values[2];
+    group.precisionAcross = exponential(-std::clamp(values[3], -3.0f, 4.0f)) / b;
+    group.precisionDown = exponential(-std::clamp(values[4], -3.0f, 4.0f)) / b;
+    group.slope = values[5];
   }
-  bySurprise_.resize(kLetters * kSurprises);
+  for (Group& group : groups) group.weight /= total;
+  return groups;
 }
 
 void MotionModel::begin(const Star& star) {
-  kind_ = letterOf(star.spectrum[0]);
-  const std::uint8_t digit = star.spectrum[1];
-  const std::size_t subtype = digit >= '0' && digit <= '9' ? digit - std::size_t{'0'} : 10;
-  const auto brightness = static_cast<std::size_t>(std::clamp((star.magnitude - 450) / 50, 0, 11));
-  const double declination = static_cast<double>(star.declination) / kRightAngle * (kPi / 2);
-  const auto band = static_cast<std::size_t>(star.declination + kRightAngle) / (5 * 360000);
-
-  // The terms are products of simple waves in both directions.
-  const double sineDec = sine(declination);
-  const double cosineDec = cosine(declination);
+  auto& example = history_[count_ % kHistory];
+  auto& in = example.inputs;
+  in.fill(0);
+  const double dec = static_cast<double>(star.declination) / kRightAngle * (kPi / 2);
   double turn = static_cast<double>(star.rightAscension) / kFullCircle * 2 * kPi;
-  // sine() and cosine() take up to a right angle.
   const double sign = turn > kPi / 2 && turn <= 3 * kPi / 2 ? -1 : 1;
   turn = turn <= kPi / 2 ? turn : turn <= 3 * kPi / 2 ? turn - kPi : turn - 2 * kPi;
-  const double sineRa = sign * sine(turn);
-  const double cosineRa = sign * cosine(turn);
-  const std::array<double, 5> waves = {1, cosineRa, sineRa, cosineRa * cosineRa - sineRa * sineRa,
-                                       2 * sineRa * cosineRa};
-  for (std::size_t i = 0; i < waves.size(); ++i) {
-    terms_[3 * i] = waves[i];
-    terms_[3 * i + 1] = waves[i] * sineDec;
-    terms_[3 * i + 2] = waves[i] * cosineDec;
-  }
-
-  unitRa_ = 1.5 * std::max(cosineDec, 0.001);
+  const auto a = static_cast<float>(sign * sine(turn));
+  const auto b = static_cast<float>(sign * cosine(turn));
+  const auto c = static_cast<float>(sine(dec));
+  const auto d = static_cast<float>(cosine(dec));
+  const auto mag = static_cast<float>(star.magnitude);
+  // Absolute height above the Galactic plane, as a fraction of distance.
+  const float height = std::abs(c * 0.4602f - d * (b * 0.8676f + a * 0.1884f));
+  in[0] = a;
+  in[1] = b;
+  in[2] = c;
+  in[3] = d;
+  in[4] = a * b * 2;
+  in[5] = b * b - a * a;
+  in[6] = height;
+  in[7] = exponential(-8 * height);
+  in[8] = std::clamp((mag - 800) / 100, -4.0f, 4.0f);
+  in[9] = std::clamp((mag - 700) / 150, -5.0f, 5.0f);
+  in[10] = a * d;
+  in[11] = b * d;
+  in[12] = c * a;
+  in[13] = c * b;
+  in[14] = std::clamp((mag - 900) / 50, -1.0f, 1.0f);
+  // Rounded brightnesses help tell which catalog measured the star.
+  in[52] = star.magnitude % 100 == 0;
+  in[53] = star.magnitude % 50 == 0;
+  in[54] = star.magnitude > 1100;
+  in[55] = mag == 900;
+  in[56] = std::clamp((mag - 985) / 30, -1.0f, 1.0f);
+  in[57] = std::clamp((mag - 750) / 50, -1.0f, 1.0f);
+  in[58] = c * c;
+  in[59] = std::sqrt(height);
+  // The letter and digit give the temperature, in broad groups.
+  kind_ = letterOf(star.spectrum[0]);
+  const auto number = star.spectrum[1];
+  const auto type = number >= '0' && number <= '9' ? number - '0' : 0;
+  const float temp =
+      kind_ == 0 || kind_ == 7 ? 0 : static_cast<float>(10 * static_cast<int>(kind_) + type - 35) / 10;
+  in[60] = temp;
+  in[61] = std::max(0.0f, temp - 1);
+  in[62] = std::min(0.0f, temp + 1);
+  in[63] = static_cast<float>(type) / 5 - 1;
   surprise_ = 0;
-  for (std::size_t i = 0; i < 2; ++i) {
-    widths_[i] = {&byKind_[i][kind_], &byStar_[i][(kind_ * kDigits + subtype) * kBrightnesses + brightness],
-                  &byPlace_[i][kind_ * kBands + band]};
-  }
-  expectAll(Coordinate::kRightAscension);
-}
-
-void MotionModel::expectAll(Coordinate coordinate) {
-  const auto which = static_cast<std::size_t>(coordinate);
-  const auto& widths = widths_[which];
-  const double flow = flows_[which][kind_].at(terms_);
-
-  // Stars that move fast in one direction often do so in the other.
-  factor_ = 1;
-  if (coordinate == Coordinate::kDeclination) {
-    const Width& factor = bySurprise_[kind_ * kSurprises + surprise_];
-    factor_ = (factor.square + 5) / (factor.examples + 5);
-  }
-
-  // Where there are few examples, a width is close to the more general one.
-  double square = kFirstWidth * kFirstWidth;
-  double general = 0;
-  for (std::size_t i = 0; i < kExpectations; ++i) {
-    const double prior = i == 0 ? square : general;
-    square = (widths[i]->square + prior * kPriorExamples) / (widths[i]->examples + kPriorExamples);
-    if (i == 0) general = square;
-    MotionExpectation& expectation = expectations_[which][i];
-    expectation.unit = coordinate == Coordinate::kRightAscension ? unitRa_ : 1;
-    expectation.center = std::sqrt(square) * flow;
-    expectation.width = std::sqrt(square * factor_);
-    expectation.shape = &shapes_[which][i];
+  in[15 + kind_] = 1;
+  in[23 + (number >= '0' && number <= '9' ? number - std::size_t{'0'} : 10)] = 1;
+  in[34 + std::min<std::size_t>(static_cast<std::size_t>(star.declination + kRightAngle) / 3600000, 17)] = 1;
+  std::ranges::copy(in, next_.inputs().begin());
+  network_.run(next_);
+  groups_ = interpret(next_.outputs());
+  prediction_.unit = 1.5 * std::max(cosine(dec), 0.001);
+  prediction_.steps = kStepsPerUnit * 1.5;
+  for (std::size_t i = 0; i < kGroups; ++i) {
+    const Group& group = groups_[i];
+    prediction_.weight[i] = group.weight;
+    prediction_.center[i] = group.across;
+    prediction_.precision[i] = group.precisionAcross;
   }
 }
 
 void MotionModel::learn(Coordinate coordinate, SignedNumber motion) {
-  const auto which = static_cast<std::size_t>(coordinate);
-  const double value =
-      motion.value * (coordinate == Coordinate::kRightAscension ? unitRa_ : 1.0);
-
-  for (std::size_t i = 0; i < kExpectations; ++i) {
-    const MotionExpectation& expectation = expectations_[which][i];
-    const double distance = value - expectation.center;
-    const double relative = distance / expectation.width;
-    const double importance = (kTail + 1) / (kTail + relative * relative);
-    shapes_[which][i].learn(relative);
-
-    Width& width = *widths_[which][i];
-    if (width.examples > kMaxExamples) {
-      width.square *= 0.5;
-      width.examples *= 0.5;
+  auto& example = history_[count_ % kHistory];
+  if (coordinate == Coordinate::kRightAscension) {
+    const auto code = static_cast<int>(MotionModel::toCode(motion));
+    const float p = (prediction_.below(code) + prediction_.below(code + 1)) * 0.5f;
+    surprise_ =
+        static_cast<std::size_t>(std::min(11.0f, -naturalLog(2 * std::max(0.0001f, std::min(p, 1 - p))) * 2));
+    example.across = static_cast<float>(motion.value * prediction_.unit);
+    // Condition the distribution of the motion in declination on the motion
+    // in right ascension. Favor groups which best explained that motion and
+    // use each group's slope to adjust its center.
+    prediction_.unit = 1;
+    prediction_.steps = kStepsPerUnit;
+    double total = 0;
+    for (std::size_t i = 0; i < kGroups; ++i) {
+      const Group& group = groups_[i];
+      const float dx = example.across - group.across;
+      prediction_.weight[i] *= density(dx * group.precisionAcross) * group.precisionAcross;
+      prediction_.center[i] = group.down + dx * group.slope;
+      prediction_.precision[i] = group.precisionDown;
+      total += prediction_.weight[i];
     }
-    width.square += importance * distance * distance / factor_;
-    width.examples += 1;
+    for (double& weight : prediction_.weight) weight /= total;
+  } else {
+    example.down = static_cast<float>(motion.value);
+    if (++count_ % kBatch == 0) study();
+  }
+}
 
-    if (i == 1) {
-      const double widthAlone = expectation.width / std::sqrt(factor_);
-      flows_[which][kind_].learn(terms_, value / widthAlone, importance);
-      if (coordinate == Coordinate::kRightAscension) {
-        const double size = std::abs(relative) * 3;
-        surprise_ = std::min(static_cast<std::size_t>(size), kSurprises - 1);
-      } else {
-        Width& factor = bySurprise_[kind_ * kSurprises + surprise_];
-        factor.square += importance * relative * relative * factor_;
-        factor.examples += 1;
+void MotionModel::study() {
+  std::array<const Case*, kBatch> cases;
+  // Learn once from the latest batch, then sample from a longer history.
+  for (int lesson = 0; lesson < kLessons; ++lesson) {
+    for (std::size_t b = 0; b < kBatch; ++b) {
+      cases[b] = &history_[lesson == 0 ? (count_ - kBatch + b) % kHistory
+                                       : generator_() % std::min(count_, kHistory)];
+      std::ranges::copy(cases[b]->inputs, batch_.inputs().subspan(b * kInputs).begin());
+    }
+    network_.run(batch_);
+    for (std::size_t b = 0; b < kBatch; ++b) {
+      const std::size_t first = b * network_.outputs();
+      const Groups groups = interpret(batch_.outputs().subspan(first));
+      std::array<double, kGroups> likelihood;
+      std::array<float, kGroups> x;
+      std::array<float, kGroups> y;
+      double total = 0;
+      for (std::size_t i = 0; i < kGroups; ++i) {
+        const Group& group = groups[i];
+        const float dx = cases[b]->across - group.across;
+        const float dy = cases[b]->down - group.down - dx * group.slope;
+        x[i] = dx * group.precisionAcross;
+        y[i] = dy * group.precisionDown;
+        likelihood[i] = static_cast<double>(group.weight) * density(x[i]) * density(y[i]) *
+                        group.precisionAcross * group.precisionDown;
+        total += likelihood[i];
+      }
+
+      // Derivatives of the negative log likelihood of the mixture. The fraction
+      // each group contributed tells us how much to adjust its parameters.
+      for (std::size_t i = 0; i < kGroups; ++i) {
+        const Group& group = groups[i];
+        const float share = static_cast<float>(likelihood[i] / total);
+        const float across = share * (2 * logistic(std::clamp(x[i], -60.0f, 60.0f)) - 1);
+        const float down = share * (2 * logistic(std::clamp(y[i], -60.0f, 60.0f)) - 1);
+        const float dy = down * group.precisionDown;
+        auto slopes = batch_.slopes().subspan(first + i * 6, 6);
+        slopes[0] = group.weight - share;
+        slopes[1] = kSizes[i] * (group.slope * dy - across * group.precisionAcross);
+        slopes[2] = -kSizes[i] * dy;
+        slopes[3] = share - x[i] * across;
+        slopes[4] = share - y[i] * down;
+        slopes[5] = -(cases[b]->across - group.across) * dy;
+        for (float& slope : slopes) slope = std::clamp(slope, -10.0f, 10.0f);
       }
     }
+    network_.findGradients(batch_);
+    network_.learn(std::span(&batch_, 1), kRate, workers_);
   }
-  if (coordinate == Coordinate::kRightAscension) expectAll(Coordinate::kDeclination);
 }
 
 }  // namespace silpack::sao

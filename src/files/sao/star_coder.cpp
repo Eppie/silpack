@@ -15,7 +15,7 @@ constexpr std::int64_t kUnitsPerDegree = 360000;
 constexpr std::uint32_t kOtherMagnitude = 255;
 
 constexpr GuidedModel::Options kMotionOptions = {.bits = MotionModel::kBits,
-                                                 .expectations = MotionModel::kExpectations,
+                                                 .expectations = 1,
                                                  .contexts = 2,
                                                  .sets1 = MotionModel::kKinds,
                                                  .sets2 = MotionModel::kSurprises};
@@ -122,8 +122,7 @@ void StarCoder::codeMagnitude(Star& star) {
 void StarCoder::codeMotion(Star& star) {
   motions_.begin(star);
   const auto code = [&](Coordinate coordinate, GuidedModel& model, SignedNumber& motion) {
-    const auto expect = [&](std::size_t which) { return motions_.expect(coordinate, which); };
-    model.begin({expect(0), expect(1), expect(2)}, {0, degree_}, motions_.kind(), motions_.surprise());
+    model.begin({motions_.expect()}, {0, degree_}, motions_.kind(), motions_.surprise());
     motion = MotionModel::fromCode(coder_.codeWith(model, MotionModel::toCode(motion)));
     motions_.learn(coordinate, motion);
   };
