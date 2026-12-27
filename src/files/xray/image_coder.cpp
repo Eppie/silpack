@@ -93,7 +93,7 @@ constexpr std::array<std::span<const ExpertOptions>, 4> kStages = {kFirstStage, 
 }  // namespace
 
 ImageCoder::ImageCoder(SymbolCoder& coder, std::size_t width)
-    : interference_(width), image_(width), firstSpread_(width), pixels_(coder) {
+    : interference_(width), image_(width), firstSpread_(width), calibration_(width), pixels_(coder) {
   stages_.reserve(kStages.size());
   std::size_t predictions = 0;
   for (const std::span<const ExpertOptions> experts : kStages) {
@@ -117,10 +117,13 @@ int ImageCoder::code(int pixel) {
   const float added = interference_.predict(image_.x(), image_.y(), start);
   estimate.center += added;
   for (float& prediction : predictions_) prediction += added;
-  pixel = pixels_.code(pixel, estimate, std::span<const float>(predictions_).last<PixelCoder::kExperts>(),
+  const Estimate corrected = calibration_.predict(image_.x(), image_.y(), estimate, start, added);
+  pixel = pixels_.code(pixel, corrected, estimate,
+                       std::span<const float>(predictions_).last<PixelCoder::kExperts>(),
                        image_.y() % Stage::kMirrors);
 
   const auto value = static_cast<float>(pixel);
+  calibration_.learn(value);
   interference_.learn(value - estimate.center, estimate.spread);
   firstSpread_.learn(value - added - start);
   for (Stage& stage : stages_) stage.learn(value - added);
