@@ -508,7 +508,13 @@ std::vector<LinkOrder> ObjectCoder::findOrders() const {
     threads.push_back(std::async(std::launch::async, [&] {
       for (std::size_t i = next++; i < objects_.size(); i = next++) {
         orders[i].records = objects_[i].library.readRelocations(objects_[i].contents);
-        if (isSorted(orders[i].records)) orders[i] = findLinkOrder(orders[i].records);
+        if (!isSorted(orders[i].records)) continue;
+        const auto& sections = objects_[i].library.layout.sections();
+        const auto number = [&](std::string_view name) {
+          const auto found = std::ranges::find(sections, name, &Section::name);
+          return found == sections.end() ? 0u : static_cast<uint32_t>(found - sections.begin()) + 1;
+        };
+        orders[i] = findLinkOrder(orders[i].records, {number(".xdata"), number(".sdata")});
       }
     }));
   }

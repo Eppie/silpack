@@ -557,6 +557,23 @@ bool linkerOrder() {
   });
 }
 
+// Even when the addresses go backwards and neither search finds their
+// order, applying the correction permutation must restore every entry.
+bool descendingAddresses() {
+  using namespace silpack::mozilla;
+  std::vector<Relocation> sorted;
+  for (std::uint32_t i = 0; i < 1301; ++i) {
+    const auto section = i < 1290 ? 1u : i < 1292 ? 2u : 3u;
+    sorted.push_back({.place = (1301 - i) * 8, .symbol = 3, .section = section});
+  }
+  sortLikeLinker(sorted);
+  const auto order = findLinkOrder(sorted, {.unwind = 2, .smallData = 3});
+  std::vector<Relocation> corrected;
+  for (const auto index : order.positions) corrected.push_back(order.records.at(index));
+  sortLikeLinker(corrected);
+  return std::ranges::equal(sorted, corrected, {}, &Relocation::place, &Relocation::place);
+}
+
 // A three-column grayscale image with one line of each PNG filter type.
 // The surrounding fields need to survive even if the checksums are wrong.
 bool pngFilters() {
@@ -675,6 +692,7 @@ int main(int argc, char** argv) {
     check(fieldCorrections(), "learned symbol corrections");
     check(alphaRegisters(), "Alpha register dependencies");
     check(alphaFrames(), "Alpha unwind descriptors");
+    check(descendingAddresses(), "linker correction after partition search");
     check(pngFilters(), "PNG filters and original Deflate block");
     check(sambaHeaders(), "Samba generated declarations and literal markers");
     check(pdfEscapes(), "PDF move escape followed by any byte");

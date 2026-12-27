@@ -29,7 +29,13 @@ struct LinkOrder {
   std::vector<std::uint32_t> positions;
 };
 
+// Section numbers read from the object header. Zero means absent.
+struct LinkSections {
+  std::uint32_t unwind = 0;
+  std::uint32_t smallData = 0;
+};
+
 /// The input must be sorted by symbol.
-LinkOrder findLinkOrder(std::span<const Relocation> sorted);
+LinkOrder findLinkOrder(std::span<const Relocation> sorted, LinkSections sections = {});
 
 }  // namespace silpack::mozilla
