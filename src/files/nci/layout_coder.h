@@ -80,7 +80,7 @@ class LayoutCoder {
     std::uint32_t previousError = 7;
     bool vertical = false;
     BlendedSymbolModel error{{.bits = 4,
-                              .contexts = 17,
+                              .contexts = 22,
                               .aspects = {5, 18, 16},
                               .tableBits = 16,
                               .forecasts = 1,
@@ -118,7 +118,7 @@ class LayoutCoder {
   static void learn(ShapeSet& set, const Placement& placement, Point actual, Point actualDirection);
   /// Codes the difference between the predicted and the real position, in one direction.
   /// Returns the real one.
-  int codeError(ShapeSet& set, double predicted, int actual, int uses, int& lastError);
+  int codeError(ShapeSet& set, double predicted, int actual, int uses, int& lastError, double aligned);
 
   SymbolCoder& coder_;
   ShapeSet heavy_;

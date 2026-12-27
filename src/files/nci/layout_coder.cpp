@@ -268,7 +268,8 @@ void LayoutCoder::learn(ShapeSet& set, const Placement& placement, Point actual,
   shape.across += (across - shape.across) / shape.uses;
 }
 
-int LayoutCoder::codeError(ShapeSet& set, double predicted, int actual, int uses, int& lastError) {
+int LayoutCoder::codeError(ShapeSet& set, double predicted, int actual, int uses, int& lastError,
+                           double aligned) {
   constexpr int kCenter = 7;
   constexpr int kLarge = 15;
   const int rounded = roundToInt(predicted);
@@ -301,7 +302,9 @@ int LayoutCoder::codeError(ShapeSet& set, double predicted, int actual, int uses
   const auto position = hashOf({u(cell), u(trust)});
   int error = actual - rounded;
   const int symbol = std::abs(error) <= kCenter ? error + kCenter : kLarge;
-  const std::array<std::optional<std::uint64_t>, 17> contexts = {
+  const auto shift = u(std::clamp(roundToInt(aligned) - rounded, -3, 3) + 3);
+  const auto distance = u(std::clamp(roundToInt((aligned - rounded) * 32), -63, 63) + 63);
+  const std::array<std::optional<std::uint64_t>, 22> contexts = {
       hashOf({u(trust), u(lastError)}),
       hashOf({u(trust), u(fraction)}),
       hashOf({u(trust), u(fraction), u(lastError)}),
@@ -318,10 +321,15 @@ int LayoutCoder::codeError(ShapeSet& set, double predicted, int actual, int uses
       hashOf({nearby, u(lastError)}),
       position,
       hashOf({position, nearby}),
-      hashOf({u(key), nearby, u(sign)})};
+      hashOf({u(key), nearby, u(sign)}),
+      hashOf({shift, u(fraction), u(trust)}),
+      hashOf({shift, line, share}),
+      hashOf({shift, nearby, u(fraction)}),
+      hashOf({distance, u(trust)}),
+      hashOf({distance, u(fraction), u(lastError)})};
   const std::array<std::size_t, 3> aspects = {u(trust), u(std::clamp(fraction + 1, 0, 17)), u(lastError)};
   const auto token = [](std::uint64_t value) { return static_cast<std::uint32_t>(value); };
-  const std::array<std::uint32_t, 12> hints = {set.previousError,
+  const std::array<std::uint32_t, 14> hints = {set.previousError,
                                                16 + token(u(lastError)),
                                                32u + set.vertical,
                                                40 + token(u(trust)),
@@ -332,7 +340,9 @@ int LayoutCoder::codeError(ShapeSet& set, double predicted, int actual, int uses
                                                512 + token(hashOf({line, share}) & 511),
                                                1024 + token(position & 2047),
                                                3072 + token(hashOf({u(key)}) & 4095),
-                                               7168 + set.previous};
+                                               7168 + set.previous,
+                                               7360 + token(shift),
+                                               7400 + token(distance)};
   set.rounding.advance(hints);
   const std::array forecasts = {set.rounding.forecast(set.errorOutput)};
   set.error.begin(contexts, {}, aspects, forecasts);
@@ -413,6 +423,21 @@ void LayoutCoder::codeHeavyAtoms(const Skeleton& skeleton, Molecule& molecule) {
     edge = roundToInt(high.x + shift.x);
 
     // Then the errors, which the atoms attached to an atom inherit.
+    // Rounding one coordinate restricts the possible translation of the whole
+    // drawing. Start a new interval when a shape no longer fits the old one.
+    struct Translation {
+      double low = -0.5;
+      double high = 0.5;
+      double center() const { return (low + high) * 0.5; }
+      void observe(double offset) {
+        low = std::max(low, offset - 0.5);
+        high = std::min(high, offset + 0.5);
+        if (low > high) {
+          low = offset - 0.5;
+          high = offset + 0.5;
+        }
+      }
+    } x, y;
     int lastErrorX = 7;
     int lastErrorY = 7;
     for (const Placement& placement : placements) {
@@ -422,8 +447,11 @@ void LayoutCoder::codeHeavyAtoms(const Skeleton& skeleton, Molecule& molecule) {
           placement.parent < 0 ? place : place - others[z(placementOf_[z(placement.parent)])];
       const Point predicted = placement.parent < 0 ? place + shift : places_[z(placement.parent)] + relative;
       const int uses = placement.parent < 0 ? kMaxUses : heavy_.shapes[z(placement.shape)].uses;
-      atom.x = codeError(heavy_, predicted.x, atom.x, uses, lastErrorX);
-      atom.y = codeError(heavy_, predicted.y, atom.y, uses, lastErrorY);
+      const Point aligned = place + shift;
+      atom.x = codeError(heavy_, predicted.x, atom.x, uses, lastErrorX, aligned.x + x.center());
+      atom.y = codeError(heavy_, predicted.y, atom.y, uses, lastErrorY, aligned.y + y.center());
+      x.observe(atom.x - aligned.x);
+      y.observe(atom.y - aligned.y);
       place = {std::clamp(predicted.x, atom.x - 0.5, atom.x + 0.5),
                std::clamp(predicted.y, atom.y - 0.5, atom.y + 0.5)};
     }
@@ -493,8 +521,8 @@ void LayoutCoder::codeHydrogens(const Skeleton& skeleton, Molecule& molecule) {
     const Point predicted = center + codeShape(hydrogen_, placement, clues, freeDirection(center, neighbors),
                                                positionOf(atom) - actualCenter, actualDirection, others);
     const int uses = hydrogen_.shapes[z(placement.shape)].uses;
-    atom.x = codeError(hydrogen_, predicted.x, atom.x, uses, lastErrorX);
-    atom.y = codeError(hydrogen_, predicted.y, atom.y, uses, lastErrorY);
+    atom.x = codeError(hydrogen_, predicted.x, atom.x, uses, lastErrorX, predicted.x);
+    atom.y = codeError(hydrogen_, predicted.y, atom.y, uses, lastErrorY, predicted.y);
     learn(hydrogen_, placement, positionOf(atom) - actualCenter, actualDirection);
     beforeLast = last;
     last = placement;
