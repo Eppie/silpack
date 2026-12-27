@@ -24,7 +24,7 @@ class IdentifierForecast {
   void choose(const samba::TextState& state, std::size_t setting);
   void remember(std::size_t end, std::uint8_t delimiter);
 
-  static constexpr std::size_t kCandidates = 64;
+  static constexpr std::size_t kCandidates = 32;
   struct Word {
     std::uint64_t name = 0, previous = 0, earlier = 0;
     std::uint64_t bracket = 0, shape = 0, first = 0;

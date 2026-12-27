@@ -35,7 +35,7 @@ class TextModel final : public FileModel {
   std::size_t setting() const;
   samba::TextState state_;
   IdentifierForecast words_;
-  ByteNetwork bytes_{{.tokens = 8192, .cells = 144, .horizon = 64, .outputRate = 0.035f}};
+  ByteNetwork bytes_{{.tokens = 8192, .cells = 64, .horizon = 64, .outputRate = 0.035f}};
 };
 
 }  // namespace silpack::mozilla

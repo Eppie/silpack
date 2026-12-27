@@ -68,6 +68,7 @@ enum Part : std::size_t {
   // Each of these needs those before it, and the names. The pointers need the constants, too.
   kSymbolPart,
   kCodePart,
+  kSecondCodePart,
   kPointerPart,
   kParts
 };
@@ -255,7 +256,10 @@ Bytes encodePart(Package& package, Part part) {
       });
     case kSymbolPart:
       return encodeStage([&](SymbolCoder& coder) { objects.codeSymbols(coder, objects.takeNames()); });
-    case kCodePart: return encodeStage([&](SymbolCoder& coder) { objects.codeInstructions(coder); });
+    case kCodePart:
+    case kSecondCodePart:
+      return encodeStage(
+          [&](SymbolCoder& coder) { objects.codeInstructions(coder, part == kSecondCodePart); });
     default: return encodeStage([&](SymbolCoder& coder) { objects.codePointers(coder); });
   }
 }
@@ -338,7 +342,11 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
   ObjectCoder objects(objectFiles);
   const Bytes names = decodeStream(parts[kNamePart], kNamePart, methods);
   decodeStage(parts[kSymbolPart], [&](SymbolCoder& coder) { objects.codeSymbols(coder, names); });
-  decodeStage(parts[kCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder); });
+  auto left = start([&] {
+    decodeStage(parts[kCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder, false); });
+  });
+  decodeStage(parts[kSecondCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder, true); });
+  left.get();
   textAndData.get();
   objects.putConstants(constants);
   decodeStage(parts[kPointerPart], [&](SymbolCoder& coder) { objects.codePointers(coder); });

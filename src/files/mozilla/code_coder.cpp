@@ -111,7 +111,7 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
                                                       .contexts = contexts_.values().size(),
                                                       .hints = hints.size(),
                                                       .aspects = {kAspects.begin(), kAspects.end()},
-                                                      .tableBits = kShapes[unit].tableBits,
+                                                      .tableBits = kShapes[unit].tableBits - 1,
                                                       .forecasts = forecastCount});
     if (predicts) outputs_[unit] = network_.addOutput(std::size_t{1} << kShapes[unit].bits);
   }
