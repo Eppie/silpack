@@ -17,6 +17,7 @@
 #include "core/model/byte_network.h"
 #include "core/model/context_predictor.h"
 #include "core/model/match_model.h"
+#include "core/model/review_network.h"
 #include "files/all_formats.h"
 #include "files/mozilla/deflate.h"
 #include "files/mozilla/picture_coder.h"
@@ -125,6 +126,31 @@ bool sharedCounters() {
   second.publish();
   begin(second, 21);
   return second.seenBefore();
+}
+
+// With zero passes the wrapper must forecast exactly like the original
+// network. With replay enabled two independent runs must still agree.
+bool replay() {
+  const silpack::SequenceNetwork::Options options{.tokens = 256, .cells = 16, .horizon = 8};
+  silpack::SequenceNetwork plain(options);
+  const auto output = plain.addOutput(256);
+  plain.forecast(output);
+  silpack::ReviewNetwork<2> once(options, 0), a(options, 2), b(options, 2);
+  bool changed = false;
+  for (std::uint8_t i = 0; i < 64; ++i) {
+    const std::array<std::uint32_t, 2> tokens = {i, 255u - i};
+    const auto inputs = std::span(tokens).first(1 + (i & 1u));
+    plain.learn(i);
+    plain.advance(inputs);
+    const auto expected = plain.forecast(output);
+    for (auto* network : {&once, &a, &b}) {
+      network->learn(i);
+      network->advance(inputs);
+    }
+    if (!std::ranges::equal(once.chances(), expected) || !std::ranges::equal(a.chances(), b.chances())) return false;
+    changed |= !std::ranges::equal(a.chances(), expected);
+  }
+  return changed;
 }
 
 bool sharedWeights() {
@@ -336,6 +362,7 @@ int main(int argc, char** argv) {
     };
     check(sharedMatches(), "matches across block boundaries");
     check(sharedCounters(), "shared counters with a pending byte");
+    check(replay(), "repeatable review of past training windows");
     check(sharedWeights(), "weight averaging in different worker orders");
 
     check(pngFilters(), "PNG filters and original Deflate block");

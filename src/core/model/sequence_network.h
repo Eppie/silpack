@@ -47,6 +47,12 @@ class SequenceNetwork {
   /// Pause all predictions and training until every worker finishes its slice.
   static void synchronize(std::span<SequenceNetwork*> networks, std::size_t worker = 0,
                           std::size_t workers = 1, std::size_t commonItems = 0);
+  // Temporarily borrow the network to train on another sequence. Switch
+  // between sequences only at the end of a training window.
+  void exchangeState(std::vector<float>& other) {
+    if (other.empty()) other.resize(cells_);
+    state_.swap(other);
+  }
   std::size_t itemCount() const { return items_.values; }
 
  private:

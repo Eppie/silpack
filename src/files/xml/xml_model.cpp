@@ -106,6 +106,13 @@ void XmlModel::next(std::uint8_t byte) {
 }
 
 void XmlModel::readText(std::uint8_t byte) {
+  if (proseFile()) {
+    spelling_.learn(byte);
+    const std::array<std::uint32_t, 3> tokens = {
+        byte, 256u + static_cast<std::uint32_t>(elementClass()),
+        512u + static_cast<std::uint32_t>(document_.words().previous(1) >> 52)};
+    spelling_.advance(tokens);
+  }
   match_.next(byte);
   const auto lower = static_cast<std::uint8_t>(byte | 32);
   if (lower >= 'a' && lower <= 'z')

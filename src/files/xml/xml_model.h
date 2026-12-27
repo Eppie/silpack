@@ -1,6 +1,9 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
+
+#include "core/model/review_network.h"
 #include <cstdint>
 #include <vector>
 
@@ -29,6 +32,10 @@ class XmlModel final : public FileModel {
   }
 
   void next(std::uint8_t byte) override;
+  std::size_t byteForecasts() const override { return 1; }
+  std::span<const float> byteForecast(std::size_t) const override {
+    return insideText() && proseFile() ? spelling_.chances() : std::span<const float>(empty_);
+  }
   std::vector<Context> refinerContexts() const override;
 
   std::vector<Context> contexts() const override;
@@ -50,6 +57,10 @@ class XmlModel final : public FileModel {
   // The next letter often comes from a different edition of the same document.
   void readText(std::uint8_t byte);
 
+  // In coded order the two prose groups are the specifications and the plays.
+  bool proseFile() const { return fileKind() == 1 || fileKind() == 2; }
+  ReviewNetwork<3> spelling_{{.tokens = 4608, .cells = 144, .horizon = 96, .outputRate = 0.04f}, 2};
+  std::array<float, 256> empty_{};
   XmlDocument document_;
   EnglishWords forms_;
   LetterMatch match_{12, 5};
