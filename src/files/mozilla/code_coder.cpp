@@ -112,7 +112,8 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
                                                       .hints = hints.size(),
                                                       .aspects = {kAspects.begin(), kAspects.end()},
                                                       .tableBits = kShapes[unit].tableBits - 1,
-                                                      .forecasts = forecastCount});
+                                                      .forecasts = forecastCount,
+                                                      .correctForecast = true});
     if (predicts) outputs_[unit] = network_.addOutput(std::size_t{1} << kShapes[unit].bits);
   }
   std::size_t matched = 0;  // the length of the longest match that has a guess
@@ -121,8 +122,7 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
   }
   const auto chances = predicts ? forecast(unit) : slotField ? forecastSlot(unit) : std::span<const float>{};
   const std::array<std::size_t, 5> aspects = {
-      current_.count == 0 ? past(1).units[0] : std::size_t{current_.units[0]},
-      matched,
+      current_.count == 0 ? past(1).units[0] : std::size_t{current_.units[0]}, matched,
       current_.count < 2 ? address_ / 4 % 4 + (std::min<std::size_t>(sinceCall_, 7)) * 4
                          : std::size_t{current_.units[1] & 31u},
       hashOf({past(1).operation, current_.count}) >> 56,
@@ -132,7 +132,52 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
   if (unit == kOperation) forecasts[1] = forecastOperation();
   if (score) forecasts[1] = forecastRegister(unit);
   if (offsetField) forecasts[1] = forecastOffset();
-  model.begin(contexts_.values(), hints, aspects, std::span(forecasts).first(forecastCount));
+  // Unlike the full context models, the correction needs only two floats
+  // per slot. Include individual register and instruction clues here.
+  const auto& p1 = past(1);
+  const auto& p2 = past(2);
+  const auto& p3 = past(3);
+  const uint64_t label = current_.isLabel + current_.resolved * 2u;
+  const uint64_t start = std::min<std::size_t>(sinceStart_, 40), call = std::min<std::size_t>(sinceCall_, 16);
+  const uint64_t op = current_.units[0], a = current_.units[1], b = current_.units[2];
+  const uint64_t last = p1.units[0], place = address_ / 4 % 4;
+  const uint64_t px = hashOf({op, a, b});
+  const auto x = unread_[0], y = unread_[1];
+  const std::array<uint64_t, 34> clues = {op,
+                                          hashOf({op, a}),
+                                          hashOf({op, b}),
+                                          hashOf({op, x}),
+                                          hashOf({op, y}),
+                                          hashOf({op, arguments_}),
+                                          hashOf({op, last}),
+                                          hashOf({op, p2.units[0]}),
+                                          hashOf({op, p3.units[0]}),
+                                          hashOf({px, last}),
+                                          hashOf({op, p1.units[1]}),
+                                          hashOf({op, p1.units[2]}),
+                                          hashOf({op, call}),
+                                          hashOf({op, start}),
+                                          hashOf({op, place}),
+                                          hashOf({op, label}),
+                                          hashOf({op, lastWritten_}),
+                                          hashOf({op, writtenBefore_}),
+                                          hashOf({op, p1.registers}),
+                                          hashOf({op, frameSize_}),
+                                          hashOf({op, last, x}),
+                                          hashOf({px, x}),
+                                          hashOf({px, place}),
+                                          hashOf({label, start}),
+                                          hashOf({label, call}),
+                                          hashOf({place, arguments_}),
+                                          hashOf({x, y}),
+                                          hashOf({x, last}),
+                                          hashOf({y, last}),
+                                          hashOf({p1.units[1], last}),
+                                          hashOf({p1.units[2], last}),
+                                          hashOf({p1.units[3], last}),
+                                          hashOf({place, p2.units[0], last}),
+                                          hashOf({last, p2.units[0], p3.units[0]})};
+  model.begin(contexts_.values(), hints, aspects, std::span(forecasts).first(forecastCount), clues);
   if (slotField) {
     value = coder_.codePossible(model, value, possible_[unit == kSlotHigh ? 256 : current_.units[3]]);
   } else {

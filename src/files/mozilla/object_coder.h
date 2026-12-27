@@ -2,6 +2,9 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <future>
+#include <span>
 #include <vector>
 
 #include "core/bytes.h"
@@ -16,7 +19,8 @@ bool isObject(ByteView contents);
 
 // Codes programs and libraries in several stages. Each stage may use everything that the stages
 // before it have coded. To compress, every stage can start from the complete files, so that all of
-// them can run at the same time. To decompress, they have to run one after the other.
+// them can run at the same time. When decompressing, a library can proceed to the next
+// stage as soon as its own data are available.
 class ObjectCoder {
  public:
   /// Keeps a copy of the contents.
@@ -32,11 +36,13 @@ class ObjectCoder {
   /// Strings and other constants.
   Bytes takeConstants() const { return takeSections(".rconst"); }
 
-  /// The headers and the symbols, but not the addresses of procedures. The names find their place as
-  /// soon as it is known.
-  void codeSymbols(SymbolCoder& coder, ByteView names);
-  /// The machine code and what follows from it.
-  void codeInstructions(SymbolCoder& coder);
+  /// The headers and the symbols, but not the addresses of procedures. When decoding, fill
+  /// in the names of each library and signal as soon as its symbols can be used.
+  using ReadNames = std::function<void(std::span<std::uint8_t>)>;
+  void codeSymbols(SymbolCoder& coder, const ReadNames& readNames = {},
+                   std::span<std::promise<void>> ready = {});
+  /// The machine code and what follows from it. Wait for each library's symbols if necessary.
+  void codeInstructions(SymbolCoder& coder, std::span<std::future<void>> symbols = {});
   /// Only to decompress, after codeSymbols().
   void putConstants(ByteView constants);
   /// All pointers and the tables that belong to them. Needs the constants.

@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/model/blended_predictor.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/charset_tables.h"
 #include "files/mozilla/gif.h"
@@ -289,7 +290,7 @@ Bytes encodePart(Package& package, Part part) {
         coder.code(dataTables);
       });
     case kSymbolPart:
-      return encodeStage([&](SymbolCoder& coder) { objects.codeSymbols(coder, objects.takeNames()); });
+      return encodeStage([&](SymbolCoder& coder) { objects.codeSymbols(coder); });
     case kCodePart: return encodeStage([&](SymbolCoder& coder) { objects.codeInstructions(coder); });
     default: return encodeStage([&](SymbolCoder& coder) { objects.codePointers(coder); });
   }
@@ -371,9 +372,38 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
 
   const auto objectFiles = package.filesOf(Kind::kObject);
   ObjectCoder objects(objectFiles);
-  const Bytes names = decodeStream(parts[kNamePart], kNamePart, methods);
-  decodeStage(parts[kSymbolPart], [&](SymbolCoder& coder) { objects.codeSymbols(coder, names); });
-  decodeStage(parts[kCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder); });
+  // Both stages walk the same list of libraries. Start decoding the first library's
+  // instructions while the symbol decoder continues with later libraries.
+  std::vector<std::promise<void>> ready(objectFiles.size());
+  std::vector<std::future<void>> tables;
+  for (auto& signal : ready) tables.push_back(signal.get_future());
+  auto namesAndSymbols = std::async(std::launch::async, [&, signals = std::move(ready)]() mutable {
+    // Destroy pending promises even on error, so the code decoder never waits indefinitely.
+    auto completed = std::move(signals);
+    ArithmeticDecoder names(parts[kNamePart]);
+    std::size_t left = SymbolDecoder(names).codeEvenly(0, kSizeBits);
+    BlendedPredictor predictor(Stream<NameModel>{methods});
+    for (std::uint8_t byte : methods) {
+      for (int i = 7; i >= 0; --i) predictor.update((byte >> i) & 1);
+    }
+    const auto read = [&](std::span<std::uint8_t> section) {
+      if (left < section.size()) throw std::runtime_error("missing Mozilla symbol names");
+      left -= section.size();
+      for (std::uint8_t& byte : section) {
+        int value = 0;
+        for (int i = 0; i < 8; ++i) {
+          const int bit = names.decode(predictor.p1());
+          predictor.update(bit);
+          value = value * 2 + bit;
+        }
+        byte = static_cast<std::uint8_t>(value);
+      }
+    };
+    decodeStage(parts[kSymbolPart], [&](SymbolCoder& coder) { objects.codeSymbols(coder, read, completed); });
+    if (left != 0) throw std::runtime_error("extra Mozilla symbol names");
+  });
+  decodeStage(parts[kCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder, tables); });
+  namesAndSymbols.get();
   textAndData.get();
   objects.putConstants(constants);
   decodeStage(parts[kPointerPart], [&](SymbolCoder& coder) { objects.codePointers(coder); });

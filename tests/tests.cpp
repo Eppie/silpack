@@ -4,11 +4,14 @@
 #include <array>
 #include <chrono>
 #include <cstdio>
+#include <cstdint>
 #include <fstream>
 #include <iterator>
 #include <memory>
 #include <numeric>
+#include <optional>
 #include <random>
+#include <span>
 #include <string>
 #include <string_view>
 
@@ -17,6 +20,8 @@
 #include "core/model/byte_network.h"
 #include "core/model/context_predictor.h"
 #include "core/model/match_model.h"
+#include "core/symbols/blended_symbol_model.h"
+#include "core/symbols/symbol_coder.h"
 #include "files/all_formats.h"
 #include "files/mozilla/deflate.h"
 #include "files/mozilla/picture_coder.h"
@@ -228,6 +233,44 @@ Bytes closeStars() {
   return data;
 }
 
+// A recurring instruction feature determines a field that the generic
+// contexts and a biased forecast cannot reliably distinguish.
+bool fieldCorrections() {
+  using namespace silpack;
+  const auto code = [](SymbolCoder& coder, bool correct, bool reading) {
+    BlendedSymbolModel model({.bits = 3,
+                              .contexts = 1,
+                              .aspects = {2},
+                              .tableBits = 10,
+                              .forecasts = 2,
+                              .correctForecast = correct});
+    std::mt19937 keys(12345);
+    const std::array<float, 8> biased = {0.3f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f};
+    const std::array<std::span<const float>, 2> forecasts = {biased, std::span<const float>{}};
+    for (std::size_t i = 0; i < 4096; ++i) {
+      const std::array<std::optional<std::uint64_t>, 1> contexts = {i % 5};
+      const std::array<std::size_t, 1> aspects = {i % 2};
+      const std::array<std::uint64_t, 1> clues = {keys() % 64};
+      const auto value = static_cast<std::uint32_t>((clues[0] * 17 + 5) % 8);
+      model.begin(contexts, {}, aspects, forecasts, clues);
+      if (coder.codeWith(model, reading ? 0 : value) != value) return false;
+    }
+    return true;
+  };
+  const auto write = [&](bool correct) {
+    Bytes payload;
+    ArithmeticEncoder encoder(payload);
+    SymbolEncoder writer(encoder);
+    code(writer, correct, false);
+    encoder.finish();
+    return payload;
+  };
+  const Bytes corrected = write(true);
+  ArithmeticDecoder decoder(corrected);
+  SymbolDecoder reader(decoder);
+  return code(reader, true, true) && corrected.size() < write(false).size();
+}
+
 // The guessed input to the linker's sort and the exact one differ only
 // inside groups of records that refer to the same symbol.
 bool linkerOrder() {
@@ -329,6 +372,7 @@ int main(int argc, char** argv) {
     check(sharedCounters(), "shared counters with a pending byte");
     check(sharedWeights(), "weight averaging in different worker orders");
 
+    check(fieldCorrections(), "learned symbol corrections");
     check(pngFilters(), "PNG filters and original Deflate block");
     const bool order = linkerOrder();
     const bool colors = paletteRoundTrip();

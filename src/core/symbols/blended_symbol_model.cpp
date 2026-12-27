@@ -1,6 +1,7 @@
 #include "core/symbols/blended_symbol_model.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include "core/hash.h"
 #include "core/model/logistic.h"
@@ -18,6 +19,7 @@ constexpr float kMinProbability = 1.0f / (1 << 22);
 constexpr float kMinHintChance = 1.0f / (1 << 16);
 
 constexpr int kRefinerBits = 16;
+constexpr int kCorrectionBits = 20;
 constexpr std::size_t kHintInputs = 2;
 
 std::size_t roundUp(std::size_t n) { return (n + Mixer::kLanes - 1) / Mixer::kLanes * Mixer::kLanes; }
@@ -29,12 +31,13 @@ float boostedRate(const Mixer& mixer, float rate) {
 }  // namespace
 
 BlendedSymbolModel::BlendedSymbolModel(const Options& options)
-    : bits_(options.bits),
+    : corrections_(options.correctForecast ? std::size_t{1} << kCorrectionBits : 0),
+      bits_(options.bits),
       trust_(options.contexts),
       hints_(options.hints),
       hintChances_(options.hints * Hint::kGroups * 8 * 2),
       inputs_(roundUp(options.contexts * ContextPredictor::kInputs + options.hints * kHintInputs + 1 +
-                      options.forecasts * 2)),
+                      options.forecasts * 2 + (options.correctForecast ? 2 : 0))),
       aspectValues_(options.aspects.size()),
       results_(roundUp(options.aspects.size() + 2)),
       refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
@@ -53,8 +56,17 @@ BlendedSymbolModel::BlendedSymbolModel(const Options& options)
 
 void BlendedSymbolModel::begin(std::span<const std::optional<std::uint64_t>> contexts,
                                std::span<const Hint> hints, std::span<const std::size_t> aspects,
-                               std::span<const std::span<const float>> forecasts) {
+                               std::span<const std::span<const float>> forecasts,
+                               std::span<const std::uint64_t> extra) {
   forecasts_ = forecasts;
+  if (!corrections_.empty()) {
+    clues_.clear();
+    const auto add = [&](std::uint64_t clue) { clues_.push_back(hashOf({clues_.size(), clue})); };
+    for (const auto aspect : aspects) add(aspect);
+    for (const auto context : contexts) add(context.value_or(0));
+    for (const auto clue : extra) add(clue);
+    active_.resize(clues_.size());
+  }
   for (std::size_t i = 0; i < contexts_.size(); ++i) {
     contexts_[i].setContext(contexts[i] ? std::optional(hashOf({i, *contexts[i]})) : std::nullopt);
   }
@@ -93,7 +105,26 @@ void BlendedSymbolModel::addHints(float* inputs) {
   }
 }
 
+// An additional forecast starts from the combined log odds of the field
+// predictors. Each context can correct it separately at every bit prefix.
+// For example, a new procedure often begins with the same stack adjustment.
+void BlendedSymbolModel::correct(const float* forecasts, float* inputs) {
+  float sum = 0.0f;
+  for (std::size_t i = 0; i < forecasts_.size(); ++i) sum = 0.8f * sum + forecasts[i * 2];
+  for (const Correction* item : active_) sum += item->offset;
+  inputs[0] = std::clamp(sum, -12.0f, 12.0f);
+  corrected_ = logistic(inputs[0]);
+  inputs[1] = corrected_ * 2.0f - 1.0f;
+}
+
 void BlendedSymbolModel::predict() {
+  // Look up the sparse weights ahead of time. The other forecasts can
+  // proceed while the scattered reads are in flight.
+  for (std::size_t i = 0; i < clues_.size(); ++i) {
+    const auto slot = hashOf({clues_[i], partial_}) >> (64 - kCorrectionBits);
+    active_[i] = &corrections_[slot];
+    __builtin_prefetch(active_[i], 1);
+  }
   float* next = inputs_.data();
   for (std::size_t i = 0; i < contexts_.size(); ++i) {
     trust_[i] = contexts_[i].predict(partial_, next);
@@ -104,6 +135,7 @@ void BlendedSymbolModel::predict() {
   addHints(next);
   next += hints_.size() * kHintInputs;
   *next++ = kBias;
+  const float* forecastInputs = next;
   for (const auto forecast : forecasts_) {
     if (forecast.empty()) {
       next[0] = next[1] = 0;
@@ -123,6 +155,7 @@ void BlendedSymbolModel::predict() {
     next += 2;
   }
 
+  if (!corrections_.empty()) correct(forecastInputs, next);
   const auto position = static_cast<std::size_t>(bitsSeen_);
   results_[0] = mixers_[0].mix(inputs_, partial_);
   results_[1] = mixers_[1].mix(inputs_, known_ * 8 + position);
@@ -144,6 +177,13 @@ void BlendedSymbolModel::predict() {
 }
 
 void BlendedSymbolModel::update(int bit) {
+  if (!corrections_.empty()) {
+    const float error = static_cast<float>(bit) - corrected_;
+    for (auto* value : active_) {
+      value->squares = std::min(120.0f, value->squares + error * error);
+      value->offset += 0.45f * error / std::sqrt(1.0f + value->squares);
+    }
+  }
   // With extra forecasts, the mixers settle on smaller updates after enough training.
   for (Mixer& mixer : mixers_) {
     float rate = boostedRate(mixer, kFirstRate);
