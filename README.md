@@ -16,10 +16,10 @@ file is needed to decode an archive.
 | `reymont` | 6,627,202 | 515,267 | 498.199 | 13,302 | 479.691 | 13,816 |
 | `samba` | 21,606,400 | 1,464,507 | 441.803 | 48,905 | 448.190 | 48,208 |
 | `sao` | 7,251,944 | 1,806,847 | 19.721 | 367,727 | 18.027 | 402,288 |
-| `webster` | 41,458,703 | 4,119,898 | 490.582 | 84,509 | 479.138 | 86,528 |
+| `webster` | 41,458,703 | 4,108,980 | 530.237 | 78,189 | 495.215 | 83,719 |
 | `x-ray` | 8,474,240 | 3,394,563 | 139.617 | 60,696 | 139.592 | 60,707 |
 | `xml` | 5,345,280 | 210,513 | 222.148 | 24,062 | 236.855 | 22,568 |
-| **Total** | **211,938,580** | **19,649,353** | | | | |
+| **Total** | **211,938,580** | **19,638,435** | | | | |
 
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
@@ -44,7 +44,7 @@ The last column is the original measurement with only the shared core enabled.
 | `reymont` | 533,231 | 17,964 | 825,270 |
 | `samba` | 1,502,164 | 37,657 | 2,825,991 |
 | `sao` | 1,817,625 | 10,778 | 4,326,252 |
-| `webster` | 4,267,254 | 147,356 | 5,275,554 |
+| `webster` | 4,267,254 | 158,274 | 5,275,554 |
 | `x-ray` | 3,396,052 | 1,489 | 3,604,154 |
 | `xml` | 214,146 | 3,633 | 280,901 |
 
@@ -130,6 +130,8 @@ network the current word, the previous word and information about the surroundin
 Both directions start with the same parameters and train on the symbols as they go.
 `ReviewNetwork` revisits short passages of the decoded prefix between training windows.
 The network keeps separate state for those passages and shares the learned weights.
+It accumulates gradients for the recurrent weights in batches of eight steps, keeping
+the order of additions the same. This reduces memory traffic during training.
 
 ### Adding a file
 
@@ -426,7 +428,7 @@ markup. `WebsterFormat` condenses it before the core sees it:
 the text is in (headword, definition, quotation, etymology, and so on), the headword, the part of
 speech, the subject such as "(Bot.)", and the language of the etymology. `SpellingGuide`
 expects a word to be spelled like the headword, the headword before or the latest foreign
-word, and `WordList` knows the next word in alphabetical order for a new headword.
+word.
 `english_contexts` in the core follow the latest words, their stems and endings, and the letter
 that came next the last time a word started the same way.
 
@@ -436,13 +438,27 @@ follow each word prefix. `TopicForecast` links words that appear in the same def
 the next word. `HeadwordForecast` uses cross-references, alphabetical order and changes
 of ending observed between consecutive headwords.
 
+`HeadingModel` codes the spellings and closing tags of headwords in dictionary order.
+It uses earlier spellings, capitalization and changes of ending to predict each new word.
+The decoder reads that stream first. Both sides build a prefix tree from the headwords,
+giving smaller weights to possible derived forms such as plurals. `LexiconForecast`
+walks that tree to predict letters in definitions, including references to entries much
+later in the file.
+
+The opening tags stay in the main text. When a worker encounters one it takes the
+spelling from the headword stream and trains on the bytes in their original position.
+An offset and one flag let each worker start even when its section begins inside a
+headword.
+
 For the full dictionary, the compressor codes the first 2,350,000 bytes of condensed
-text once and uses them to train nine workers. Each worker then codes a separate section.
-Every 8,192 bytes they exchange words, word associations, repeated passages and context
-statistics. They also average the weights of the neural networks and mixers. Only workers
-that trained a particular token, shared word prefix or set of mixer weights during that
-block contribute to its average. The decoder combines the sections in the same order,
-so thread scheduling cannot change the output.
+text once and uses them to train nine workers. During decoding, each worker can
+start learning as soon as the first worker makes a block of text available. They
+then code separate sections.
+Every 8,192 bytes they exchange word associations, repeated passages and context
+statistics. They also average the weights of the neural networks and mixers. Only
+workers that trained a particular token, shared word prefix or set of mixer weights
+during that block contribute to its average. The decoder combines the sections in
+the same order, so thread scheduling cannot change the output.
 
 The shared context tables store the first observation of a half-byte in an eight-byte
 record. They allocate a full set of counters only when that context occurs again.
