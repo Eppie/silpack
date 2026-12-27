@@ -23,11 +23,11 @@ constexpr std::size_t kSpreadLevels = 16;
 constexpr float kMinShare = 1e-7f;  // of a distribution. Less than this says nothing
 constexpr float kMaxInput = 12.0f;
 constexpr float kBias = 0.3f;
-constexpr float kRate = 0.0015f;
-constexpr float kNewSetRate = 0.02f;  // extra, for weights that had little training
+constexpr float kRate = 0.0003f;
+constexpr float kNewSetRate = 0.004f;  // extra, for weights that had little training
 constexpr float kNewSetFade = 100.0f;
-constexpr float kLastRate = 0.0005f;
-constexpr float kNewLastRate = 0.004f;
+constexpr float kLastRate = 0.00015f;
+constexpr float kNewLastRate = 0.001f;
 constexpr double kMinProbability = 1e-6;
 
 constexpr int kTail = 32;  // the step of the thresholds, far away from the estimate
@@ -148,6 +148,12 @@ PixelCoder::PixelCoder(SymbolCoder& coder)
   start[kExperts] = 0.2f;
   start[kExperts + 1] = start[kExperts + 2] = 0.1f;
   for (std::size_t i = kShapes - 3; i < kShapes; ++i) start[i] = 0.4f / 3;
+  // The calibrated mixture already accounts for the local skew. Start
+  // with most of the weight there and learn corrections slowly so that
+  // random pixel noise has less influence on the next prediction.
+  constexpr float calibrated = 0.65f;
+  for (float& weight : start) weight *= 1.0f - calibrated;
+  start[kExperts + 3] = calibrated;
   for (const std::size_t sets :
        {kSteps, kDepths * 32, kDepths * 32, kDepths * 32, kSteps * 8, kSteps * Stage::kMirrors}) {
     mixers_.emplace_back(start, sets);
