@@ -158,6 +158,7 @@ add_library(silpack_files
   src/files/samba/text_contexts.cpp
   src/files/samba/text_model.cpp
   src/files/samba/text_state.cpp
+  src/files/sao/digit_model.cpp
   src/files/sao/motion_model.cpp
   src/files/sao/sao_format.cpp
   src/files/sao/source_grid.cpp

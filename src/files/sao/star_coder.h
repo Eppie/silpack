@@ -7,6 +7,7 @@
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
+#include "files/sao/digit_model.h"
 #include "files/sao/motion_model.h"
 #include "files/sao/source_grid.h"
 #include "files/sao/star.h"
@@ -22,6 +23,7 @@ class StarCoder {
   void code(Star& star);
 
  private:
+  std::int64_t codeStep(std::int64_t step);
   /// All but the last digits.
   void codePosition(Star& star);
   void codeSpectrum(Star& star);
@@ -34,18 +36,19 @@ class StarCoder {
   std::uint64_t degree_ = 0;  // of declination, from 0 at the south pole
   std::uint64_t zone_ = 0;    // 5 degrees of declination
 
-  NumberModel step_;
+  float meanStep_ = 800.0f;
+  SymbolModel backwards_{{.bits = 1, .contexts = 1}};
+  NumberModel reverseStep_;
   SymbolModel degreeModel_{{.bits = 8, .contexts = 2}};
-  SymbolModel withinDegree_{{.bits = 7, .contexts = 1}};
-  SymbolModel letter_{{.bits = 8, .contexts = 3}};
-  SymbolModel digit_{{.bits = 8, .contexts = 3}};
-  SymbolModel magnitude_{{.bits = 8, .contexts = 4}};
+  SymbolModel letter_{{.bits = 8, .contexts = 7}};
+  SymbolModel digit_{{.bits = 8, .contexts = 4}};
+  SymbolModel magnitude_{{.bits = 8, .contexts = 3}};
   NumberModel otherMagnitude_;
   MotionModel motions_;
   GuidedModel motionRa_;
   GuidedModel motionDec_;
   SourceGrid grid_;
-  GuidedModel lastDigit_;
+  DigitModel lastDigit_;
 };
 
 }  // namespace silpack::sao
