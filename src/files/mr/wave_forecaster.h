@@ -1,0 +1,43 @@
+#pragma once
+
+#include <array>
+#include <cstddef>
+#include <vector>
+
+#include "files/mr/scanner.h"
+#include "files/mr/slice.h"
+
+namespace silpack::mr {
+
+// Forecasts a pixel as a weighted sum of its neighbors. The weights are not learned, but follow
+// from how the scanner works.
+//
+// An image consists of waves, and the scanner only sees those up to some frequency. So its pixels
+// depend on each other: only about one in four is new. How exactly they do depends on how they were
+// interpolated, because that changes the strength of each wave. There is a table with the best
+// weights for every way to interpolate.
+//
+// The weights also depend on how strong each wave is, compared to the noise. The forecasts differ
+// in what they assume about that.
+class WaveForecaster {
+ public:
+  static constexpr std::size_t kForecasts = 3;
+  using Forecasts = std::array<float, kForecasts>;
+
+  /// Works out the table, which takes a few seconds. `width` is that of the slices.
+  explicit WaveForecaster(std::size_t width);
+
+  /// Forecasts the pixel at `at`.
+  Forecasts predict(const float* at, const Origin& origin) const;
+
+ private:
+  static constexpr std::size_t kNeighbors = 112;
+
+  void findWeights(const Origin& origin, float* weights) const;
+
+  std::vector<Place> places_;  // of the neighbors, then the pixel itself
+  std::vector<std::ptrdiff_t> offsets_;
+  std::vector<float> weights_;
+};
+
+}  // namespace silpack::mr

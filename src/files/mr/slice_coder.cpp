@@ -60,32 +60,36 @@ std::size_t errorLevel(float error) {
 
 }  // namespace
 
-SliceCoder::Forecaster::Forecaster(const LocalLeastSquares::Options& options, std::size_t width,
-                                   std::size_t height)
-    : fit(options, width, height),
-      stride(width + 2 * kErrorBorder),
-      errors(stride * kErrorRows),
-      shapes(kErrorLevels) {}
+SliceCoder::Record::Record(std::size_t width)
+    : stride_(width + 2 * kErrorBorder), errors_(stride_ * kErrorRows), shapes_(kErrorLevels) {}
 
-float* SliceCoder::Forecaster::errorRow(std::size_t y) {
-  return &errors[(y + kErrorRows) % kErrorRows * stride + kErrorBorder];
+void SliceCoder::Record::beginSlice() { std::fill(errors_.begin(), errors_.end(), kFirstError); }
+
+float* SliceCoder::Record::errorRow(std::size_t y) {
+  return &errors_[(y + kErrorRows) % kErrorRows * stride_ + kErrorBorder];
 }
 
-const float* SliceCoder::Forecaster::errorRow(std::size_t y) const {
-  return &errors[(y + kErrorRows) % kErrorRows * stride + kErrorBorder];
-}
-
-float SliceCoder::Forecaster::expectError(std::size_t y, std::size_t x) const {
+const Forecast& SliceCoder::Record::note(float value, std::size_t y, std::size_t x) {
   float total = 0.0f;
   for (const auto& [up, right, weight] : kErrorWeights) {
     total += errorRow(y + kErrorRows - up)[static_cast<std::ptrdiff_t>(x) + right] * weight;
   }
-  return kMinError + total * kErrorScale;
+  forecast_ = {value, kMinError + total * kErrorScale};
+  level_ = errorLevel(forecast_.error);
+  return forecast_;
 }
 
-float SliceCoder::Forecaster::below(std::uint32_t value) const {
-  return shapes[level].below((static_cast<float>(value) - 0.5f - forecast.value) / forecast.error);
+float SliceCoder::Record::below(std::uint32_t value) const {
+  return shapes_[level_].below((static_cast<float>(value) - 0.5f - forecast_.value) / forecast_.error);
 }
+
+void SliceCoder::Record::learn(float pixel, std::size_t y, std::size_t x) {
+  const auto [forecast, error] = forecast_;
+  shapes_[level_].learn((pixel - 0.5f - forecast) / error, (pixel + 0.5f - forecast) / error);
+  errorRow(y)[x] = std::max(std::abs(pixel - forecast) - kIgnoredError, 0.0f);
+}
+
+void SliceCoder::Record::skip(std::size_t y, std::size_t x) { errorRow(y)[x] = kBlankError; }
 
 float SliceCoder::Range::logit() const {
   const float lower = belowSplit - belowLow + kMinShare;
@@ -93,44 +97,42 @@ float SliceCoder::Range::logit() const {
   return std::clamp(naturalLog(upper / lower), -kMaxOpinion, kMaxOpinion);
 }
 
-SliceCoder::SliceCoder(SymbolCoder& coder, std::size_t width, std::size_t height, std::size_t pixels,
-                       int bits)
+SliceCoder::SliceCoder(SymbolCoder& coder, const ImageLayout& layout, std::size_t pixels, int bits)
     : coder_(coder),
-      width_(width),
+      width_(layout.width),
       limit_(std::uint32_t{1} << bits),
-      nearest_(nearestBefore(kBlankNeighbors, width)),
-      forecasts_(kFits.size()),
-      network_(width, height, pixels, kFits.size()),
-      ranges_(kFits.size() + 1),
-      split_(kFits.size() + 1) {
-  for (const auto& options : kFits)
-    forecasters_.push_back(std::make_unique<Forecaster>(options, width, height));
+      nearest_(nearestBefore(kBlankNeighbors, layout.width)),
+      scanner_(layout.placement, layout.width, layout.height, pixels / (layout.width * layout.height)),
+      waves_(layout.width),
+      records_(WaveForecaster::kForecasts + kFits.size(), Record(layout.width)),
+      forecasts_(records_.size()),
+      network_(layout.width, layout.height, pixels, records_.size()),
+      ranges_(records_.size() + 1),
+      split_(ranges_.size()) {
+  for (const auto& options : kFits) fits_.emplace_back(options, layout.width, layout.height);
 }
 
 void SliceCoder::code(std::span<std::uint16_t> slice) {
   network_.beginSlice();
-  for (auto& forecaster : forecasters_) {
-    forecaster->fit.beginSlice();
-    std::fill(forecaster->errors.begin(), forecaster->errors.end(), kFirstError);
-  }
+  for (LocalLeastSquares& fit : fits_) fit.beginSlice();
+  for (Record& record : records_) record.beginSlice();
   for (std::size_t y = 0; y * width_ < slice.size(); ++y) {
     network_.beginRow();
-    for (auto& forecaster : forecasters_) forecaster->fit.beginRow(y);
+    for (LocalLeastSquares& fit : fits_) fit.beginRow(y);
     for (std::size_t x = 0; x < width_ && y * width_ + x < slice.size(); ++x) {
       std::uint16_t& pixel = slice[y * width_ + x];
       if (isBlank(network_.pixel(y, x))) {
         pixel = static_cast<std::uint16_t>(codeBlank(pixel, x));
         network_.skip(y, x, pixel);
-        for (auto& forecaster : forecasters_) {
-          forecaster->fit.skip(x);
-          forecaster->errorRow(y)[x] = kBlankError;
-        }
+        for (LocalLeastSquares& fit : fits_) fit.skip(x);
+        for (Record& record : records_) record.skip(y, x);
       } else {
         blankRun_ = 0;
         pixel = static_cast<std::uint16_t>(codePixel(pixel, y, x));
       }
     }
   }
+  ++slice_;
 }
 
 bool SliceCoder::isBlank(const float* at) const {
@@ -147,19 +149,17 @@ std::uint32_t SliceCoder::codeBlank(std::uint32_t value, std::size_t x) {
 
 std::uint32_t SliceCoder::codePixel(std::uint32_t value, std::size_t y, std::size_t x) {
   const float* const at = network_.pixel(y, x);
+  const Origin origin = scanner_.findOrigin(slice_, y, x);
+  const WaveForecaster::Forecasts waves = waves_.predict(at, origin);
   float averageError = 0.0f;
-  for (std::size_t i = 0; i < forecasters_.size(); ++i) {
-    Forecaster& forecaster = *forecasters_[i];
-    forecaster.forecast.value =
-        std::clamp(forecaster.fit.predict(at, x), -0.4f, static_cast<float>(limit_ - 1));
-    forecaster.forecast.error = forecaster.expectError(y, x);
-    forecaster.level = errorLevel(forecaster.forecast.error);
-    averageError += forecaster.forecast.error;
-    forecasts_[i] = forecaster.forecast;
+  for (std::size_t i = 0; i < records_.size(); ++i) {
+    const float forecast = i < waves.size() ? waves[i] : fits_[i - waves.size()].predict(at, x, waves);
+    forecasts_[i] = records_[i].note(std::clamp(forecast, -0.4f, static_cast<float>(limit_ - 1)), y, x);
+    averageError += forecasts_[i].error;
   }
-  averageError /= static_cast<float>(forecasters_.size());
+  averageError /= static_cast<float>(records_.size());
 
-  const LogisticMixture expected = network_.expect(y, x, forecasts_);
+  const LogisticMixture expected = network_.expect(y, x, forecasts_, origin);
   situation_.errorLevel = errorLevel(averageError);
   situation_.brightness = static_cast<std::size_t>(
       std::clamp(log2Of(std::max(network_.forecast(), 0.0f) + 1.0f) * 3.2f, 0.0f, 31.0f));
@@ -168,12 +168,10 @@ std::uint32_t SliceCoder::codePixel(std::uint32_t value, std::size_t y, std::siz
 
   const auto pixel = static_cast<float>(value);
   network_.learn(pixel);
-  for (auto& forecaster : forecasters_) {
-    const auto [forecast, error] = forecaster->forecast;
-    forecaster->shapes[forecaster->level].learn((pixel - 0.5f - forecast) / error,
-                                                (pixel + 0.5f - forecast) / error);
-    forecaster->errorRow(y)[x] = std::max(std::abs(pixel - forecast) - kIgnoredError, 0.0f);
-    forecaster->fit.learn(x, pixel, 1.0f / (error * error + 0.4f));
+  for (Record& record : records_) record.learn(pixel, y, x);
+  for (std::size_t i = 0; i < fits_.size(); ++i) {
+    const float error = forecasts_[waves.size() + i].error;
+    fits_[i].learn(x, pixel, 1.0f / (error * error + 0.4f));
   }
   return value;
 }
@@ -187,8 +185,7 @@ std::uint32_t SliceCoder::codeInRange(std::uint32_t value, const LogisticMixture
   situation_.node = 1;
   while (high - low > 1) {
     const std::uint32_t split = findSplit(expected, ranges_.back(), low, high);
-    for (std::size_t i = 0; i < forecasters_.size(); ++i)
-      ranges_[i].belowSplit = forecasters_[i]->below(split);
+    for (std::size_t i = 0; i < records_.size(); ++i) ranges_[i].belowSplit = records_[i].below(split);
     ranges_.back().belowSplit = expected.below(static_cast<float>(split) - 0.5f);
     for (std::size_t i = 0; i < ranges_.size(); ++i) split_.opinions()[i] = ranges_[i].logit();
     split_.begin(situation_);

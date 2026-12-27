@@ -24,7 +24,7 @@ void codePixels(SymbolCoder& coder, const ImageLayout& layout, Pixels& pixels) {
       pixels.empty() ? std::uint16_t{0} : *std::max_element(pixels.begin(), pixels.end());
   const auto bits =
       static_cast<int>(coder.codeEvenly(static_cast<std::uint32_t>(std::bit_width(highest)), kBitsBits));
-  SliceCoder slices(coder, layout.width, layout.height, pixels.size(), std::max(bits, 1));
+  SliceCoder slices(coder, layout, pixels.size(), std::max(bits, 1));
   const std::size_t sliceSize = layout.width * layout.height;
   for (std::size_t at = 0; at < pixels.size(); at += sliceSize) {
     slices.code(std::span(pixels).subspan(at, std::min(sliceSize, pixels.size() - at)));

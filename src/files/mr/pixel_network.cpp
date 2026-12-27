@@ -34,7 +34,8 @@ PixelNetwork::PixelNetwork(std::size_t width, std::size_t height, std::size_t pi
       height_(height),
       forecastCount_(forecasts),
       offsets_(nearestBefore(kNeighbors, width)),
-      net_({kNeighbors + kNeighborErrors + 3 + 2 * forecasts, kWidth, kWidth, LogisticMixture::kParameters},
+      net_({kNeighbors + kNeighborErrors + kOriginInputs + 3 + 2 * forecasts, kWidth, kWidth,
+            LogisticMixture::kParameters},
            1),
       workers_(kThreads),
       next_(net_.makeShard(1)),
@@ -70,6 +71,7 @@ PixelNetwork::View PixelNetwork::describe(const Example& example, const Forecast
   for (std::size_t i = 0; i < kNeighborErrors; ++i) {
     *inputs++ = squash(example.error[offsets_[i]] * errorScale, 0.25f);
   }
+  inputs = std::copy(example.origin.begin(), example.origin.end(), inputs);
   *inputs++ = logError;
   *inputs++ = (naturalLog(std::max(view.center + 6.0f, 1.0f)) - 3.0f) * 0.7f;
   *inputs++ = 1.0f / (1.0f + std::max(view.center / 8.0f, 0.0f));
@@ -80,10 +82,11 @@ PixelNetwork::View PixelNetwork::describe(const Example& example, const Forecast
   return view;
 }
 
-LogisticMixture PixelNetwork::expect(std::size_t y, std::size_t x, std::span<const Forecast> forecasts) {
+LogisticMixture PixelNetwork::expect(std::size_t y, std::size_t x, std::span<const Forecast> forecasts,
+                                     const Origin& origin) {
   target_ = slices_.back().pixels.row(y) + x;
   targetError_ = slices_.back().errors.row(y) + x;
-  examples_.push_back({target_, targetError_});
+  examples_.push_back({target_, targetError_, silpack::mr::describe(origin)});
   forecasts_.insert(forecasts_.end(), forecasts.begin(), forecasts.end());
   view_ = describe(examples_.back(), forecasts.data(), next_.inputs().data());
   net_.predict(next_);
