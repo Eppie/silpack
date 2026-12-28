@@ -217,6 +217,7 @@ add_executable(silpack_tests
   tests/text.cpp
   tests/parallel.cpp
   tests/gif.cpp
+  tests/validation.cpp
   tests/formats.cpp
 )
 target_link_libraries(silpack_tests PRIVATE silpack_files)

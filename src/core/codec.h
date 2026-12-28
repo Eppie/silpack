@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <span>
 
 #include "core/bytes.h"
@@ -24,6 +25,7 @@ using FormatList = std::span<const FileFormat>;
 Bytes compress(ByteView input, FormatList formats);
 
 /// Inverse of compress(), given the same formats.
-Bytes decompress(ByteView input, FormatList formats);
+/// The limit applies to the output and individual expanded streams.
+Bytes decompress(ByteView input, FormatList formats, std::size_t limit = kDefaultDecodeLimit);
 
 }  // namespace silpack

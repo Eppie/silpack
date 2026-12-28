@@ -99,6 +99,7 @@ bool runChecks(bool fast) {
   tests::testText(suite);
   tests::testParallel(suite);
   tests::testGif(suite);
+  tests::testValidation(suite);
   tests::testFormats(suite);
   if (!fast) {
     tests::roundTripText(suite);

@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <initializer_list>
 #include <span>
+#include <stdexcept>
 
 #include "core/bytes.h"
 #include "core/coding/arithmetic_coder.h"
@@ -111,7 +112,11 @@ class SymbolDecoder final : public SymbolCoder {
   explicit SymbolDecoder(ArithmeticDecoder& decoder) : decoder_(decoder) {}
 
   Bytes readStream() {
-    Bytes bytes(codeEvenly(0, 32));
+    const auto size = decoder_.checkedSize(codeEvenly(0, 32));
+    // Each literal uses eight equiprobable bits. Up to eight bytes can
+    // already be in the decoder's register.
+    if (size > decoder_.unread() + 8) throw std::runtime_error("truncated literal stream");
+    Bytes bytes(size);
     for (auto& byte : bytes) byte = static_cast<std::uint8_t>(codeEvenly(0, 8));
     return bytes;
   }

@@ -17,6 +17,7 @@ void encodeBytes(ByteView bytes, ArithmeticEncoder& encoder, const ModelFactory&
 
 Bytes decodeBytes(ArithmeticDecoder& decoder, std::size_t size, const ModelFactory& create,
                   ByteView example) {
+  decoder.checkedSize(size);
   BlendedPredictor predictor(create, example);
   Bytes data(size);
   decodeInto(decoder, predictor, data);

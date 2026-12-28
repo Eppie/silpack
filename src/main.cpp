@@ -1,3 +1,4 @@
+#include <charconv>
 #include <chrono>
 #include <cstdio>
 #include <exception>
@@ -31,31 +32,39 @@ void writeFile(const std::string& path, const Bytes& data) {
 void printUsage() {
   std::fputs(
       "usage: silpack c <input> <output>   compress\n"
-      "       silpack d <input> <output>   decompress\n",
+      "       silpack d <input> <output> [max-bytes]   decompress (default limit 1 GiB)\n",
       stderr);
 }
 
 }  // namespace
 
 int main(int argc, char** argv) {
-  const std::string_view mode = argc == 4 ? argv[1] : "";
-  if (mode != "c" && mode != "d") {
+  const std::string_view mode = argc > 1 ? argv[1] : "";
+  if (!((mode == "c" && argc == 4) || (mode == "d" && (argc == 4 || argc == 5)))) {
     printUsage();
     return 2;
   }
 
   try {
+    std::size_t limit = silpack::kDefaultDecodeLimit;
+    if (argc == 5) {
+      const std::string_view argument(argv[4]);
+      const auto* end = argument.data() + argument.size();
+      const auto parsed = std::from_chars(argument.data(), end, limit);
+      if (parsed.ec != std::errc{} || parsed.ptr != end) throw std::invalid_argument("invalid byte limit");
+    }
     const Bytes input = readFile(argv[2]);
     const silpack::FormatList formats = silpack::allFormats();
     const auto start = std::chrono::steady_clock::now();
     const Bytes output =
-        mode == "c" ? silpack::compress(input, formats) : silpack::decompress(input, formats);
+        mode == "c" ? silpack::compress(input, formats) : silpack::decompress(input, formats, limit);
     const std::chrono::duration<double> elapsed = std::chrono::steady_clock::now() - start;
     writeFile(argv[3], output);
 
     const auto originalBytes = mode == "c" ? input.size() : output.size();
     const double rate = elapsed.count() > 0 ? static_cast<double>(originalBytes) / elapsed.count() : 0;
-    std::printf("%zu -> %zu bytes in %.3f s (%.0f B/s)\n", input.size(), output.size(), elapsed.count(), rate);
+    std::printf("%zu -> %zu bytes in %.3f s (%.0f B/s)\n", input.size(), output.size(), elapsed.count(),
+                rate);
     return 0;
   } catch (const std::exception& error) {
     std::fprintf(stderr, "silpack: %s\n", error.what());
