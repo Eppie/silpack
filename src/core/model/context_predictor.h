@@ -52,6 +52,7 @@ class alignas(kCacheLine) ContextPredictor {
   /// after multiplying the first one by the number that this returns: how far to trust it.
   /// `partialByte` holds the bits of the byte so far after a leading 1.
   float predict(std::uint32_t partialByte, float* chances) {
+    if (partialByte >= 16 && partialByte < 32) beginSecondHalf();
     findCounter(partialByte);
     return judge(partialByte, chances);
   }
@@ -90,6 +91,14 @@ class alignas(kCacheLine) ContextPredictor {
     std::array<Counter, 15> counters;
   };
 
+  // Who owns 16 neighboring slots, and how often each was used: the count of its first counter. With
+  // many ways, looking here first saves loading the slots that belong to other contexts.
+  struct alignas(64) Directory {
+    std::array<std::uint16_t, 16> owners;
+    std::array<std::uint8_t, 16> uses;
+  };
+  static constexpr std::size_t kFewWays = 2;
+
   // Where to look for the statistics of a context.
   struct Place {
     std::size_t index = 0;
@@ -97,8 +106,13 @@ class alignas(kCacheLine) ContextPredictor {
   };
   Place locate(std::uint64_t key) const;
   Slot& findSlot(Place place);
+  Slot& findInDirectory(Place place);
+  /// Finds the slot for the second half of the byte, once its first half is known.
+  void beginSecondHalf() {
+    if (context_) slot_ = &findSlot(next_);
+  }
   Slot& findSharedSlot(Place place);
-  /// Asks for the memory of the slots that `place` may use.
+  /// Asks for the memory that findSlot() needs.
   void prefetch(Place place) const;
 
   /// The two parts of predict().
@@ -113,6 +127,8 @@ class alignas(kCacheLine) ContextPredictor {
   std::size_t ways_;
   ZeroedArray<Slot> memory_;
   Slot* table_;
+  ZeroedArray<Directory> directories_;  // for more than a few ways
+  std::uint8_t* uses_ = nullptr;        // of the slot in use, if it is in a directory
   struct Note {
     std::uint32_t index;
     std::uint32_t slot;

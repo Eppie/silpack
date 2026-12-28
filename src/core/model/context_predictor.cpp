@@ -6,6 +6,12 @@
 #include <stdexcept>
 #include <vector>
 
+#if defined(__SSE2__)
+#include <emmintrin.h>
+#elif defined(__ARM_NEON) && defined(__aarch64__)
+#include <arm_neon.h>
+#endif
+
 #include "core/model/logistic.h"
 
 namespace silpack {
@@ -103,6 +109,28 @@ const std::array<float, 256> kRates = [] {
   for (std::size_t n = 0; n < 256; ++n) rates[n] = 1.0f / (static_cast<float>(n) + kRateOffset);
   return rates;
 }();
+
+/// A bit for each of the 16 numbers that is the wanted one, the first one in the lowest bit.
+std::uint32_t findAll(const std::array<std::uint16_t, 16>& numbers, std::uint16_t wanted) {
+#if defined(__SSE2__)
+  const __m128i all = _mm_set1_epi16(static_cast<short>(wanted));
+  const auto matches = [&](std::size_t at) {
+    return _mm_cmpeq_epi16(_mm_loadu_si128(reinterpret_cast<const __m128i*>(&numbers[at])), all);
+  };
+  return static_cast<std::uint32_t>(_mm_movemask_epi8(_mm_packs_epi16(matches(0), matches(8))));
+#elif defined(__ARM_NEON) && defined(__aarch64__)
+  constexpr std::array<std::uint16_t, 8> kBits = {1, 2, 4, 8, 16, 32, 64, 128};
+  const auto matches = [&](std::size_t at) {
+    const uint16x8_t equal = vceqq_u16(vld1q_u16(&numbers[at]), vdupq_n_u16(wanted));
+    return static_cast<std::uint32_t>(vaddvq_u16(vandq_u16(equal, vld1q_u16(kBits.data()))));
+  };
+  return matches(0) | matches(8) << 8;
+#else
+  std::uint32_t found = 0;
+  for (std::size_t i = 0; i < 16; ++i) found |= std::uint32_t{numbers[i] == wanted} << i;
+  return found;
+#endif
+}
 
 /// Position of `partialByte` among the 15 counters of its half.
 std::size_t counterIndex(std::uint32_t partialByte) {
@@ -228,6 +256,8 @@ ContextPredictor::ContextPredictor(bool ignoresCase, int tableBits, std::size_t 
       ways_(ways),
       memory_(makeZeroed<Slot>(std::size_t{1} << tableBits)),  // all zeros means unused
       table_(memory_.get()),
+      directories_(ways > kFewWays ? makeZeroed<Directory>(((std::size_t{1} << tableBits) + 15) / 16)
+                                   : nullptr),
       byBitHistory_(kBitHistories.states.size() * 256),
       byConfidence_(kConfidenceLevels * kLogitLevels),
       byRepeats_(kRepeatLevels * 8 * 2) {
@@ -273,13 +303,17 @@ void ContextPredictor::prefetch(Place place) const {
     __builtin_prefetch(&block_[place.index & (kBlockSlots - 1)], 1);
     __builtin_prefetch(&shared_->table[place.index], 0);
     place.index &= (std::size_t{1} << tableBits_) - 1;
+  } else if (directories_) {
+    return __builtin_prefetch(&directories_[place.index / 16], 1);
   }
   constexpr std::size_t kSlotsPerLine = kCacheLine / sizeof(Slot);
   for (std::size_t i = 0; i < ways_; i += kSlotsPerLine) __builtin_prefetch(&table_[place.index ^ i], 1);
 }
 
 ContextPredictor::Slot& ContextPredictor::findSlot(Place place) {
+  uses_ = nullptr;
   if (shared_) return findSharedSlot(place);
+  if (directories_) return findInDirectory(place);
   Slot* victim = &table_[place.index];
   if (victim->owner == place.owner) return *victim;
   for (std::size_t i = 1; i < ways_; ++i) {
@@ -291,6 +325,37 @@ ContextPredictor::Slot& ContextPredictor::findSlot(Place place) {
   *victim = Slot{};
   victim->owner = place.owner;
   return *victim;
+}
+
+/// Makes the same choices as findSlot().
+ContextPredictor::Slot& ContextPredictor::findInDirectory(Place place) {
+  Directory& directory = directories_[place.index / 16];
+  const std::size_t start = place.index % 16;
+  std::size_t way = start;
+  bool isNew = false;
+  if (directory.owners[start] != place.owner) {
+    const std::uint32_t reachable = ((1u << ways_) - 1) << (start & ~(ways_ - 1));
+    const std::uint32_t found = findAll(directory.owners, place.owner) & reachable;
+    if (found) {
+      way = static_cast<std::size_t>(std::countr_zero(found));
+    } else {
+      isNew = true;
+      for (std::size_t i = 1; i < ways_; ++i) {
+        if (directory.uses[start ^ i] < directory.uses[way]) way = start ^ i;
+      }
+    }
+  }
+  Slot& slot = table_[place.index - start + way];
+  uses_ = &directory.uses[way];
+  if (isNew) {
+    directory.owners[way] = place.owner;
+    directory.uses[way] = 0;
+    slot = Slot{};
+    slot.owner = place.owner;
+  } else {
+    __builtin_prefetch(&slot, 1);
+  }
+  return slot;
 }
 
 ContextPredictor::Slot& ContextPredictor::findSharedSlot(Place place) {
@@ -325,6 +390,8 @@ void ContextPredictor::publish() {
   // The prediction for the first byte after the split was already in progress when
   // the workers split. Once it is finished, keep only one copy of the prefix table.
   if (memory_) {
+    directories_.reset();
+    uses_ = nullptr;
     if (!shared_->prefix_) {
       shared_->prefixMemory_ = std::move(memory_);
       shared_->prefix_ = table_;
@@ -363,6 +430,9 @@ void ContextPredictor::predictAll(std::span<ContextPredictor> predictors, std::u
                                   float* trust, float* chances) {
   constexpr std::size_t kAhead = 8;
   const std::size_t count = predictors.size();
+  if (partialByte >= 16 && partialByte < 32) {
+    for (ContextPredictor& predictor : predictors) predictor.beginSecondHalf();
+  }
   for (std::size_t i = 0; i < std::min(kAhead, count); ++i) predictors[i].findCounter(partialByte);
   for (std::size_t i = 0; i < count; ++i) {
     if (i + kAhead < count) predictors[i + kAhead].findCounter(partialByte);
@@ -374,7 +444,6 @@ void ContextPredictor::findCounter(std::uint32_t partialByte) {
   counter_ = nullptr;
   bitHistory_ = nullptr;
   if (!context_) return;
-  if (partialByte >= 16 && partialByte < 32) slot_ = &findSlot(next_);
   const std::uint32_t bits =
       partialByte >= 8 && partialByte < 16 ? foldCase(partialByte, 1, 0b1010) : partialByte;
   counter_ = &slot_->counters[counterIndex(bits)];
@@ -419,6 +488,7 @@ void ContextPredictor::update(int bit) {
   p += (static_cast<float>(bit) - p) * kRates[counter_->count];
   counter_->p1 = static_cast<std::uint16_t>(std::clamp(p * 65536.0f, 16.0f, 65519.0f));
   counter_->count += counter_->count != kCountLimit;
+  if (uses_ && counter_ == slot_->counters.data()) *uses_ = counter_->count;
   counter_->bitHistory = kBitHistories.next[counter_->bitHistory][static_cast<std::size_t>(bit)];
 
   if (partialByte_ >= 16 && partialByte_ < 32) {
