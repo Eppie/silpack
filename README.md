@@ -619,8 +619,7 @@ systems. The build keeps the compiler from fusing multiplications and additions 
 
 ## Explainers
 
-The examples and measurements below describe earlier revisions of the models.
-
-- `docs/architecture.html` shows the core and `xml`, with what each part predicted at real
-  positions in the file.
-- `docs/nci.html` shows how `nci` is compressed, and what each step was worth.
+`docs/index.html` explains the shared core and how each of the 12 files is compressed, with
+examples from the files themselves. Open it in a browser; it needs no network. Add a file name
+to link to its section, such as `docs/index.html#sao`. Its measurements are from before the core
+used several threads for each file, which changed the sizes slightly.
