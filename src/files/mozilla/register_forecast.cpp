@@ -201,7 +201,7 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
               hashOf({op, lastOperation_})});
   // The allocator tends to reuse a temporary once its value has been
   // consumed. Estimate pressure from values with no use since the call.
-  uint32_t unused = 0, pressure = 0, pending = 0, unseen = 0, recent = 0, savedRank = 0;
+  uint32_t pressure = 0, pending = 0;
   const auto branch = age(clock_, lastBranch_);
   for (uint32_t r = 0; r < kCount; ++r) {
     const auto& reg = registers_[r];
@@ -210,7 +210,24 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
       if (group(r) == 1) pending |= 1u << r;
     }
   }
+  // How many registers before each one are like this.
+  struct Earlier {
+    uint32_t unused = 0, unseen = 0, recent = 0, savedRank = 0;
+  };
+  std::array<Earlier, kCount + 1> earlier;
   for (uint32_t r = 0; r < kCount; ++r) {
+    const Register& reg = registers_[r];
+    const uint32_t g = group(r);
+    Earlier& next = earlier[r + 1] = earlier[r];
+    if (g == 1) {
+      next.unseen += !reg.written;
+      next.recent += age(clock_, std::max(reg.written, reg.read)) <= 4;
+      next.unused += !reg.written || reg.uses || reg.written < lastCall_;  // it is free
+    }
+    if (g == 2) next.savedRank += ((saved_ >> r) & 1) && !reg.uses;
+  }
+  const auto score = [&](uint32_t r) {
+    const auto [unused, unseen, recent, savedRank] = earlier[r];
     const Register& reg = registers_[r];
     const uint32_t g = group(r);
     const uint32_t w = age(clock_, reg.written);
@@ -307,13 +324,12 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
                    hashOf({dest, r, w, block}),
                    hashOf({dest, g, reg.base, uses})},
                   interaction);
-    if (g == 1) {
-      unseen += !reg.written;
-      recent += access <= 4;
-    }
-    if (g == 2) savedRank += saved && !reg.uses;
-    if (g == 1 && free) ++unused;
-  }
+  };
+  myTeam().run(kCount * (scores_.kTime + match_.kTime), [&](std::size_t share, std::size_t shares) {
+    const Range some = shareOf(kCount, share, shares, 4);
+    for (std::size_t r = some.begin; r < some.end; ++r) score(static_cast<uint32_t>(r));
+    scores_.addWeights(some);
+  });
   chances_ = scores_.probabilities(f.isOperand ? 8 : 1);
   return chances_;
 }

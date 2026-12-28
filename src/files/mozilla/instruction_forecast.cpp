@@ -135,7 +135,7 @@ std::span<const float> CodeCoder::forecastOffset() {
   const auto opGroup = hashOf({stack, memory, store});
   offsetMatch_.ask({op, a, b, family, stack, frameSize_, high, interval, previous, start, arguments_, kind,
                     past(1).operation, past(1).registers, base, slots_.recent()[0]});
-  for (uint32_t i = 0; i < 64; ++i) {
+  const auto score = [&](uint32_t i) {
     const uint32_t offset = high | i * 4;
     const uint32_t delta = (offset - previous) & 0xFFFF;
     const uint32_t fromEnd = (frameSize_ - offset) & 0xFFFF;
@@ -199,7 +199,14 @@ std::span<const float> CodeCoder::forecastOffset() {
                          hashOf({family, offset, method_}),
                          hashOf({family, offset, previousDelta_[b]})},
                         interaction);
-  }
+  };
+  constexpr std::size_t kOffsets = 64;
+  constexpr std::size_t kTime = decltype(offsetScores_)::kTime + decltype(offsetMatch_)::kTime;
+  myTeam().run(kOffsets * kTime, [&](std::size_t share, std::size_t shares) {
+    const Range some = shareOf(kOffsets, share, shares, 4);
+    for (std::size_t i = some.begin; i < some.end; ++i) score(static_cast<uint32_t>(i));
+    offsetScores_.addWeights(some);
+  });
   offsetChances_ = offsetScores_.probabilities(4);
   return offsetChances_;
 }

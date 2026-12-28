@@ -43,7 +43,7 @@ void IdentifierForecast::choose(const text::TextState& state, std::size_t settin
   match_.ask({setting, c.previous, c.earlier, c.before, place, two, c.shape, c.first, c.bracket,
               code.previous(1), code.previous(2), code.argument(), code.depth(), code.previousFirstToken(),
               hashOf({c.previous, c.before}), code.previousIndent()});
-  for (std::size_t i = 0; i < count_; ++i) {
+  const auto score = [&](std::size_t i) {
     const Word& w = words_[i];
     const auto rank = std::min(i, std::size_t{20});
     const auto age = static_cast<uint64_t>(std::bit_width(c.clock - w.clock));
@@ -84,7 +84,12 @@ void IdentifierForecast::choose(const text::TextState& state, std::size_t settin
                    hashOf({w.name, c.before, local}),
                    hashOf({same, c.first == w.first, c.bracket == w.bracket, local})},
                   extra);
-  }
+  };
+  myTeam().run(count_ * (scores_.kTime + match_.kTime), [&](std::size_t share, std::size_t shares) {
+    const Range some = shareOf(count_, share, shares, 4);
+    for (std::size_t i = some.begin; i < some.end; ++i) score(i);
+    scores_.addWeights(some);
+  });
   weights_ = scores_.probabilities(1, count_);
 }
 

@@ -98,7 +98,7 @@ void GlobalSlots::score(const Load& load, std::span<const Hint> guesses) {
   const uint32_t a = load.reg;
   const uint64_t owner = load.previousOwner;
   const bool call = a == kProcedure;
-  for (uint32_t i = 0; i < candidates_.size(); ++i) {
+  const auto score = [&](uint32_t i) {
     const std::size_t pos = candidates_[i];
     const auto& slot = slots_[pos];
     const auto& use = slotUse_[pos];
@@ -137,7 +137,12 @@ void GlobalSlots::score(const Load& load, std::span<const Hint> guesses) {
                           hashOf({predicted, call, use.reg == a}),
                           hashOf({call, predicted, count}),
                           hashOf({call, count, gap <= load.sinceStart})});
-  }
+  };
+  myTeam().run(candidates_.size() * slotScores_.kTime, [&](std::size_t share, std::size_t shares) {
+    const Range some = shareOf(candidates_.size(), share, shares, 4);
+    for (std::size_t i = some.begin; i < some.end; ++i) score(static_cast<uint32_t>(i));
+    slotScores_.addWeights(some);
+  });
   if (!candidates_.empty()) slotChances_ = slotScores_.probabilities(1, candidates_.size());
 }
 

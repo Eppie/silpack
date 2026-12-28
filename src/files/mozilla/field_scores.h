@@ -8,7 +8,8 @@
 #include <vector>
 
 #include "core/hash.h"
-#include "core/model/logistic.h"
+#include "core/model/activation.h"
+#include "core/team.h"
 
 namespace silpack::mozilla {
 
@@ -27,47 +28,44 @@ class FieldScores {
       indices_[candidate][i] = index;
       __builtin_prefetch(&weights_[index], 1);
     }
-    initial_[candidate] = value;
+    scores_[candidate] = value;
   }
-
-  /// Candidate i stands for the value i * stride. For instance a register in the
-  /// operand field of an integer instruction has three more bits after it.
-  std::span<const float> probabilities(std::size_t stride, std::size_t candidates = count) {
-    active_ = candidates;
-    stride_ = stride;
-    // Gather indices for all candidates before reading the weights. Four
-    // independent sums can advance together without changing the order
-    // in which each individual score is accumulated.
-    std::array<float, count> scores = initial_;
-    std::size_t candidate = 0;
-    for (; candidate + 4 <= active_; candidate += 4) {
+  /// Call for all candidates once they have their features. Different threads can do different
+  /// ones, best the same as before, since the weights are on their way to that thread.
+  void addWeights(Range candidates) {
+    // Four independent sums can advance together without changing the order in which each
+    // individual score is accumulated.
+    std::size_t candidate = candidates.begin;
+    for (; candidate + 4 <= candidates.end; candidate += 4) {
       const auto* entries = &indices_[candidate];
-      float a = scores[candidate], b = scores[candidate + 1];
-      float c = scores[candidate + 2], d = scores[candidate + 3];
+      float* const scores = &scores_[candidate];
+      float a = scores[0], b = scores[1], c = scores[2], d = scores[3];
       for (std::size_t i = 0; i < features; ++i) {
         a += weights_[entries[0][i]].value;
         b += weights_[entries[1][i]].value;
         c += weights_[entries[2][i]].value;
         d += weights_[entries[3][i]].value;
       }
-      scores[candidate] = a;
-      scores[candidate + 1] = b;
-      scores[candidate + 2] = c;
-      scores[candidate + 3] = d;
+      scores[0] = a;
+      scores[1] = b;
+      scores[2] = c;
+      scores[3] = d;
     }
-    for (; candidate < active_; ++candidate) {
-      for (auto index : indices_[candidate]) scores[candidate] += weights_[index].value;
+    for (; candidate < candidates.end; ++candidate) {
+      for (auto index : indices_[candidate]) scores_[candidate] += weights_[index].value;
     }
+  }
+  /// Roughly how many nanoseconds all this takes for one candidate.
+  static constexpr std::size_t kTime = features * 4;
+
+  /// Call after addWeights(). Candidate i stands for the value i * stride. For instance a register in the
+  /// operand field of an integer instruction has three more bits after it.
+  std::span<const float> probabilities(std::size_t stride, std::size_t candidates = count) {
+    active_ = candidates;
+    stride_ = stride;
+    toChances(std::span(scores_).first(active_), 30.0f);
     chances_.fill(0.0f);
-    const float maximum =
-        *std::max_element(scores.begin(), scores.begin() + static_cast<std::ptrdiff_t>(active_));
-    float sum = 0;
-    for (std::size_t i = 0; i < active_; ++i) {
-      float& p = chances_[i * stride_];
-      p = exponential(std::max(scores[i] - maximum, -30.0f));
-      sum += p;
-    }
-    for (std::size_t i = 0; i < active_; ++i) chances_[i * stride_] /= sum;
+    for (std::size_t i = 0; i < active_; ++i) chances_[i * stride_] = scores_[i];
     return std::span(chances_).first(count * stride_);
   }
 
@@ -94,7 +92,7 @@ class FieldScores {
 
   std::vector<Weight> weights_{1u << kTableBits};
   std::array<std::array<std::uint32_t, features>, count> indices_{};
-  std::array<float, count> initial_{};
+  std::array<float, count> scores_{};
   std::array<float, kValues> chances_{};
   std::size_t stride_ = 1;
   std::size_t active_ = count;

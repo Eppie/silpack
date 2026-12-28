@@ -264,7 +264,7 @@ void PictureCoder::codePixels(GifFrame& frame) {
       };
       const auto leftShift = adjust(q1, w, left1), topShift = adjust(q1, n, top1);
       const auto earlierLeft = adjust(q2, w, left2), earlierTop = adjust(q2, n, top2);
-      for (uint32_t i = 0; i < active; ++i) {
+      const auto score = [&](uint32_t i) {
         const uint64_t color = frame.palette.empty() ? kOutside : frame.palette[i];
         const uint64_t west = distance(color, w), north = distance(color, n);
         const uint64_t corner = distance(color, nw), aboveRight = distance(color, ne);
@@ -342,7 +342,12 @@ void PictureCoder::codePixels(GifFrame& frame) {
                        hashOf({panel, color, q1}),
                        hashOf({panel, color, q2})},
                       extra);
-      }
+      };
+      myTeam().run(active * (scores_.kTime + match_.kTime), [&](std::size_t share, std::size_t shares) {
+        const Range some = shareOf(active, share, shares, 4);
+        for (std::size_t i = some.begin; i < some.end; ++i) score(static_cast<uint32_t>(i));
+        scores_.addWeights(some);
+      });
       const std::array<std::span<const float>, 1> forecasts = {scores_.probabilities(1, active)};
       model_.begin(contexts, hints, aspects, forecasts);
       const auto pixel =

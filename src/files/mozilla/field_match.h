@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/hash.h"
+#include "core/model/float16.h"
 
 namespace silpack::mozilla {
 
@@ -34,11 +35,10 @@ class FieldMatch {
     change_ = {};
   }
 
+  /// Different threads can do different candidates.
   float offer(std::size_t r, const Features& facts) {
     offers_[r] = sum(facts, indices_[r], 1);
-    float score = 0;
-    for (std::size_t i = 0; i < kSize; ++i) score += request_[i] * offers_[r][i];
-    return score;
+    return dotProduct(request_.data(), offers_[r].data(), kSize);
   }
 
   void learn(std::span<const float> chances, std::uint32_t actual) {
@@ -51,6 +51,9 @@ class FieldMatch {
     update(requestIndices_, change_);
     rate_ = 0.0012f + 0.0038f / (1.0f + static_cast<float>(++lessons_) / 500000.0f);
   }
+
+  /// Roughly how many nanoseconds an offer takes.
+  static constexpr std::size_t kTime = 120;
 
  private:
   void adjust(std::size_t r, float error) {
