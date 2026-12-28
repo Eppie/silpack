@@ -99,7 +99,7 @@ bool scannerFade() {
   return Scanner::strengthOfRow(0) < 0.5f;
 }
 
-/// Hashes of a chain, a ring where many atoms look the same, and two ions.
+/// Hashes of a chain, two molecules where many atoms look the same, and two ions.
 bool structureHashes() {
   using namespace silpack::nci;
   struct Atom {
@@ -125,13 +125,15 @@ bool structureHashes() {
   const auto ether =
       hashOf({{kCarbon, 3}, {kCarbon, 2}, {kOxygen, 0}, {kCarbon, 2}, {kCarbon, 2}, {kOxygen, 1}},
              {{0, 1, 1}, {1, 2, 1}, {2, 3, 1}, {3, 4, 1}, {4, 5, 1}});
+  const auto ethane = hashOf({{kCarbon, 3}, {kCarbon, 3}}, {{0, 1, 1}});
   const auto benzene =
       hashOf({{kCarbon, 1}, {kCarbon, 1}, {kCarbon, 1}, {kCarbon, 1}, {kCarbon, 1}, {kCarbon, 1}},
              {{0, 1, 2}, {1, 2, 1}, {2, 3, 2}, {3, 4, 1}, {4, 5, 2}, {5, 0, 1}});
   const auto acetate =
       hashOf({{kCarbon, 3}, {kCarbon, 0}, {kOxygen, 0}, {kOxygen, 0, kMinus}, {kSodium, 0, kPlus}},
              {{0, 1, 1}, {1, 2, 2}, {1, 3, 1}});
-  return ether == 0xbd654be59f5902ac && benzene == 0x86c36efc0487888c && acetate == 0x69445f47dab1815c;
+  return ether == 0xbd654be59f5902ac && ethane == 0x48f6c98bb4b46628 && benzene == 0x86c36efc0487888c &&
+         acetate == 0x69445f47dab1815c;
 }
 
 /// An alcohol with the given number of hydrogens on its first atom, twice.

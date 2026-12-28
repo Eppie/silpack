@@ -179,24 +179,26 @@ std::uint64_t hashOfPart(Graph graph) {
   hashes = refine(std::move(hashes), graph);
   const std::uint64_t result = combine(hashes);
 
-  // If hardly any atom is unlike all others, look at the whole from each of the most common kind.
+  // If hardly any atom is unlike all others, look at the whole from each atom of the rarest kind that
+  // there is more than one of.
   Hashes sorted = hashes;
   std::ranges::sort(sorted);
-  std::size_t unique = 0, most = 1;
-  std::uint64_t commonest = 0;
+  std::size_t unique = 0, fewest = sorted.size() + 1;
+  std::uint64_t rarest = 0;
   for (std::size_t i = 0; i < sorted.size();) {
     const std::size_t first = i;
     while (i < sorted.size() && sorted[i] == sorted[first]) ++i;
-    unique += i - first == 1;
-    if (i - first > 1 && i - first >= most) {
-      most = i - first;
-      commonest = sorted[first];
+    const std::size_t count = i - first;
+    unique += count == 1;
+    if (count > 1 && count <= fewest) {
+      fewest = count;
+      rarest = sorted[first];
     }
   }
-  if (unique >= 2 || most == 1) return result;
+  if (unique >= 2 || fewest > sorted.size()) return result;
   Hashes views;
   for (std::size_t i = 0; i < hashes.size(); ++i) {
-    if (hashes[i] == commonest) views.push_back(viewFrom(i, hashes, graph));
+    if (hashes[i] == rarest) views.push_back(viewFrom(i, hashes, graph));
   }
   return result ^ combine(std::move(views));
 }
