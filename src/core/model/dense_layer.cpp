@@ -175,17 +175,20 @@ void DenseLayer::run(const AlignedVector<float>& weights, const float* in, float
       (Block::load(to) + added).store(to);
     }
   }
-  for (std::size_t e = inGroups; e < examples; ++e) {
-    const float* const from = in + e * inputs_;
-    float* const to = out + e * outputs_;
-    std::size_t block = 0;
-    for (; block + kTogether <= outputs_ / kBlock; block += kTogether) {
-      multiplyBlocks<kTogether>(&weights[block * blockSize], from, inputs_, to + block * kBlock);
-    }
-    for (; block < outputs_ / kBlock; ++block) {
-      multiplyBlocks<1>(&weights[block * blockSize], from, inputs_, to + block * kBlock);
-    }
-  }
+  for (std::size_t e = inGroups; e < examples; ++e)
+    runOne(weights, in + e * inputs_, out + e * outputs_, {0, blocks()});
+}
+
+void DenseLayer::runOne(const AlignedVector<float>& weights, const float* in, float* out,
+                        Range blocks) const {
+  const std::size_t blockSize = kBlock * (inputs_ + 1);
+  std::size_t block = blocks.begin;
+  for (; block + kTogether <= blocks.end; block += kTogether)
+    multiplyBlocks<kTogether>(&weights[block * blockSize], in, inputs_, out + block * kBlock);
+  for (; block + 2 <= blocks.end; block += 2)
+    multiplyBlocks<2>(&weights[block * blockSize], in, inputs_, out + block * kBlock);
+  for (; block < blocks.end; ++block)
+    multiplyBlocks<1>(&weights[block * blockSize], in, inputs_, out + block * kBlock);
 }
 
 void DenseLayer::addGradient(Range blocks, Range inputs, const float* in, const float* slopes,

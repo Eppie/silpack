@@ -5,11 +5,13 @@
 #include <utility>
 
 #include "core/model/activation.h"
+#include "core/team.h"
 
 namespace silpack {
 namespace {
 
 constexpr float kFirstOutputWeight = 0.02f;
+constexpr std::size_t kWeightsPerNanosecond = 40;  // roughly what one thread can multiply
 
 }  // namespace
 
@@ -46,7 +48,16 @@ void NeuralNet::run(Shard& shard) const {
 
 void NeuralNet::predict(Shard& shard) const {
   for (std::size_t i = 0; i < layers_.size(); ++i) {
-    layers_[i].predict(shard.values_[i].data(), shard.values_[i + 1].data(), shard.examples_);
+    const DenseLayer& layer = layers_[i];
+    const float* const in = shard.values_[i].data();
+    float* const out = shard.values_[i + 1].data();
+    if (shard.examples_ == 1) {
+      myTeam().run(layer.weights() / kWeightsPerNanosecond, [&](std::size_t share, std::size_t shares) {
+        layer.predict(in, out, shareOf(layer.blocks(), share, shares, 2));
+      });
+    } else {
+      layer.predict(in, out, shard.examples_);
+    }
     if (i + 1 < layers_.size()) activate(shard.values_[i + 1]);
   }
 }

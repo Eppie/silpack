@@ -3,7 +3,9 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/memory.h"
 #include "core/model/float16.h"
+#include "core/team.h"
 
 namespace silpack::mr {
 namespace {
@@ -15,12 +17,34 @@ constexpr float kKeepAcrossSlices = 0.02f;
 constexpr float kRidge = 1.0f;           // keeps the weights small where little is known
 constexpr float kRelativeRidge = 2e-6f;  // makes up for rounding
 constexpr float kMinPivot = 1e-6f;
+constexpr std::size_t kTogether = 4;         // columns of a table that are handled at once
+constexpr std::size_t kEntriesAtOnce = 128;  // of a table. For a whole row, they fit in the cache
 
 /// to = a + b * factor
 void combine(const float* a, const float* b, float factor, float* to, std::size_t size) {
   inVectors(0, size, [=]<typename Floats>(std::size_t i) {
     Floats::load(a + i).plusProduct(Floats::load(b + i), Floats::all(factor)).store(to + i);
   });
+}
+
+/// The sums of the products of `x` and each of four columns, from row `begin` to `end`.
+Float4 productsWith(const float* x, const std::array<const float*, 4>& columns, std::size_t begin,
+                    std::size_t end) {
+  std::array<Float16, 4> wide;
+  wide.fill(Float16::zero());
+  std::size_t i = begin;
+  for (; i + Float16::kSize <= end; i += Float16::kSize) {
+    const Float16 factors = Float16::load(x + i);
+    for (std::size_t k = 0; k < 4; ++k) wide[k] = wide[k].plusProduct(factors, Float16::load(columns[k] + i));
+  }
+  std::array<Float4, 4> totals;
+  for (std::size_t k = 0; k < 4; ++k) totals[k] = sumOfQuarters(wide[k]);
+  for (; i < end; i += Float4::kSize) {
+    const Float4 factors = Float4::load(x + i);
+    for (std::size_t k = 0; k < 4; ++k)
+      totals[k] = totals[k].plusProduct(factors, Float4::load(columns[k] + i));
+  }
+  return sums(totals[0], totals[1], totals[2], totals[3]);
 }
 
 }  // namespace
@@ -62,16 +86,15 @@ void LocalLeastSquares::beginSlice() {
 
 // Spreads the tables of the finished slice to the blocks around them.
 void LocalLeastSquares::blurPast() {
-  Table forward;
-  Table backward(tableSize_);
   const auto blurLine = [&](float* first, std::size_t step, std::size_t count) {
+    Table forward;
+    Table backward(tableSize_);
     forward.assign(first, first + tableSize_);
     forward.resize(count * tableSize_);
     for (std::size_t i = 1; i < count; ++i) {
       combine(first + i * step, &forward[(i - 1) * tableSize_], kBlurPast, &forward[i * tableSize_],
               tableSize_);
     }
-    std::fill(backward.begin(), backward.end(), 0.0f);
     for (std::size_t i = count; i-- > 0;) {
       float* const table = first + i * step;
       for (std::size_t k = 0; k < tableSize_; ++k) {
@@ -82,37 +105,51 @@ void LocalLeastSquares::blurPast() {
     }
   };
   const std::size_t across = tableSize_ * blocksAcross_;
-  for (std::size_t y = 0; y < blocksDown_; ++y) blurLine(&present_[y * across], tableSize_, blocksAcross_);
-  for (std::size_t x = 0; x < blocksAcross_; ++x) blurLine(&present_[x * tableSize_], across, blocksDown_);
+  myTeam().run(present_.size(), [&](std::size_t share, std::size_t shares) {
+    const auto [begin, end] = shareOf(blocksDown_, share, shares);
+    for (std::size_t y = begin; y < end; ++y) blurLine(&present_[y * across], tableSize_, blocksAcross_);
+  });
+  myTeam().run(present_.size(), [&](std::size_t share, std::size_t shares) {
+    const auto [begin, end] = shareOf(blocksAcross_, share, shares);
+    for (std::size_t x = begin; x < end; ++x) blurLine(&present_[x * tableSize_], across, blocksDown_);
+  });
 }
 
 void LocalLeastSquares::beginRow(std::size_t y) {
   blockRow_ = y / kBlockSize;
-  std::copy_n(above_.begin(), tableSize_, nearby_.begin());
+  myTeam().run(tableSize_ * width_ / 4, [&](std::size_t share, std::size_t shares) {
+    const auto [begin, end] = shareOf(tableSize_, share, shares, kEntriesAtOnce);
+    for (std::size_t at = begin; at < end; at += kEntriesAtOnce)
+      addUpRow({at, std::min(at + kEntriesAtOnce, end)});
+  });
+  std::fill(left_.begin(), left_.end(), 0.0f);
+}
+
+void LocalLeastSquares::addUpRow(Range entries) {
+  const auto [begin, end] = entries;
+  const std::size_t size = end - begin;
+  const float* const above = &above_[begin];
+  float* const nearby = &nearby_[begin];
+  std::copy_n(above, size, nearby);
   for (std::size_t x = 1; x < width_; ++x) {
-    float* const to = &nearby_[x * tableSize_];
-    combine(&above_[x * tableSize_], to - tableSize_, fade_, to, tableSize_);
+    float* const to = nearby + x * tableSize_;
+    combine(above + x * tableSize_, to - tableSize_, fade_, to, size);
   }
   // The same from the right. The table of the column itself must not count twice.
-  std::vector<float>& right = factor_;
-  std::fill(right.begin(), right.end(), 0.0f);
+  alignas(kCacheLine) std::array<float, kEntriesAtOnce> right{};
   for (std::size_t x = width_; x-- > 0;) {
-    const float* const table = &above_[x * tableSize_];
-    float* const to = &nearby_[x * tableSize_];
-    inVectors(0, tableSize_, [=, &right, fade = fade_]<typename Floats>(std::size_t i) {
+    const float* const table = above + x * tableSize_;
+    float* const to = nearby + x * tableSize_;
+    const float* const past = shareOfPast_ > 0.0f
+                                  ? &past_[(blockRow_ * blocksAcross_ + x / kBlockSize) * tableSize_ + begin]
+                                  : nullptr;
+    inVectors(0, size, [=, &right, fade = fade_, share = shareOfPast_]<typename Floats>(std::size_t i) {
       const Floats faded = Floats::load(&right[i]) * Floats::all(fade);
-      (Floats::load(to + i) + faded).store(to + i);
+      const Floats total = Floats::load(to + i) + faded;
+      (past ? total.plusProduct(Floats::load(past + i), Floats::all(share)) : total).store(to + i);
       (Floats::load(table + i) + faded).store(&right[i]);
     });
   }
-  if (shareOfPast_ > 0.0f) {
-    for (std::size_t x = 0; x < width_; ++x) {
-      const float* const past = &past_[(blockRow_ * blocksAcross_ + x / kBlockSize) * tableSize_];
-      float* const to = &nearby_[x * tableSize_];
-      combine(to, past, shareOfPast_, to, tableSize_);
-    }
-  }
-  std::fill(left_.begin(), left_.end(), 0.0f);
 }
 
 void LocalLeastSquares::gather(const float* at, const WaveForecaster::Forecasts& forecasts) {
@@ -139,10 +176,9 @@ void LocalLeastSquares::solve() {
   float* const table = factor_.data();
   // Finish a few columns, then subtract the products of all of them from the columns to the right in
   // one go. This does the same operations as one by one, but moves far less data.
-  constexpr std::size_t kColumns = 4;
-  for (std::size_t first = 0; first < inputs_; first += kColumns) {
-    const std::size_t end = std::min(first + kColumns, inputs_);
-    std::array<const float*, kColumns> pivots{};
+  for (std::size_t first = 0; first < inputs_; first += kTogether) {
+    const std::size_t end = std::min(first + kTogether, inputs_);
+    std::array<const float*, kTogether> pivots{};
     for (std::size_t j = first; j < end; ++j) {
       float* const pivot = column(table, j);
       pivots[j - first] = pivot;
@@ -159,15 +195,32 @@ void LocalLeastSquares::solve() {
       }
     }
     // The columns to the right come in groups of four that begin in the same row.
-    for (std::size_t group = end; group < inputs_; group += kColumns) {
-      subtractProducts(table, pivots, group, std::min(group + kColumns, inputs_));
+    for (std::size_t group = end; group < inputs_; group += kTogether) {
+      subtractProducts(table, pivots, group, std::min(group + kTogether, inputs_));
     }
   }
-  for (std::size_t j = inputs_; j-- > 0;) {
-    const float* const values = column(table, j);
-    float rest = values[inputs_];
-    for (std::size_t i = j + 1; i < inputs_; ++i) rest -= values[i] * weights_[i];
-    weights_[j] = rest * values[j];
+  substitute();
+}
+
+// The last equation has one unknown, and each one before it has one more.
+void LocalLeastSquares::substitute() {
+  // The row of the pixel itself is on the other side of the equations.
+  std::fill(weights_.begin(), weights_.end(), 0.0f);
+  weights_[inputs_] = -1.0f;
+  for (std::size_t first = (inputs_ - 1) / kTogether * kTogether + kTogether; first > 0;) {
+    first -= kTogether;
+    // These columns begin in the same row, and what comes after them is known.
+    const std::size_t count = std::min(kTogether, inputs_ - first);
+    std::array<const float*, kTogether> columns;
+    for (std::size_t j = 0; j < kTogether; ++j)
+      columns[j] = column(factor_.data(), first + std::min(j, count - 1));
+    std::array<float, kTogether> totals;
+    productsWith(weights_.data(), columns, first, rows_).store(totals.data());
+    for (std::size_t j = count; j-- > 0;) {
+      float total = totals[j];
+      for (std::size_t i = j + 1; i < count; ++i) total += columns[j][first + i] * weights_[first + i];
+      weights_[first + j] = -total * columns[j][first + j];
+    }
   }
 }
 

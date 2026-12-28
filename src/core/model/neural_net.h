@@ -49,7 +49,8 @@ class NeuralNet {
   /// Works out the outputs.
   void run(Shard& shard) const;
   /// The same with weights that are better at predicting: the average of what they have been of
-  /// late, as of the last publish(). Unlike everything else, this may be done while learning.
+  /// late, as of the last publish(). Unlike everything else, this may be done while learning. The
+  /// team of the calling thread helps with single examples.
   void predict(Shard& shard) const;
   void publish();
   /// Works out how the error changes with each weight.

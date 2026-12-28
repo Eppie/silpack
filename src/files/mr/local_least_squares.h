@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "core/team.h"
 #include "files/mr/slice.h"
 #include "files/mr/wave_forecaster.h"
 
@@ -49,7 +50,10 @@ class LocalLeastSquares {
   void gather(const float* at, const WaveForecaster::Forecasts& forecasts);
   void addProducts(float* table, float importance, float keep) const;
   void blurPast();
+  /// Fills in some entries of all tables in nearby_.
+  void addUpRow(Range entries);
   void solve();
+  void substitute();
   /// From columns `begin` to `end`, at most four. `begin` must be a multiple of 4.
   void subtractProducts(float* table, const std::array<const float*, 4>& pivots, std::size_t begin,
                         std::size_t end) const;

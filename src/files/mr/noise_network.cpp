@@ -351,6 +351,7 @@ void NoiseNetwork::visit(const float* at, std::size_t y, std::size_t x, const Or
   const std::size_t slot = (y % kRows) * width_ + x;
   describePixels(at, offsets_, origin, &pixels_[slot * kInputs]);
   ready_[slot] = 0;
+  isExpected_ = false;
 }
 
 // Only the dark parts of the image use this forecast. Fill in the states
@@ -388,14 +389,15 @@ const float* NoiseNetwork::state(std::size_t y, std::size_t x, std::size_t step)
   return states_[step].at(row, x);
 }
 
-NoiseNetwork::Chances NoiseNetwork::expect() {
+const NoiseNetwork::Chances& NoiseNetwork::expect() {
+  if (isExpected_) return chances_;
   std::array<float, kState> summary;
   layers_[kSummary].predict(state(y_, x_, kSteps), summary.data(), 1);
   activate(summary);
-  Chances chances;
-  layers_[kOutput].predict(summary.data(), chances.data(), 1);
-  toChances(chances);
-  return chances;
+  layers_[kOutput].predict(summary.data(), chances_.data(), 1);
+  toChances(chances_);
+  isExpected_ = true;
+  return chances_;
 }
 
 }  // namespace silpack::mr

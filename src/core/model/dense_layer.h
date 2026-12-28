@@ -34,6 +34,8 @@ class DenseLayer {
   void predict(const float* in, float* out, std::size_t examples) const {
     run(published_, in, out, examples);
   }
+  /// Only some blocks of the outputs, for one example. `out` is for all of them.
+  void predict(const float* in, float* out, Range blocks) const { runOne(published_, in, out, blocks); }
   void publish() { published_ = steady_; }
 
   /// `slopes` says how the error changes with each output. This adds how it changes with the weights
@@ -48,6 +50,7 @@ class DenseLayer {
   friend class Trainer;
 
   void run(const AlignedVector<float>& weights, const float* in, float* out, std::size_t examples) const;
+  void runOne(const AlignedVector<float>& weights, const float* in, float* out, Range blocks) const;
 
   /// Brings turned_ up to date for a block of inputs.
   void turn(std::size_t block);

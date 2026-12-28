@@ -28,6 +28,7 @@ Range fitsOf(std::size_t share, std::size_t shares) {
   return {share + 1 == shares ? 0 : end - 1, end};
 }
 
+constexpr float kDark = 40.0f;  // the noise model has an opinion about pixels up to about this
 constexpr std::size_t kLessons = 14'500;
 constexpr std::size_t kBlankNeighbors = 24;  // a pixel is blank if this many before it are 0
 
@@ -170,8 +171,15 @@ std::uint32_t SliceCoder::codePixel(std::uint32_t value, std::size_t y, std::siz
   const float* const at = network_.pixel(y, x);
   const WaveForecaster::Forecasts waves = waves_.predict(at, origin);
   std::array<float, kFits.size()> fitted;
+  const bool isDark = waves[0] < kDark;
   myTeam().run(kFitTime, [&](std::size_t share, std::size_t shares) {
-    const auto [begin, end] = fitsOf(share, shares);
+    // Meanwhile, one of the threads can ask the noise model, which is probably going to be needed.
+    const std::size_t asks = isDark && shares > 1 ? 1 : 0;
+    if (asks > 0 && share == 1) {
+      noise_.expect();
+      return;
+    }
+    const auto [begin, end] = fitsOf(share > 1 ? share - asks : share, shares - asks);
     for (std::size_t i = begin; i < end; ++i) fitted[i] = fits_[i].predict(at, x, waves);
   });
   float averageError = 0.0f;
@@ -208,10 +216,10 @@ std::uint32_t SliceCoder::codeInRange(std::uint32_t value, const LogisticMixture
   std::fill(ranges_.begin(), ranges_.end(), Range{});
   // The simulated scan predicts only the dark parts of a slice. In bright areas, or after a split
   // that rules out all the values the model knows, it has no opinion.
-  const float trust = std::clamp((40.0f - network_.forecast()) * 0.1f, 0.0f, 1.0f);
+  const float trust = std::clamp((kDark - network_.forecast()) * 0.1f, 0.0f, 1.0f);
   NoiseNetwork::Chances cumulative{};
   if (trust > 0.0f) {
-    const auto chances = noise_.expect();
+    const NoiseNetwork::Chances& chances = noise_.expect();
     for (std::size_t i = 1; i < cumulative.size(); ++i) cumulative[i] = cumulative[i - 1] + chances[i - 1];
   }
   Range dark;

@@ -29,8 +29,8 @@ class NoiseNetwork {
 
   /// Looks at the pixels before the one at `at`. To be called for all pixels of a slice, in order.
   void visit(const float* at, std::size_t y, std::size_t x, const Origin& origin);
-  /// How likely each value is for the pixel of the last visit.
-  Chances expect();
+  /// How likely each value is for the pixel of the last visit. This takes a while the first time.
+  const Chances& expect();
 
  private:
   // The states of all pixels in a part of an image, with a border of zeros.
@@ -75,6 +75,8 @@ class NoiseNetwork {
   std::vector<std::size_t> ready_;
   std::size_t x_ = 0;
   std::size_t y_ = 0;
+  Chances chances_{};
+  bool isExpected_ = false;  // whether these are for the last visit
 };
 
 }  // namespace silpack::mr
