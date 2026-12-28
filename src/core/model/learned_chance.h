@@ -7,25 +7,34 @@ namespace silpack {
 
 // How often a 1 followed in one particular situation. Used on top of another statistic, to
 // find out what it is really worth.
+//
+// There are millions of these, and the processor spends more time waiting for them than it does
+// calculating. So both numbers share 32 bits.
 class LearnedChance {
  public:
   LearnedChance() = default;
-  explicit LearnedChance(float p) : p_(p) {}
+  explicit LearnedChance(float p) : bits_(pack(std::min(p, 1.0f - 1.0f / kScale), 0)) {}
 
-  float p1() const { return p_; }
+  float p1() const { return static_cast<float>(bits_ >> kCountBits) * (1.0f / kScale); }
 
   /// The chance stays between `floor` and 1 - `floor`.
   void update(int bit, float floor = 1.0f / 16384) {
-    p_ += (static_cast<float>(bit) - p_) / (static_cast<float>(count_) + 1.5f);
-    p_ = std::clamp(p_, floor, 1.0f - floor);
-    if (count_ < kCountLimit) ++count_;
+    const std::uint32_t count = bits_ & kCountLimit;
+    float p = p1();
+    p += (static_cast<float>(bit) - p) / (static_cast<float>(count) + 1.5f);
+    bits_ = pack(std::clamp(p, floor, 1.0f - floor), count + (count < kCountLimit));
   }
 
  private:
-  static constexpr std::uint16_t kCountLimit = 1023;
+  static constexpr int kCountBits = 10;
+  static constexpr std::uint32_t kCountLimit = (1u << kCountBits) - 1;
+  static constexpr float kScale = 1u << (32 - kCountBits);
 
-  float p_ = 0.5f;
-  std::uint16_t count_ = 0;
+  static std::uint32_t pack(float p, std::uint32_t count) {
+    return static_cast<std::uint32_t>(p * kScale + 0.5f) << kCountBits | count;
+  }
+
+  std::uint32_t bits_ = 1u << 31;  // the chance, then how often it was updated
 };
 
 }  // namespace silpack
