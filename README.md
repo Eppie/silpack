@@ -91,6 +91,10 @@ build/silpack d xml.xpk xml.out     # decompress
 build/silpack -v c ../xml xml.xpk   # show progress, speed and the time left
 ```
 
+On x86, the program is built for the computer that compiles it and uses AVX2 or AVX-512
+where available. Configure with `-DSILPACK_NATIVE=OFF` for a program that has to run on
+other computers. Archives are the same either way.
+
 The decoder defaults to a 1 GiB limit on the declared output and individual
 decoded streams. Some formats also apply it to expanded contents or metadata.
 Pass a byte count as the last argument to change it for one archive.

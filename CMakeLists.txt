@@ -15,6 +15,13 @@ include(CheckIPOSupported)
 check_ipo_supported(RESULT CAN_INLINE_ACROSS_FILES OUTPUT IGNORED LANGUAGES CXX)
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ${CAN_INLINE_ACROSS_FILES})
 
+# Archives are the same whatever the processor, but the models are much faster with the vector
+# instructions of newer ones. Turn this off for a program that has to run on other computers.
+option(SILPACK_NATIVE "Use every instruction that this computer has" ON)
+if(SILPACK_NATIVE AND CMAKE_SYSTEM_PROCESSOR MATCHES "x86_64|AMD64|amd64" AND NOT CMAKE_OSX_ARCHITECTURES)
+  add_compile_options(-march=native)
+endif()
+
 # What every file shares.
 add_library(silpack_core
   src/core/codec.cpp
@@ -62,8 +69,9 @@ find_package(Threads REQUIRED)
 target_link_libraries(silpack_core PUBLIC Threads::Threads)
 # -ffp-contract=off: floating point must round the same way in every build, or one
 # build could not decode another's files.
+# -fno-math-errno: nothing here looks at errno, and setting it keeps square roots scalar.
 target_compile_options(silpack_core PUBLIC
-  -Wall -Wextra -Wpedantic -Wconversion -Wshadow -ffp-contract=off)
+  -Wall -Wextra -Wpedantic -Wconversion -Wshadow -ffp-contract=off -fno-math-errno)
 
 # What is specific to particular files. The core must not depend on this.
 add_library(silpack_files
