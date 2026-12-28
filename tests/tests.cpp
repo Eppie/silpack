@@ -1,5 +1,6 @@
 // No arguments run all small fixtures. --fast runs the component checks alone.
-// Otherwise, round-trip each named corpus file and print its timings.
+// Paths run the corpus benchmark. With --verify, also compare every byte
+// with the corresponding .xpk archive, without modifying any files.
 
 #include "suite.h"
 
@@ -7,9 +8,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstdio>
+#include <exception>
 #include <fstream>
 #include <iterator>
 #include <random>
+#include <stdexcept>
+#include <string>
 #include <string_view>
 
 #include "core/codec.h"
@@ -19,7 +23,12 @@ namespace {
 
 using silpack::Bytes;
 
-bool roundTrips(const char* name, const Bytes& data) {
+struct Result {
+  std::size_t bytes;
+  bool passed;
+};
+
+Result measureRoundTrip(const char* name, const Bytes& data, const Bytes* reference = nullptr) {
   using Clock = std::chrono::steady_clock;
   const auto formats = silpack::allFormats();
   const auto start = Clock::now();
@@ -27,7 +36,8 @@ bool roundTrips(const char* name, const Bytes& data) {
   const auto middle = Clock::now();
   const Bytes unpacked = silpack::decompress(packed, formats);
   const auto end = Clock::now();
-  const bool ok = unpacked == data;
+  const bool identical = !reference || packed == *reference;
+  const bool ok = unpacked == data && identical;
   const std::chrono::duration<double> encode = middle - start;
   const std::chrono::duration<double> decode = end - middle;
   const auto rate = [&](double seconds) {
@@ -36,7 +46,11 @@ bool roundTrips(const char* name, const Bytes& data) {
   std::printf("%s  %s: %zu -> %zu  encode %.3f s (%.0f B/s)  decode %.3f s (%.0f B/s)\n",
               ok ? "ok  " : "FAIL", name, data.size(), packed.size(), encode.count(), rate(encode.count()),
               decode.count(), rate(decode.count()));
-  return ok;
+  if (unpacked != data) std::printf("      decoded bytes differ from input\n");
+  if (!identical)
+    std::printf("      archive differs from %s.xpk (%zu reference bytes)\n", name, reference->size());
+  std::fflush(stdout);
+  return {packed.size(), ok};
 }
 
 Bytes randomBytes(std::size_t size) {
@@ -46,14 +60,29 @@ Bytes randomBytes(std::size_t size) {
   return data;
 }
 
-bool benchmarkFile(const char* path) {
+Bytes readFile(const std::string& path) {
   std::ifstream file(path, std::ios::binary);
-  const Bytes contents(std::istreambuf_iterator<char>(file), {});
-  if (contents.empty()) {
-    std::printf("FAIL  %s: missing, empty or a folder\n", path);
-    return false;
+  if (!file) throw std::runtime_error("cannot open " + path);
+  Bytes contents(std::istreambuf_iterator<char>(file), {});
+  if (contents.empty()) throw std::runtime_error("empty file: " + path);
+  return contents;
+}
+
+bool benchmark(int argc, char** argv) {
+  const bool verify = std::string_view(argv[1]) == "--verify";
+  const int first = verify ? 2 : 1;
+  if (argc == first) throw std::invalid_argument("--verify needs at least one input file");
+  bool ok = true;
+  std::size_t total = 0;
+  for (int i = first; i < argc; ++i) {
+    const auto input = readFile(argv[i]);
+    const auto reference = verify ? readFile(std::string(argv[i]) + ".xpk") : Bytes{};
+    const auto result = measureRoundTrip(argv[i], input, verify ? &reference : nullptr);
+    ok &= result.passed;
+    total += result.bytes;
   }
-  return roundTrips(path, contents);
+  std::printf("Total compressed bytes: %zu\n", total);
+  return ok;
 }
 
 bool runChecks(bool fast) {
@@ -84,13 +113,16 @@ void tests::Suite::check(bool passed, const char* name) {
 }
 
 void tests::Suite::roundTrip(const char* name, const silpack::Bytes& data) {
-  passed_ &= roundTrips(name, data);
+  passed_ &= measureRoundTrip(name, data).passed;
 }
 
 int main(int argc, char** argv) {
-  const bool fast = argc == 2 && std::string_view(argv[1]) == "--fast";
-  if (argc == 1 || fast) return runChecks(fast) ? 0 : 1;
-  bool ok = true;
-  for (int i = 1; i < argc; ++i) ok &= benchmarkFile(argv[i]);
-  return ok ? 0 : 1;
+  try {
+    const bool fast = argc == 2 && std::string_view(argv[1]) == "--fast";
+    const bool ok = argc == 1 || fast ? runChecks(fast) : benchmark(argc, argv);
+    return ok ? 0 : 1;
+  } catch (const std::exception& error) {
+    std::fprintf(stderr, "FAIL  %s\n", error.what());
+    return 1;
+  }
 }

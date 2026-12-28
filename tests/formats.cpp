@@ -5,8 +5,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
+#include <stdexcept>
 #include <string>
 
+#include "core/codec.h"
 #include "core/deflate/deflate.h"
 #include "files/mozilla/picture_coder.h"
 #include "files/mozilla/png.h"
@@ -23,6 +25,37 @@ namespace tests {
 namespace {
 
 using silpack::Bytes;
+
+// Two formats recognize the same input. The first match determines the ID,
+// and decoding uses that ID without calling the recognizers again.
+bool formatDispatch() {
+  using namespace silpack;
+  constexpr auto matches = [](ByteView) { return true; };
+  constexpr auto encode = [](ByteView, ArithmeticEncoder&) {};
+  constexpr FileFormat first{matches, encode, [](ArithmeticDecoder&, std::size_t n) { return Bytes(n, 1); }};
+  constexpr FileFormat second{matches, encode, [](ArithmeticDecoder&, std::size_t n) { return Bytes(n, 2); }};
+  constexpr std::array formats{first, second};
+  const Bytes input(128, 1);  // The original size needs multiple header bytes.
+  auto packed = compress(input, formats);
+  if (packed.empty() || (packed.front() & 15) != 1 || decompress(packed, formats) != input) return false;
+  ++packed.front();
+  if (decompress(packed, formats) != Bytes(input.size(), 2)) return false;
+  ++packed.front();
+  try {
+    decompress(packed, formats);
+    return false;
+  } catch (const std::runtime_error&) {
+    // Only two formats are registered.
+  }
+  std::array<FileFormat, 16> tooMany;
+  tooMany.fill(first);
+  try {
+    compress(input, tooMany);
+    return false;
+  } catch (const std::invalid_argument&) {
+    return true;
+  }
+}
 
 // Delaying a noise forecast must give the same states as computing them for
 // every pixel. Exercise both side borders, reuse of ring slots and new slices.
@@ -250,6 +283,7 @@ bool paletteRoundTrip() {
 }  // namespace
 
 void testFormats(Suite& suite) {
+  suite.check(formatDispatch(), "format priority, IDs and archive header limits");
   suite.check(deflateBlocks(), "DEFLATE block boundaries, filters and malformed streams");
   suite.check(sambaZlib(), "Samba zlib levels, embedded streams and checksums");
   suite.check(pngFilters(), "PNG filters and original Deflate block");

@@ -65,7 +65,8 @@ through the code for the corpus file that it resembles.
 
 ```
 cmake -S . -B build && cmake --build build -j
-ctest --test-dir build --output-on-failure
+build/silpack_tests --fast                 # component checks
+ctest --test-dir build -R ^edge_cases$ --output-on-failure  # also round-trip small fixtures
 
 build/silpack c ../xml xml.xpk      # compress
 build/silpack d xml.xpk xml.out     # decompress
@@ -77,6 +78,19 @@ and check the result without creating archives, pass one or more inputs to the t
 ```
 build/silpack_tests ../xml ../nci
 ```
+
+For all 12 full round trips, run `ctest --test-dir build -L corpus --output-on-failure`.
+For a refactor, keep a known-good `.xpk` next to each input and run the stricter
+comparison instead. It checks both the encoded archive and the decoded contents
+byte for byte, reports the compressed total, and leaves the reference files untouched.
+
+```
+build/silpack_tests --verify ../osdb ../sao   # selected inputs
+cmake --build build --target verify_archives  # complete corpus
+```
+
+CMake looks for corpus files in the parent directory by default. Set
+`-DCORPUS_DIR=/path/to/silesia` at configure time to use another directory.
 
 The larger models use several gigabytes of memory per file. Webster trains several workers
 in parallel and used about 49 GB in the measured run. Run the corpus tests one at a time

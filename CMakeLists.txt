@@ -217,8 +217,17 @@ add_executable(silpack_tests
 target_link_libraries(silpack_tests PRIVATE silpack_files)
 add_test(NAME edge_cases COMMAND silpack_tests)
 set(CORPUS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH "Silesia inputs and reference archives")
+set(corpus_files)
 foreach(input IN ITEMS dickens xml mr nci osdb reymont samba sao mozilla ooffice webster x-ray)
+  list(APPEND corpus_files "${CORPUS_DIR}/${input}")
   add_test(NAME ${input} COMMAND silpack_tests "${CORPUS_DIR}/${input}")
   # Several models use many gigabytes and launch their own workers.
   set_tests_properties(${input} PROPERTIES LABELS corpus RUN_SERIAL TRUE)
 endforeach()
+add_custom_target(verify_archives
+  COMMAND silpack_tests --verify ${corpus_files}
+  DEPENDS silpack_tests
+  COMMENT "Compare every archive and decoded file byte for byte"
+  USES_TERMINAL
+  VERBATIM
+)
