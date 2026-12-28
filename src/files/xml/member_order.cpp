@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <stdexcept>
 #include <string_view>
 
 #include "core/input/tar.h"
@@ -24,6 +25,8 @@ constexpr Order kCodedOrder = {"w3c1.xml",  "w3c2.xml",     "w3c3.xml",   "w3c4.
                                "sprot.xml", "stats1.xml",   "stats2.xml", "tal1.xml", "tal2.xml", "tal3.xml",
                                "tpc.xml",   "treebank.xml", "weblog.xml"};
 
+static_assert(std::ranges::is_permutation(kOriginalOrder, kCodedOrder));
+
 bool hasOrder(const TarArchive& archive, const Order& order) {
   return std::equal(archive.members.begin(), archive.members.end(), order.begin(), order.end(),
                     [](const TarMember& member, std::string_view name) { return member.name == name; });
@@ -41,13 +44,16 @@ Bytes rebuildInOrder(const TarArchive& archive, const Order& order) {
 
 }  // namespace
 
-bool hasOriginalOrder(ByteView input) {
-  const auto archive = parseTar(input);
-  return archive && hasOrder(*archive, kOriginalOrder);
+std::optional<Bytes> reorderMembers(ByteView tar) {
+  const auto archive = parseTar(tar);
+  if (!archive || !hasOrder(*archive, kOriginalOrder)) return std::nullopt;
+  return rebuildInOrder(*archive, kCodedOrder);
 }
 
-Bytes reorderMembers(ByteView tar) { return rebuildInOrder(parseTar(tar).value(), kCodedOrder); }
-
-Bytes restoreMemberOrder(ByteView tar) { return rebuildInOrder(parseTar(tar).value(), kOriginalOrder); }
+Bytes restoreMemberOrder(ByteView tar) {
+  const auto archive = parseTar(tar);
+  if (!archive || !hasOrder(*archive, kCodedOrder)) throw std::runtime_error("unexpected XML tar members");
+  return rebuildInOrder(*archive, kOriginalOrder);
+}
 
 }  // namespace silpack::xml

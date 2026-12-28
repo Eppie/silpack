@@ -8,8 +8,9 @@ namespace silpack::xml {
 namespace {
 
 bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
-  if (!hasOriginalOrder(input)) return false;
-  encodeBytes(reorderMembers(input), encoder, makeModel<XmlModel>);
+  const auto ordered = reorderMembers(input);
+  if (!ordered) return false;
+  encodeBytes(*ordered, encoder, makeModel<XmlModel>);
   return true;
 }
 

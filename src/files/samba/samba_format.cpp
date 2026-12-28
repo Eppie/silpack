@@ -2,12 +2,15 @@
 
 #include <algorithm>
 #include <functional>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include "core/coding/byte_stream.h"
+#include "core/input/tar.h"
 #include "core/parallel.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
@@ -64,49 +67,57 @@ class StreamDecoder final : public StreamCoder {
 
 class SizeCoder {
  public:
-  explicit SizeCoder(SymbolCoder& coder) : coder_(coder) {}
+  SizeCoder(SymbolCoder& coder, std::size_t budget) : coder_(coder), remaining_(budget) {}
 
   template <typename Number>
   void code(Number& size, std::uint64_t context1, std::uint64_t context2 = 0) {
-    size = static_cast<Number>(model_.code(coder_, static_cast<std::int64_t>(size), context1, context2));
+    const auto result = model_.code(coder_, static_cast<std::int64_t>(size), context1, context2);
+    if (!std::in_range<Number>(result)) throw std::runtime_error("invalid Samba size");
+    size = static_cast<Number>(result);
   }
   template <typename List>
-  void codeLength(List& list, std::uint64_t context1, std::uint64_t context2 = 0) {
-    std::size_t size = list.size();
-    code(size, context1, context2);
+  void codeLength(List& list, std::uint64_t context1, std::uint64_t context2 = 0,
+                  std::size_t maxCount = std::numeric_limits<std::size_t>::max()) {
+    constexpr auto width = sizeof(typename List::value_type);
+    const auto limit = std::min(maxCount, remaining_ / width);
+    const auto size = model_.codeBounded(coder_, list.size(), limit, context1, context2);
+    remaining_ -= size * width;
     list.resize(size);
   }
 
  private:
   SymbolCoder& coder_;
   NumberModel model_;
+  std::size_t remaining_;
 };
 
 // The parts of the package. What is not known yet when decompressing is empty, or has the
 // right size and is filled in.
 
 /// The headers, and the sizes that planText() needs.
-void codeStart(StreamCoder& coder, Package& package) {
+void codeStart(StreamCoder& coder, Package& package, std::size_t tarSize) {
   HeaderList list = splitHeaders(package.headers);
-  SizeCoder sizes(coder.symbols());
-  sizes.codeLength(list.first, 0);
-  sizes.codeLength(list.names, 0);
-  sizes.codeLength(list.numbers, 0);
+  SizeCoder sizes(coder.symbols(), coder.symbols().limit());
+  sizes.codeLength(list.first, 0, 0, kTarBlock);
+  if (list.first.size() != kTarBlock) throw std::runtime_error("bad Samba tar header size");
+  sizes.codeLength(list.names, 0, 0, tarSize);
+  sizes.codeLength(list.numbers, 0, 0, tarSize / kTarBlock);
   const auto format = textModel({{list.first.size() + list.names.size(), text::TextKind::kPlain}});
   coder.codeText(list.first, format);
   coder.codeText(list.names, format);
   codeNumbers(coder.symbols(), list);
   package.headers = joinHeaders(list);
 
-  sizes.codeLength(package.rewrittenSizes, 6);
+  sizes.codeLength(package.rewrittenSizes, 6, 0, list.numbers.size());
   for (auto& size : package.rewrittenSizes) sizes.code(size, 7);
-  sizes.codeLength(package.pdfs, 1);
+  sizes.codeLength(package.pdfs, 1, 0, list.numbers.size());
   for (Pdf& pdf : package.pdfs) {
     sizes.codeLength(pdf.frame, 2);
     sizes.codeLength(pdf.streams, 3);
     int level = 0;
     for (PdfStream& stream : pdf.streams) {
       sizes.code(stream.level, 4, static_cast<unsigned>(level));
+      if (stream.level != 1 && stream.level != 6) throw std::runtime_error("bad Samba PDF level");
       level = stream.level;
       sizes.codeLength(stream.content, 5, static_cast<unsigned>(level));
     }
@@ -114,7 +125,7 @@ void codeStart(StreamCoder& coder, Package& package) {
 }
 
 void codeTables(StreamCoder& coder, Package& package) {
-  SizeCoder sizes(coder.symbols());
+  SizeCoder sizes(coder.symbols(), coder.symbols().limit());
   Bytes text;
   for (CodePage& page : package.tables) {
     sizes.codeLength(page.text, 0);
@@ -161,8 +172,14 @@ void codeGifs(StreamCoder& coder, Package& package) {
   PictureCoder pictures(coder.symbols());
   for (Gif& gif : package.gifs) {
     frames.code(gif.frame);
-    if (gif.pictures.empty()) gif = readGifFrame(gif.frame).value();
+    if (gif.pictures.empty()) {
+      auto decoded = readGifFrame(gif.frame);
+      if (!decoded || decoded->frame.size() != gif.frame.size()) throw std::runtime_error("bad Samba GIF frame");
+      gif = std::move(*decoded);
+    }
     for (GifPicture& picture : gif.pictures) {
+      if (!picture.height || !picture.width || picture.width > coder.symbols().limit() / picture.height)
+        throw std::runtime_error("bad Samba GIF dimensions");
       screenshots.code(picture.screenshot, picture.width, picture.height);
       pictures.code(picture);
     }
@@ -186,8 +203,8 @@ const std::vector<PartCoder>& partCoders() {
   return kPartCoders;
 }
 
-void codeStreams(SymbolCoder& coder, std::vector<Bytes>& streams) {
-  SizeCoder sizes(coder);
+void codeStreams(SymbolCoder& coder, std::vector<Bytes>& streams, std::size_t budget) {
+  SizeCoder sizes(coder, budget);
   for (Bytes& stream : streams) sizes.codeLength(stream, 0);
   for (Bytes& stream : streams) {
     for (std::uint8_t& byte : stream) byte = static_cast<std::uint8_t>(coder.codeEvenly(byte, 8));
@@ -199,7 +216,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   if (!parsed) return false;
   Package& package = *parsed;
   StreamEncoder coder(encoder);
-  codeStart(coder, package);
+  codeStart(coder, package, input.size());
 
   std::vector<Bytes> streams(partCoders().size());
   parallelFor(streams.size(), [&](std::size_t i) {
@@ -209,22 +226,24 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
     partCoders()[i].code(part, package);
     partEncoder.finish();
   });
-  codeStreams(coder.symbols(), streams);
+  codeStreams(coder.symbols(), streams, coder.symbols().limit());
   return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   Package package;
   StreamDecoder coder(decoder);
-  codeStart(coder, package);
-  planText(package);
+  codeStart(coder, package, size);
+  planText(package, size, decoder.limit());
 
   std::vector<Bytes> streams(partCoders().size());
-  codeStreams(coder.symbols(), streams);
+  codeStreams(coder.symbols(), streams, std::min(decoder.unread() + 8, decoder.limit()));
+  decoder.finish();
   parallelFor(streams.size(), [&](std::size_t i) {
-    ArithmeticDecoder partDecoder(streams[i]);
+    ArithmeticDecoder partDecoder(streams[i], decoder.limit());
     StreamDecoder part(partDecoder);
     partCoders()[i].code(part, package);
+    partDecoder.finish();
   });
   readPdfs(package);
   return packUp(package, size);

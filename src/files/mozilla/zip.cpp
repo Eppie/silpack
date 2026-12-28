@@ -135,9 +135,10 @@ std::optional<std::vector<ZipMember>> unzip(ByteView input) {
     members.push_back(std::move(*member));
   }
   for (ZipMember& member : members) {
-    if (!startsWith(kDirectoryMagic)) return std::nullopt;
+    const auto entrySize = 46 + member.file.name.size() + kDirectoryExtraSize;
+    if (rest.size() < entrySize || !startsWith(kDirectoryMagic)) return std::nullopt;
     member.markedAsText = read(rest, 36, 1) == 1;
-    rest = rest.subspan(std::min(rest.size(), 46 + member.file.name.size() + kDirectoryExtraSize));
+    rest = rest.subspan(entrySize);
   }
   // Everything that is not kept, or not even looked at, has to be what zip() makes up.
   if (members.empty() || !std::ranges::equal(zip(members), input)) return std::nullopt;

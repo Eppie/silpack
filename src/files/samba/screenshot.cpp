@@ -1,6 +1,7 @@
 #include "files/samba/screenshot.h"
 
 #include <algorithm>
+#include <stdexcept>
 
 namespace silpack::samba {
 namespace {
@@ -30,9 +31,10 @@ std::vector<int> Screenshot::Axis::samples(std::size_t pictureSize) const {
   return shown;
 }
 
-void Screenshot::resizeFor(std::size_t pictureWidth, std::size_t pictureHeight) {
+void Screenshot::resizeFor(std::size_t pictureWidth, std::size_t pictureHeight, std::size_t limit) {
   width = sizeFor(across.samples(pictureWidth));
   height = sizeFor(down.samples(pictureHeight));
+  if (height && width > limit / height) throw std::runtime_error("Samba screenshot too large");
   pixels.assign(width * height, 0);
 }
 

@@ -2,6 +2,8 @@
 
 #include <array>
 #include <cstdint>
+#include <limits>
+#include <stdexcept>
 
 namespace silpack::samba {
 
@@ -10,13 +12,14 @@ void ScreenshotCoder::code(std::optional<Screenshot>& screenshot, std::size_t wi
   if (!screenshot) screenshot.emplace();
   codeAxis(screenshot->across, width);
   codeAxis(screenshot->down, height);
-  if (screenshot->pixels.empty()) screenshot->resizeFor(width, height);
+  if (screenshot->pixels.empty()) screenshot->resizeFor(width, height, coder_.limit());
 
   Bytes shades(screenshot->pixels.size());
   if (!screenshot->palette.empty()) {
     for (std::size_t i = 0; i < shades.size(); ++i) shades[i] = screenshot->palette[screenshot->pixels[i]];
   }
   codePalette(screenshot->palette);
+  if (screenshot->palette.empty() && !shades.empty()) throw std::runtime_error("missing screenshot palette");
   pixels_.codeScreenshot(shades, screenshot->width, screenshot->palette);
 
   std::array<std::uint8_t, 256> positions{};
@@ -26,7 +29,7 @@ void ScreenshotCoder::code(std::optional<Screenshot>& screenshot, std::size_t wi
 
 void ScreenshotCoder::codeAxis(Screenshot::Axis& axis, std::size_t pixels) {
   const auto number = [&](std::uint32_t value, std::uint64_t context) {
-    return static_cast<std::uint32_t>(numbers_.code(coder_, value, context));
+    return static_cast<std::uint32_t>(numbers_.codeBounded(coder_, value, std::numeric_limits<std::uint32_t>::max(), context));
   };
   const auto samples = static_cast<std::uint32_t>(pixels * Screenshot::kSamplesPerPixel);
   axis.offset = coder_.codeEvenly(axis.offset, 24);

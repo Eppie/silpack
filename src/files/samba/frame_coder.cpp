@@ -1,6 +1,7 @@
 #include "files/samba/frame_coder.h"
 
 #include <algorithm>
+#include <stdexcept>
 
 #include "core/hash.h"
 
@@ -21,13 +22,14 @@ const std::array<std::uint8_t, 256> kShadesInOrder = [] {
 void FrameCoder::code(Bytes& frame) {
   constexpr std::size_t kStart = 13;  // bytes before the palette
   constexpr std::size_t kFlags = 10;
-  frame.resize(static_cast<std::size_t>(sizes_.code(coder_, static_cast<std::int64_t>(frame.size()))));
+  frame.resize(sizes_.codeBounded(coder_, frame.size(), coder_.limit()));
   const std::span<std::uint8_t> bytes(frame);
-  if (bytes.size() < kStart) return codeBytes(bytes, 0);
+  if (bytes.size() < kStart) throw std::runtime_error("short Samba GIF header");
   codeBytes(bytes.first(kStart), 0);
   const std::size_t colors = bytes[kFlags] & 0x80 ? std::size_t{2} << (bytes[kFlags] & 7) : 0;
   const std::span<std::uint8_t> rest = bytes.subspan(kStart);
-  const std::size_t palette = std::min(colors * 3, rest.size());
+  const std::size_t palette = colors * 3;
+  if (palette > rest.size()) throw std::runtime_error("short Samba GIF palette");
   codePalette(rest.first(palette));
   codeBytes(rest.subspan(palette), 1);
 }

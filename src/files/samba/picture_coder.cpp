@@ -2,6 +2,8 @@
 
 #include <algorithm>
 #include <bit>
+#include <limits>
+#include <stdexcept>
 
 #include "core/hash.h"
 
@@ -121,7 +123,7 @@ void PictureCoder::code(GifPicture& picture) {
   // Pictures use their palette from the start, so the highest one in use says it all.
   Bytes& pixels = picture.pixels;
   const auto last = pixels.empty() ? 0 : *std::max_element(pixels.begin(), pixels.end());
-  const auto colors = static_cast<std::size_t>(numbers_.code(coder_, last, 1)) + 1;
+  const auto colors = numbers_.codeBounded(coder_, static_cast<std::size_t>(last), 255, 1) + 1;
   const Shades shades(picture.colors);
   possible_ = {};
   for (std::size_t i = 0; i < colors; ++i) allowShade(shades.ofColor(i));
@@ -144,19 +146,20 @@ void PictureCoder::allowShade(std::uint8_t shade) {
 }
 
 void PictureCoder::codePacking(GifPicture& picture) {
-  const auto number = [&](auto& value, uint64_t context) {
-    value = static_cast<std::uint32_t>(numbers_.code(coder_, value, context));
+  constexpr auto maxField = std::numeric_limits<std::uint32_t>::max();
+  const auto number = [&](std::uint32_t& value, uint64_t context, std::size_t limit = std::numeric_limits<std::uint32_t>::max()) {
+    value = static_cast<std::uint32_t>(numbers_.codeBounded(coder_, value, limit, context));
   };
-  number(picture.spareBytes, 2);
-  number(picture.blockSize, 3);
-  picture.oddBlocks.resize(static_cast<std::size_t>(
-      numbers_.code(coder_, static_cast<std::int64_t>(picture.oddBlocks.size()), 4)));
+  number(picture.spareBytes, 2, std::min<std::size_t>(maxField, coder_.limit()));
+  number(picture.blockSize, 3, 255);
+  picture.oddBlocks.resize(numbers_.codeBounded(coder_, picture.oddBlocks.size(),
+                                                 coder_.limit() / sizeof(OddBlock), 4));
   for (OddBlock& block : picture.oddBlocks) {
     number(block.number, 5);
-    number(block.size, 6);
+    number(block.size, 6, 255);
   }
-  picture.exceptions.resize(static_cast<std::size_t>(
-      numbers_.code(coder_, static_cast<std::int64_t>(picture.exceptions.size()), 7)));
+  picture.exceptions.resize(numbers_.codeBounded(coder_, picture.exceptions.size(),
+                                                  coder_.limit() / sizeof(LzwException), 7));
   for (LzwException& exception : picture.exceptions) {
     number(exception.step, 8);
     number(exception.length, 9);

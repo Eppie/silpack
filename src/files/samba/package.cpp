@@ -4,6 +4,7 @@
 #include <array>
 #include <initializer_list>
 #include <map>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -16,17 +17,21 @@
 namespace silpack::samba {
 namespace {
 
-std::string_view asText(ByteView bytes) { return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; }
+std::string_view asText(ByteView bytes) {
+  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
+}
 void append(Bytes& bytes, ByteView more) { bytes.insert(bytes.end(), more.begin(), more.end()); }
 
 struct File {
   ByteView header;
   std::string_view name;
-  std::size_t size = 0;   // of the content
-  std::size_t place = 0;  // among all files in the tar
+  std::size_t size = 0;    // of the content
+  std::size_t offset = 0;  // of the header in the tar
 };
 
-bool contains(std::string_view text, std::string_view part) { return text.find(part) != std::string_view::npos; }
+bool contains(std::string_view text, std::string_view part) {
+  return text.find(part) != std::string_view::npos;
+}
 
 bool isTable(const File& file) {
   return contains(file.name, "/codepages/") || contains(file.name, "/unicode_map");
@@ -98,6 +103,8 @@ class GeneratedFiles {
       if (tail.starts_with(marker)) {
         if (restore) {
           if (tail.size() > 1 && tail[1] == 0) {
+            if (result.size() > file.size || list.size() > file.size - result.size())
+              throw std::runtime_error("oversized generated Samba header");
             result.insert(result.end(), list.begin(), list.end());
             start += 2;
           } else {
@@ -179,8 +186,8 @@ std::tuple<int, std::string> placeInText(const File& file) {
 /// The list with the names of all characters comes first. The large code pages come last.
 /// They can learn from each other, and this order suits them.
 std::size_t placeInTables(const File& file) {
-  constexpr std::array<std::string_view, 5> kPlaces = {"/UnicodeData-Latest.txt", "", "/CP950.TXT", "/CP936.TXT",
-                                                       "/CP932.TXT"};
+  constexpr std::array<std::string_view, 5> kPlaces = {"/UnicodeData-Latest.txt", "", "/CP950.TXT",
+                                                       "/CP936.TXT", "/CP932.TXT"};
   if (file.name.ends_with("/CP949.TXT")) return kPlaces.size();
   for (std::size_t i = 0; i < kPlaces.size(); ++i) {
     if (!kPlaces[i].empty() && file.name.ends_with(kPlaces[i])) return i;
@@ -192,12 +199,20 @@ struct FileLists {
   std::vector<File> text, tables, gifs;
 };
 
-FileLists sortFiles(ByteView headers) {
+// Establish the complete tar layout before allocating the text or writing any member.
+FileLists sortFiles(ByteView headers, std::size_t tarSize) {
+  if (headers.empty() || headers.size() % kTarBlock != 0 || headers.size() > tarSize)
+    throw std::runtime_error("invalid Samba tar headers");
   FileLists lists;
-  for (std::size_t place = 0; place * kTarBlock < headers.size(); ++place) {
-    const ByteView header = headers.subspan(place * kTarBlock, kTarBlock);
+  std::size_t offset = 0;
+  for (; !headers.empty(); headers = headers.subspan(kTarBlock)) {
+    const ByteView header = headers.first(kTarBlock);
     const std::string_view field(reinterpret_cast<const char*>(header.data()), kTarNameLength);
-    const File file{header, field.substr(0, field.find('\0')), tarContentSize(header), place};
+    const File file{header, field.substr(0, field.find('\0')), tarContentSize(header), offset};
+    const std::size_t dataBlocks = file.size / kTarBlock + (file.size % kTarBlock != 0);
+    if (file.name.empty() || dataBlocks >= (tarSize - offset) / kTarBlock)
+      throw std::runtime_error("invalid Samba tar member");
+    offset += (dataBlocks + 1) * kTarBlock;
     (isGif(file) ? lists.gifs : isTable(file) ? lists.tables : lists.text).push_back(file);
   }
   std::ranges::stable_sort(lists.text, {}, placeInText);
@@ -205,22 +220,25 @@ FileLists sortFiles(ByteView headers) {
   return lists;
 }
 
-std::size_t blocksFor(std::size_t size) { return (size + kTarBlock - 1) / kTarBlock; }
+void checkTextCounts(const FileLists& files, const Package& package) {
+  if (!std::cmp_equal(std::ranges::count_if(files.text, isPdf), package.pdfs.size()) ||
+      !std::cmp_equal(std::ranges::count_if(files.text, rewritten), package.rewrittenSizes.size()))
+    throw std::runtime_error("inconsistent Samba text file counts");
+}
 
 }  // namespace
 
 std::optional<Package> unpack(ByteView tar) {
   constexpr std::string_view kFirstName = "samba-2.2.3a/";
-  if (!std::ranges::equal(tar.first(std::min(tar.size(), kFirstName.size())), kFirstName)) return std::nullopt;
+  if (!std::ranges::equal(tar.first(std::min(tar.size(), kFirstName.size())), kFirstName))
+    return std::nullopt;
   const auto archive = parseTar(tar);
-  if (!archive) return std::nullopt;
+  if (!archive || archive->members.empty()) return std::nullopt;
 
   Package package;
   for (const TarMember& member : archive->members) append(package.headers, member.bytes.first(kTarBlock));
-  const FileLists files = sortFiles(package.headers);
-  const auto contentOf = [&](const File& file) {
-    return archive->members[file.place].bytes.subspan(kTarBlock, file.size);
-  };
+  const FileLists files = sortFiles(package.headers, tar.size());
+  const auto contentOf = [&](const File& file) { return tar.subspan(file.offset + kTarBlock, file.size); };
   GeneratedFiles generated;
   for (const File& file : files.text) {
     if (rewritten(file)) {
@@ -246,9 +264,14 @@ std::optional<Package> unpack(ByteView tar) {
     if (!gif) return std::nullopt;
     package.gifs.push_back(std::move(*gif));
   }
-  planText(package);
-  if (joinHeaders(splitHeaders(package.headers)) != package.headers) return std::nullopt;
-  if (!std::ranges::equal(packUp(package, tar.size()), tar)) return std::nullopt;
+  try {
+    planText(package, tar.size(), package.text.size());
+    if (joinHeaders(splitHeaders(package.headers)) != package.headers) return std::nullopt;
+    if (!std::ranges::equal(packUp(package, tar.size()), tar)) return std::nullopt;
+  } catch (const std::runtime_error&) {
+    // A tar outside this format's conventions can still use the generic codec.
+    return std::nullopt;
+  }
   return package;
 }
 
@@ -257,49 +280,56 @@ CharacterNames namesFor(const Package& package) {
 }
 
 Bytes packUp(const Package& package, std::size_t size) {
-  const std::size_t count = package.headers.size() / kTarBlock;
-  const FileLists files = sortFiles(package.headers);
-  std::vector<std::size_t> starts(count + 1);
-  for (const auto* list : {&files.text, &files.tables, &files.gifs}) {
-    for (const File& file : *list) starts[file.place + 1] = (1 + blocksFor(file.size)) * kTarBlock;
-  }
-  for (std::size_t i = 0; i < count; ++i) starts[i + 1] += starts[i];
+  const FileLists files = sortFiles(package.headers, size);
+  checkTextCounts(files, package);
+  if (package.tables.size() != files.tables.size() || package.gifs.size() != files.gifs.size())
+    throw std::runtime_error("inconsistent Samba table or image count");
 
   Bytes tar(size);  // zero wherever there is nothing else
   const auto put = [&](const File& file, ByteView content) {
-    const auto start = tar.begin() + static_cast<std::ptrdiff_t>(starts[file.place]);
-    std::ranges::copy(content.first(std::min(content.size(), file.size)), std::ranges::copy(file.header, start).out);
+    if (content.size() != file.size) throw std::runtime_error("wrong Samba file size");
+    const auto start = tar.begin() + static_cast<std::ptrdiff_t>(file.offset);
+    std::ranges::copy(content, std::ranges::copy(file.header, start).out);
   };
   auto pdf = package.pdfs.begin();
   ByteView text = package.text;
+  const auto take = [&](std::size_t count) {
+    if (count > text.size()) throw std::runtime_error("truncated Samba text");
+    const auto contents = text.first(count);
+    text = text.subspan(count);
+    return contents;
+  };
   GeneratedFiles generated;
   auto rewrittenSize = package.rewrittenSizes.begin();
   for (const File& file : files.text) {
-    std::size_t used = file.size;
     if (isPdf(file)) {
+      take(pdf->frame.size());
+      for (const PdfStream& stream : pdf->streams) take(stream.content.size());
       put(file, packPdf(*pdf));
-      used = pdf->frame.size();
-      for (const PdfStream& stream : pdf->streams) used += stream.content.size();
       ++pdf;
     } else if (rewritten(file)) {
-      used = *rewrittenSize++;
-      put(file, generated.rewrite(file, text.first(used), true));
+      put(file, generated.rewrite(file, take(*rewrittenSize++), true));
     } else {
-      generated.read(file, text.first(used));
-      put(file, text.first(used));
+      const auto contents = take(file.size);
+      generated.read(file, contents);
+      put(file, contents);
     }
-    text = text.subspan(used);
   }
+  if (!text.empty()) throw std::runtime_error("extra Samba text");
   const CharacterNames names = namesFor(package);
-  for (std::size_t i = 0; i < files.tables.size(); ++i) put(files.tables[i], putTogether(package.tables[i], names));
+  for (std::size_t i = 0; i < files.tables.size(); ++i)
+    put(files.tables[i], putTogether(package.tables[i], names));
   for (std::size_t i = 0; i < files.gifs.size(); ++i) put(files.gifs[i], packGif(package.gifs[i]));
   return tar;
 }
 
-void planText(Package& package) {
-  const FileLists files = sortFiles(package.headers);
+void planText(Package& package, std::size_t tarSize, std::size_t maxExpandedBytes) {
+  const FileLists files = sortFiles(package.headers, tarSize);
+  checkTextCounts(files, package);
+  package.sections.clear();
   std::size_t end = 0;
   const auto add = [&](std::size_t size, text::TextKind kind) {
+    if (size > maxExpandedBytes - end) throw std::runtime_error("Samba text exceeds expansion limit");
     end += size;
     if (size > 0) package.sections.push_back({end, kind});
   };
@@ -321,15 +351,25 @@ void planText(Package& package) {
 
 void readPdfs(Package& package) {
   std::size_t section = 0;
-  const auto read = [&](Bytes& part) {
+  const auto read = [&](Bytes& part, text::TextKind kind) {
     if (part.empty()) return;
-    const std::size_t start = package.sections[section++].end - part.size();
+    if (section == package.sections.size() || package.sections[section].kind != kind)
+      throw std::runtime_error("missing Samba PDF section");
+    const std::size_t start = section == 0 ? 0 : package.sections[section - 1].end;
+    const std::size_t end = package.sections[section++].end;
+    if (end > package.text.size() || end < start || end - start != part.size())
+      throw std::runtime_error("invalid Samba PDF section size");
     std::copy_n(package.text.begin() + static_cast<std::ptrdiff_t>(start), part.size(), part.begin());
   };
   for (Pdf& pdf : package.pdfs) {
-    while (package.sections[section].kind != text::TextKind::kPdfFrame) ++section;
-    read(pdf.frame);
-    for (PdfStream& stream : pdf.streams) read(stream.content);
+    if (pdf.frame.empty()) {
+      if (!pdf.streams.empty()) throw std::runtime_error("missing Samba PDF frame");
+      continue;
+    }
+    while (section < package.sections.size() && package.sections[section].kind != text::TextKind::kPdfFrame)
+      ++section;
+    read(pdf.frame, text::TextKind::kPdfFrame);
+    for (PdfStream& stream : pdf.streams) read(stream.content, text::TextKind::kPdfPage);
   }
 }
 

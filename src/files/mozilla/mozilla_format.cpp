@@ -102,6 +102,7 @@ void putOther(ByteView stream, const std::vector<File*>& files) {
   for (File* file : files) {
     if (file->extension() == "png") {
       if (stream.empty()) throw std::runtime_error("missing PNG flag");
+      if (stream.front() > 1) throw std::runtime_error("invalid PNG flag");
       const bool expanded = stream.front() != 0;
       stream = stream.subspan(1);
       if (expanded) {
@@ -114,6 +115,7 @@ void putOther(ByteView stream, const std::vector<File*>& files) {
     std::ranges::copy(stream.first(size), file->contents.begin());
     stream = stream.subspan(size);
   }
+  if (!stream.empty()) throw std::runtime_error("extra Mozilla file data");
 }
 
 // The manifest tells us where each file ends, and whether to expect code or markup.
@@ -130,11 +132,10 @@ Bytes encodeText(Package& package) {
   return output;
 }
 
-void decodeText(Package& package, ByteView input) {
+void decodeText(Package& package, ArithmeticDecoder& decoder) {
   const auto files = package.filesOf(Kind::kText);
   std::size_t size = 0;
   for (const File* file : files) size += file->contents.size();
-  ArithmeticDecoder decoder(input);
   split(decodeBytes(decoder, size, textModel(files)), files);
 }
 
@@ -149,8 +150,7 @@ Bytes encodeStream(const Bytes& bytes, Part part, ByteView example = {}) {
   return output;
 }
 
-Bytes decodeStream(ByteView input, Part part, ByteView example = {}) {
-  ArithmeticDecoder decoder(input);
+Bytes decodeStream(ArithmeticDecoder& decoder, Part part, ByteView example = {}) {
   const std::size_t size = SymbolDecoder(decoder).codeEvenly(0, kSizeBits);
   return decodeBytes(decoder, size, modelFor(part), example);
 }
@@ -167,8 +167,7 @@ Bytes encodeStage(Stage stage) {
 }
 
 template <typename Stage>
-void decodeStage(ByteView input, Stage stage) {
-  ArithmeticDecoder decoder(input);
+void decodeStage(ArithmeticDecoder& decoder, Stage stage) {
   SymbolDecoder symbols(decoder);
   stage(symbols);
 }
@@ -191,7 +190,7 @@ Bytes encodePictures(Package& package, Part part) {
   });
 }
 
-void decodePictures(Package& package, ByteView outlinePart, ByteView pixelPart) {
+void decodePictures(Package& package, ArithmeticDecoder& outlinePart, ArithmeticDecoder& pixelPart) {
   const Bytes outlines = decodeStream(outlinePart, kOutlinePart);
   decodeStage(pixelPart, [&](SymbolCoder& symbols) {
     PictureCoder coder(symbols);
@@ -201,6 +200,7 @@ void decodePictures(Package& package, ByteView outlinePart, ByteView pixelPart) 
       for (GifFrame& frame : picture.frames) coder.code(frame);
       file->contents = packGif(picture);
     }
+    if (!rest.empty()) throw std::runtime_error("extra GIF outlines");
   });
 }
 
@@ -294,7 +294,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
 
   std::array<Bytes, kParts> parts;
   parallelFor(kParts, [&](std::size_t i) { parts[i] = encodePart(*package, static_cast<Part>(i)); });
-  ManifestCoder(symbols).code(*package);
+  ManifestCoder(symbols).code(*package, input.size());
   for (const auto& part : parts) symbols.writeStream(part);
   return true;
 }
@@ -304,14 +304,22 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   if (symbols.codeEvenly(0, 1) == 0) return decodeBytes(decoder, size);
 
   Package package;
-  ManifestCoder(symbols).code(package);
-  std::array<Bytes, kParts> parts;
-  for (Bytes& part : parts) part = symbols.readStream();
+  ManifestCoder(symbols).code(package, size);
+  // Each part has its own arithmetic register. Keep the backing bytes alive
+  // until the last worker has joined and all terminators have been checked.
+  std::array<Bytes, kParts> storage;
+  std::vector<ArithmeticDecoder> parts;
+  parts.reserve(kParts);
+  for (auto& stream : storage) {
+    stream = symbols.readStream();
+    parts.emplace_back(stream, decoder.limit());
+  }
+  decoder.finish();
 
   // What does not depend on each other is decoded at the same time.
   auto pictures = startTask([&] { decodePictures(package, parts[kOutlinePart], parts[kPixelPart]); });
-  auto others =
-      startTask([&] { putOther(decodeStream(parts[kOtherPart], kOtherPart), package.filesOf(Kind::kOther)); });
+  auto others = startTask(
+      [&] { putOther(decodeStream(parts[kOtherPart], kOtherPart), package.filesOf(Kind::kOther)); });
 
   const auto interfaceFiles = package.filesOf(Kind::kInterfaces);
   std::vector<TypeLibrary> libraries(interfaceFiles.size());
@@ -345,8 +353,8 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   // Both stages walk the same list of libraries. Start decoding the first library's
   // instructions while the symbol decoder continues with later libraries.
   const auto namesAndSymbols = [&](auto& completed) {
-    ArithmeticDecoder names(parts[kNamePart]);
-    std::size_t left = SymbolDecoder(names).codeEvenly(0, kSizeBits);
+    auto& names = parts[kNamePart];
+    std::size_t left = names.checkedSize(SymbolDecoder(names).codeEvenly(0, kSizeBits));
     BlendedPredictor predictor(makeModel<NameModel>, methods);
     const auto read = [&](std::span<std::uint8_t> section) {
       if (left < section.size()) throw std::runtime_error("missing Mozilla symbol names");
@@ -371,6 +379,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
     interfaceFiles[i]->contents = writeTypeLibrary(libraries[i]);
   pictures.get();
   others.get();
+  for (const auto& part : parts) part.finish();
   return pack(package);
 }
 

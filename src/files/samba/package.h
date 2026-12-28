@@ -38,7 +38,7 @@ CharacterNames namesFor(const Package& package);
 // the right sizes.
 
 /// Finds the sections of the text, and gives the text and the lists the right size.
-void planText(Package& package);
+void planText(Package& package, std::size_t tarSize, std::size_t maxExpandedBytes);
 /// Fills in the PDF files from the text.
 void readPdfs(Package& package);
 

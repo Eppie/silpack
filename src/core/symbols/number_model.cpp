@@ -4,6 +4,7 @@
 #include <bit>
 #include <limits>
 #include <stdexcept>
+#include <utility>
 
 #include "core/hash.h"
 
@@ -32,6 +33,14 @@ std::int64_t NumberModel::code(SymbolCoder& coder, std::int64_t value, std::uint
     result = (result << count) | digit;
   }
   return size % 2 ? -static_cast<std::int64_t>(result) : static_cast<std::int64_t>(result);
+}
+
+std::size_t NumberModel::codeBounded(SymbolCoder& coder, std::size_t value, std::size_t maximum,
+                                     std::uint64_t context1, std::uint64_t context2) {
+  if (!std::in_range<std::int64_t>(value)) throw std::length_error("number too large to encode");
+  const auto result = code(coder, static_cast<std::int64_t>(value), context1, context2);
+  if (result < 0 || std::cmp_greater(result, maximum)) throw std::runtime_error("number outside allowed range");
+  return static_cast<std::size_t>(result);
 }
 
 }  // namespace silpack

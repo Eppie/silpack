@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <limits>
 #include <span>
 #include <stdexcept>
 
@@ -23,6 +24,8 @@ namespace silpack {
 class SymbolCoder {
  public:
   virtual ~SymbolCoder() = default;
+  /// Upper bound on allocations requested by a decoded length.
+  virtual std::size_t limit() const { return std::numeric_limits<std::size_t>::max(); }
 
   std::uint32_t code(SymbolModel& model, std::uint32_t value, std::initializer_list<std::uint64_t> contexts) {
     model.begin(contexts);
@@ -94,6 +97,8 @@ class SymbolEncoder final : public SymbolCoder {
 
   /// Store an already compressed stream with a 32-bit length prefix.
   void writeStream(ByteView bytes) {
+    if (bytes.size() > std::numeric_limits<std::uint32_t>::max())
+      throw std::length_error("embedded stream too large");
     codeEvenly(static_cast<std::uint32_t>(bytes.size()), 32);
     for (const auto byte : bytes) codeEvenly(byte, 8);
   }
@@ -110,6 +115,8 @@ class SymbolEncoder final : public SymbolCoder {
 class SymbolDecoder final : public SymbolCoder {
  public:
   explicit SymbolDecoder(ArithmeticDecoder& decoder) : decoder_(decoder) {}
+
+  std::size_t limit() const override { return decoder_.limit(); }
 
   Bytes readStream() {
     const auto size = decoder_.checkedSize(codeEvenly(0, 32));

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <stdexcept>
 #include <utility>
 
 #include "core/gif/gif.h"
@@ -160,6 +161,7 @@ Gif readOutline(ByteView& outlines) {
   walkOutline(reader, [&](GifFrame frame, int, const Habits&, ByteView) {
     result.frames.push_back(std::move(frame));
   });
+  if (!reader.ended()) throw std::runtime_error("invalid Mozilla GIF outline");
   const auto prefix = outlines.first(outlines.size() - reader.rest().size());
   result.outline.assign(prefix.begin(), prefix.end());
   outlines = reader.rest();
@@ -171,6 +173,8 @@ Bytes packGif(const Gif& image) {
   gif::Reader reader(image.outline, &file);
   auto next = image.frames.begin();
   walkOutline(reader, [&](const GifFrame& frame, int bits, const Habits& habits, ByteView sizes) {
+    if (next == image.frames.end() || next->pixels.size() != frame.width * frame.height)
+      throw std::runtime_error("missing Mozilla GIF pixels");
     Bytes pixels;
     for (const std::size_t row : rowOrder(frame)) {
       const auto start = next->pixels.begin() + static_cast<std::ptrdiff_t>(row * frame.width);

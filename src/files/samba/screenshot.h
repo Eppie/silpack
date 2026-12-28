@@ -2,6 +2,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "core/bytes.h"
@@ -41,7 +42,7 @@ struct Screenshot {
   Bytes pixels;  // positions in the palette, row by row
 
   /// Sets the size to what the samples of a picture of this size show.
-  void resizeFor(std::size_t pictureWidth, std::size_t pictureHeight);
+  void resizeFor(std::size_t pictureWidth, std::size_t pictureHeight, std::size_t limit = std::numeric_limits<std::size_t>::max());
   bool hasSizeFor(std::size_t pictureWidth, std::size_t pictureHeight) const;
 
   std::uint8_t shadeAt(int row, int column) const {

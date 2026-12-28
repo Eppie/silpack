@@ -6,7 +6,15 @@
 #include <stdexcept>
 
 #include "core/codec.h"
+#include "core/input/tar.h"
+#include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/mozilla/gif.h"
+#include "files/mozilla/manifest_coder.h"
+#include "files/samba/frame_coder.h"
+#include "files/samba/header_list.h"
+#include "files/samba/package.h"
+#include "files/xml/member_order.h"
 #include "symbols.h"
 
 namespace tests {
@@ -76,11 +84,69 @@ bool literalStreams() {
          });
 }
 
+bool manifestSizes() {
+  mozilla::Package package;
+  auto& file = package.entries.emplace_back().file;
+  file.name = "test";
+  file.contents = {1, 2};
+  const auto payload = encodeSymbols(
+      [&](SymbolEncoder& encoder) { mozilla::ManifestCoder(encoder).code(package, 2 * kTarBlock); });
+  const auto read = [&](std::size_t size, std::size_t limit) {
+    ArithmeticDecoder arithmetic(payload, limit);
+    SymbolDecoder decoder(arithmetic);
+    mozilla::Package output;
+    mozilla::ManifestCoder(decoder).code(output, size);
+    arithmetic.finish();
+    return output.entries.size() == 1 && output.entries[0].file.contents.size() == 2;
+  };
+  return read(1024, 1024) && rejects([&] { read(512, 1024); }) && rejects([&] { read(1536, 1536); }) &&
+         rejects([&] { read(1024, 1); });
+}
+
+bool tarMembers() {
+  samba::HeaderList list;
+  list.first.resize(kTarBlock);
+  list.names = {'a', '\n'};
+  list.numbers.push_back({.size = 1});
+  samba::Package package;
+  package.headers = samba::joinHeaders(list);
+  samba::planText(package, 2 * kTarBlock, 1);
+  if (package.text.size() != 1 || xml::reorderMembers(package.headers)) return false;
+  if (!rejects([&] { xml::restoreMemberOrder(package.headers); }) ||
+      !rejects([&] { samba::planText(package, kTarBlock, 1); }) ||
+      !rejects([&] { samba::planText(package, 2 * kTarBlock, 0); }))
+    return false;
+  list.names = {'<', 'a', '\n'};
+  if (!rejects([&] { samba::joinHeaders(list); })) return false;
+  list.names = {'a'};
+  return rejects([&] { samba::joinHeaders(list); });
+}
+
+bool imageFrames() {
+  const Bytes input{'G', 'I', 'F', '8'};
+  ByteView outlines = input;
+  if (!rejects([&] { mozilla::readOutline(outlines); })) return false;
+  for (int length : {-1, 13, 14, 1025}) {
+    const auto payload = encodeSymbols([=](SymbolEncoder& encoder) { NumberModel().code(encoder, length); });
+    if (!rejects([&] {
+          ArithmeticDecoder arithmetic(payload, 1024);
+          SymbolDecoder decoder(arithmetic);
+          Bytes frame;
+          samba::FrameCoder(decoder).code(frame);
+        }))
+      return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 void testValidation(Suite& suite) {
   suite.check(archiveFraming(), "archive size, output limit and canonical headers");
   suite.check(arithmeticFraming(), "arithmetic terminator and bounded lookahead");
+  suite.check(manifestSizes(), "Mozilla manifest sizes and expansion limit");
+  suite.check(tarMembers(), "Samba and XML tar members, names and content sizes");
+  suite.check(imageFrames(), "truncated Mozilla and Samba image frames");
   suite.check(literalStreams(), "embedded stream length and remaining input");
 }
 
