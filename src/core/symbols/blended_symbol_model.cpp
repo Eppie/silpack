@@ -1,6 +1,7 @@
 #include "core/symbols/blended_symbol_model.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <utility>
 
@@ -78,6 +79,7 @@ void BlendedSymbolModel::begin(std::span<const std::optional<std::uint64_t>> con
   bitsSeen_ = 0;
   std::copy(aspects.begin(), aspects.end(), aspectValues_.begin());
   const std::size_t time = contexts_.size() * ContextPredictor::kBitTime + correctionTime();
+  std::atomic<std::size_t> known{0};
   myTeam().run(time, [&](std::size_t share, std::size_t shares) {
     const Range some = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
     for (std::size_t i = some.begin; i < some.end; ++i)
@@ -85,9 +87,11 @@ void BlendedSymbolModel::begin(std::span<const std::optional<std::uint64_t>> con
     for (std::size_t i = some.begin; i < some.end; ++i) contexts_[i].beginByte();
     ContextPredictor::prepareInputs(contexts_, some, partial_, trust_.data(), nextInputs_.data());
     if (correction_) correction_->lookUp(shareOf(correction_->groups(), share, shares), partial_);
+    std::size_t seen = 0;
+    for (std::size_t i = some.begin; i < some.end; ++i) seen += contexts_[i].seenBefore();
+    known.fetch_add(seen, std::memory_order_relaxed);
   });
-  known_ = 0;
-  for (const ContextPredictor& context : contexts_) known_ += context.seenBefore();
+  known_ = known.load(std::memory_order_relaxed);
   for (std::size_t i = 0; i < hints_.size(); ++i) hints_[i] = {hints[i].value, hints[i].group, nullptr};
   for (std::size_t i = 0; i < mixers_.size(); ++i) mixers_[i].prefetch(setOf(i));
   const std::uint64_t second = contexts_.size() > 1 ? contexts[1].value_or(0) : 0;

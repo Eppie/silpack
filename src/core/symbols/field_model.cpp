@@ -1,6 +1,7 @@
 #include "core/symbols/field_model.h"
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <utility>
 
@@ -89,6 +90,7 @@ void FieldModel::begin(const Situation& situation, std::span<const float> foreca
   const bool usesHistory = correction_ && !forecast_.empty();
   const std::size_t time =
       contexts_.size() * ContextPredictor::kBitTime + correctionTime() + (usesHistory ? kHistoryTime : 0);
+  std::atomic<std::size_t> known{0};  // how many of the contexts have occurred before
   myTeam().run(time, [&](std::size_t share, std::size_t shares) {
     if (usesHistory && share == shares - 1) values_.begin(clues_, forecast_);
     const Range some = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
@@ -96,9 +98,10 @@ void FieldModel::begin(const Situation& situation, std::span<const float> foreca
     for (std::size_t i = some.begin; i < some.end; ++i) contexts_[i].beginByte();
     ContextPredictor::prepareInputs(contexts_, some, partial_, trust_.data(), nextInputs_.data());
     if (correction_) correction_->lookUp(shareOf(correction_->groups(), share, shares), partial_);
+    std::size_t seen = 0;
+    for (std::size_t i = some.begin; i < some.end; ++i) seen += contexts_[i].seenBefore();
+    known.fetch_add(seen, std::memory_order_relaxed);
   });
-  std::size_t known = 0;
-  for (const ContextPredictor& context : contexts_) known += context.seenBefore();
   mainContexts_ = {contexts[0], contexts_.size() > 1 ? contexts[1] : 0};
 
   std::size_t pattern = 0;
