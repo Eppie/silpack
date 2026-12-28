@@ -8,67 +8,31 @@ file is needed to decode an archive. The source is available under the
 
 ## Silesia results
 
-The 12 reference archives total **19,571,441 bytes**. The models are tuned to
-this corpus. In particular, the 76-byte `osdb` archive stores the generator
-states and address lengths needed to reconstruct the synthetic table. The
-XML model also reproduces the generator used for `tpc.xml`.
+The 12 archives total **19,508,675 bytes**. The models are tuned to this corpus. In particular, the
+76-byte `osdb` archive stores the generator states and address lengths needed to reconstruct the
+synthetic table. The XML model reproduces the generator used for `tpc.xml`, and the NCI model
+calculates the hash in each record from the molecule.
 
-| File | Original bytes | Compressed bytes | Encode s | Encode B/s | Decode s | Decode B/s |
-|---|---:|---:|---:|---:|---:|---:|
-| `dickens` | 10,192,446 | 1,775,934 | 457.234 | 22,292 | 419.273 | 24,310 |
-| `mozilla` | 51,220,480 | 3,916,760 | 562.528 | 91,054 | 502.418 | 101,948 |
-| `mr` | 9,970,564 | 1,175,250 | 473.548 | 21,055 | 406.213 | 24,545 |
-| `nci` | 33,553,445 | 214,228 | 34.653 | 968,265 | 36.876 | 909,892 |
-| `ooffice` | 6,152,192 | 1,009,943 | 423.969 | 14,511 | 322.881 | 19,054 |
-| `osdb` | 10,085,684 | 76 | 0.429 | 23,535,849 | 0.055 | 183,731,008 |
-| `reymont` | 6,627,202 | 515,267 | 399.780 | 16,577 | 353.657 | 18,739 |
-| `samba` | 21,606,400 | 1,445,069 | 457.381 | 47,239 | 453.690 | 47,624 |
-| `sao` | 7,251,944 | 1,806,541 | 11.215 | 646,653 | 11.432 | 634,365 |
-| `webster` | 41,458,703 | 4,107,558 | 574.177 | 72,205 | 488.707 | 84,834 |
-| `x-ray` | 8,474,240 | 3,394,302 | 148.776 | 56,960 | 150.334 | 56,369 |
-| `xml` | 5,345,280 | 210,513 | 249.994 | 21,382 | 214.417 | 24,929 |
-| **Total** | **211,938,580** | **19,571,441** | | | | |
+| File | Original bytes | Compressed bytes | Ratio | Compress | Decompress |
+|---|---:|---:|---:|---:|---:|
+| `dickens` | 10,192,446 | 1,777,562 | 17.44% | 2:58 | 3:24 |
+| `mozilla` | 51,220,480 | 3,919,142 | 7.65% | 5:54 | 5:46 |
+| `mr` | 9,970,564 | 1,175,471 | 11.79% | 2:27 | 2:23 |
+| `nci` | 33,553,445 | 143,639 | 0.43% | 0:19 | 0:19 |
+| `ooffice` | 6,152,192 | 1,009,996 | 16.42% | 1:58 | 1:57 |
+| `osdb` | 10,085,684 | 76 | 0.00% | 0:00 | 0:00 |
+| `reymont` | 6,627,202 | 515,515 | 7.78% | 1:49 | 1:48 |
+| `samba` | 21,606,400 | 1,445,737 | 6.69% | 4:35 | 4:01 |
+| `sao` | 7,251,944 | 1,806,567 | 24.91% | 0:08 | 0:08 |
+| `webster` | 41,458,703 | 4,110,151 | 9.91% | 4:44 | 4:43 |
+| `x-ray` | 8,474,240 | 3,394,300 | 40.05% | 1:18 | 1:19 |
+| `xml` | 5,345,280 | 210,519 | 3.94% | 1:33 | 1:33 |
+| **Total** | **211,938,580** | **19,508,675** | **9.20%** | **27:44** | **27:21** |
 
-All 12 reference archives decoded byte for byte on an Apple M4 Max with 128 GB
-of memory. After the latest refactor, we reconfirmed both directions on ten
-files and compression on `mozilla`. The repeat checks for `mozilla` decoding and
-both directions on `samba` are incomplete.
-
-The table reports times for the codec in a Release build,
-excluding file I/O. The reported times are from individual runs under varying background
-load. Encode and decode times can come from separate runs with byte-identical
-archives. Some measurements predate speed improvements that preserved the
-compressed bytes. Rates use the original file size in both directions. Some
-earlier timings were rounded to hundredths of a second before calculating
-throughput.
-
-All times in the table are below ten minutes per direction. Webster’s encode
-took 574.37 seconds including file I/O with no other codec running. Under heavy
-concurrent load, individual runs on several files exceeded ten minutes.
-Run these benchmarks one at a time for more consistent timings.
-
-<details>
-<summary>Earlier sizes and savings by file</summary>
-
-The earlier archive sizes are the starting measurements for this optimization.
-The last column is the original measurement with only the shared core enabled.
-
-| File | Earlier bytes | Saved bytes | Core alone, bytes |
-|---|---:|---:|---:|
-| `dickens` | 1,868,739 | 92,805 | 2,020,854 |
-| `mozilla` | 4,775,063 | 858,303 | 11,208,073 |
-| `mr` | 1,219,311 | 44,061 | 2,087,333 |
-| `nci` | 270,016 | 55,788 | 942,544 |
-| `ooffice` | 1,039,278 | 29,335 | 1,839,235 |
-| `osdb` | 76 | 0 | 2,139,972 |
-| `reymont` | 533,231 | 17,964 | 825,270 |
-| `samba` | 1,502,164 | 57,095 | 2,825,991 |
-| `sao` | 1,817,625 | 11,084 | 4,326,252 |
-| `webster` | 4,267,254 | 159,696 | 5,275,554 |
-| `x-ray` | 3,396,052 | 1,750 | 3,604,154 |
-| `xml` | 214,146 | 3,633 | 280,901 |
-
-</details>
+Times are in minutes and seconds, for one file at a time on an Apple M4 Max with 128 GB of memory,
+and include reading and writing the files. Every file comes back byte for byte. The archives are
+the same on ARM and x86 processors. The time depends on the number of cores, their speed and, for
+`webster` above all, the speed of the memory.
 
 Each corpus file has code of its own. Any other file goes through the shared core alone, or
 through the code for the corpus file that it resembles.
@@ -117,7 +81,8 @@ build/silpack_tests ../xml ../nci
 To compress and decompress the corpus one file at a time, run `./benchmark.sh`. It shows the
 size and both times of each file, and checks that the file comes back unchanged. It looks for
 the corpus in the parent directory or in `~/silesia`.
-Use `-c` for another directory, `-o` to keep the archives, and name files to run only those.
+Use `-c` for another directory, `-b` for another program, `-o` to keep the archives, and name
+files to run only those.
 
 To reproduce the total and check each decoded file against the original, run
 
@@ -141,8 +106,8 @@ CMake looks for corpus files in the parent directory by default. Set
 
 Most files keep four or more cores busy. `osdb` and `sao` need only one. The number of cores
 changes how long a file takes, but not the archive. The larger models use several gigabytes
-of memory per file. Webster trains several workers in parallel and used about 49 GB in the
-measured run. Run the corpus tests one at a time on a machine with enough memory.
+of memory per file. With nine workers at the same time, `webster` used up to 35.2 GB on an
+Apple M4 Max. Run the corpus tests one at a time on a machine with enough memory.
 
 With one archive per input in the corpus directory, this Bash or Zsh command
 counts the compressed bytes without running the codec.
@@ -210,8 +175,8 @@ network the current word, the previous word and information about the surroundin
 Both directions start with the same parameters and train on the symbols as they go. At the
 end of each training window, the network goes back through its steps to find out how the
 weights should change. It adds up the changes to the recurrent weights in batches of eight
-steps, always in the same order, which reduces memory traffic. The new weights come into use
-one window later, so another thread can work them out in the meantime.
+steps, always in the same order, which reduces memory traffic. The change takes effect one
+window later, so another thread can work it out in the meantime.
 `ReviewNetwork` revisits short passages of the decoded prefix between training windows.
 It keeps separate state for those passages and shares the learned weights.
 
@@ -271,11 +236,16 @@ others finish. The helpers watch for the next step, and go to sleep when none co
 while. The result must not depend on the number of shares, or other computers could not decode
 the archive.
 
-A `SequenceNetwork` leaves its training to an `Assistant`, unless the network is so small
-that its own thread can do it quickly. Either way, the new weights come into use one training
-window later, however long the training takes, so this does not depend on the computer either.
-When a model has several networks that don't depend on each other, `Assistant::together` runs
-them at the same time.
+It pays to give a thread the data that it used last, which is still in its cache. So each thread of
+a `BlendedPredictor` trains the mixers that it is going to use for the next bit, and asks for their
+new weights as soon as it knows that bit. The threads of a `SequenceNetwork` divide the weights
+of an output in the same way when they train them and when they make a forecast.
+
+A `SequenceNetwork` leaves it to an `Assistant` to work out how the weights should change, unless
+its own thread can do that within a few microseconds. Either way, the change takes effect one
+training window later, however long the work takes, so this does not depend on the computer either.
+When a model has several networks that do not depend on each other, `Assistant::together` runs
+them at the same time if there are processors to spare.
 
 ### `xml`
 
@@ -435,13 +405,13 @@ codes only what cannot be worked out:
   The original lines are stored explicitly when this rule fails.
 - **The structure hash** of each record looks like 64 random bits, but follows from the elements,
   bonds and charges. `structureHash` gives every atom a number and mixes in those of its
-  neighbors, 32 times over, then combines all of them. If the atoms look too much alike, it
-  repeats this from each of the most common kind. This gives the right hash for all 8,964
-  molecules. Any other hash is stored as it is.
+  neighbors, 32 times over, then combines all of them. If fewer than two atoms are unlike all
+  others, it takes the rarest kind that there is more than one of, and adds 20 more rounds
+  from each atom of that kind. This gives the right hash for all 8,964 molecules. The rules for
+  charges were inferred from this corpus. Any other hash is stored as it is.
 - **Catalog entries** are stored as differences where possible. The decoder reconstructs
-  standard registry check digits.
-  To predict a registry serial, the model combines prefix counts with ranges of
-  different sizes around the previous eight valid serials.
+  standard registry check digits. To predict a registry serial, the model combines prefix
+  counts with ranges of different sizes around the previous eight valid serials.
   Unrecognized values are stored explicitly.
 
 A record that is not exactly what `writeRecord()` would produce is coded as text.
@@ -620,15 +590,15 @@ spelling from the headword stream and trains on the bytes in their original posi
 An offset and one flag let each worker start even when its section begins inside a
 headword.
 
-For the full dictionary, one worker codes the first 2,350,000 bytes of condensed text, with
-the help of all processors. Then eight others continue from a copy of its model, and all nine
-code separate sections at the same time. They read what the first one learned about each
-context from the same tables, and only keep what is new in their own.
-Every 8,192 bytes they exchange word associations, repeated passages and context
-statistics. They also average the weights of the neural networks and mixers. Only
-workers that trained a particular token, shared word prefix or set of mixer weights
-during that block contribute to its average. The decoder combines the sections in
-the same order, so thread scheduling cannot change the output.
+For the full dictionary, one worker codes the first 2,350,000 bytes of condensed text and has
+all processors to itself. Then eight others continue from a copy of its model, and all nine
+code separate sections at the same time. The large context tables from the first part exist
+only once, and the workers just read them. Each keeps what is new in a small table of its own.
+Every 8,192 bytes they move that to tables that all of them share, and exchange word
+associations and repeated passages. They also average the weights of the neural networks
+and mixers. Only workers that trained a particular token, shared word prefix or set of
+mixer weights during that block contribute to its average. The decoder combines the
+sections in the same order, so thread scheduling cannot change the output.
 
 The shared context tables store the first observation of a half-byte in an eight-byte
 record. They allocate a full set of counters only when that context occurs again.
