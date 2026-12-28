@@ -30,7 +30,7 @@ class Mixer {
   Mixer& operator=(Mixer other) noexcept;
   ~Mixer() = default;
 
-  /// Bring the weights for a future mix into cache, one 128-byte line at a time.
+  /// Bring the weights for a future mix into the cache, one line at a time.
   void prefetch(std::size_t set) const {
     const float* weights = &weights_[set * inputs_];
     for (std::size_t i = 0; i < inputs_; i += kCacheLine / sizeof(float)) __builtin_prefetch(weights + i);
