@@ -3,7 +3,15 @@
 A lossless compressor for the Silesia corpus, written from scratch in C++20 with no
 dependencies. Each corpus file has its own archive. Both directions start with the
 same built-in rules and learn as they go. No external model, dictionary or other corpus
-file is needed to decode an archive.
+file is needed to decode an archive. The source is available under the
+[MIT License](LICENSE).
+
+## Silesia results
+
+The 12 reference archives total **19,571,441 bytes**. The models are tuned to
+this corpus. In particular, the 76-byte `osdb` archive stores the generator
+states and address lengths needed to reconstruct the synthetic table. The
+XML model also reproduces the generator used for `tpc.xml`.
 
 | File | Original bytes | Compressed bytes | Encode s | Encode B/s | Decode s | Decode B/s |
 |---|---:|---:|---:|---:|---:|---:|
@@ -21,8 +29,12 @@ file is needed to decode an archive.
 | `xml` | 5,345,280 | 210,513 | 249.994 | 21,382 | 214.417 | 24,929 |
 | **Total** | **211,938,580** | **19,571,441** | | | | |
 
-These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
-files matched the originals byte for byte. Times measure the codec in a Release build,
+All 12 reference archives decoded byte for byte on an Apple M4 Max with 128 GB
+of memory. After the latest refactor, we reconfirmed both directions on ten
+files and compression on `mozilla`. The repeat checks for `mozilla` decoding and
+both directions on `samba` are incomplete.
+
+The table reports times for the codec in a Release build,
 excluding file I/O. The reported times are from individual runs under varying background
 load. Encode and decode times can come from separate runs with byte-identical
 archives. Some measurements predate speed improvements that preserved the
@@ -30,10 +42,10 @@ compressed bytes. Rates use the original file size in both directions. Some
 earlier timings were rounded to hundredths of a second before calculating
 throughput.
 
-All the recorded times are below ten minutes per direction. Webster’s encode
+All times in the table are below ten minutes per direction. Webster’s encode
 took 574.37 seconds including file I/O with no other codec running. Under heavy
-concurrent load, individual runs on Webster, Mozilla and Samba exceeded ten
-minutes. Run these benchmarks one at a time for more consistent timings.
+concurrent load, individual runs on several files exceeded ten minutes.
+Run these benchmarks one at a time for more consistent timings.
 
 <details>
 <summary>Earlier sizes and savings by file</summary>
@@ -63,6 +75,12 @@ through the code for the corpus file that it resembles.
 
 ## Build and run
 
+Use CMake 3.20 or newer and a C++20 compiler with thread support. The commands
+below assume a single-configuration build with Clang or GCC and a Unix shell.
+For the benchmark, download the
+[Silesia corpus](https://mattmahoney.net/dc/silesia.html) separately and put
+the 12 input files in the parent directory of the source tree.
+
 ```
 cmake -S . -B build && cmake --build build -j
 build/silpack_tests --fast                 # component checks
@@ -91,7 +109,14 @@ and check the result without creating archives, pass one or more inputs to the t
 build/silpack_tests ../xml ../nci
 ```
 
-For all 12 full round trips, run `ctest --test-dir build -L corpus --output-on-failure`.
+To reproduce the total and check each decoded file against the original, run
+
+```
+build/silpack_tests ../dickens ../mozilla ../mr ../nci ../ooffice ../osdb \
+  ../reymont ../samba ../sao ../webster ../x-ray ../xml
+```
+
+You can also run the 12 round trips with `ctest --test-dir build -L corpus --output-on-failure`.
 For a refactor, keep a known-good `.xpk` next to each input and run the stricter
 comparison instead. It checks both the encoded archive and the decoded contents
 byte for byte, reports the compressed total, and leaves the reference files untouched.
@@ -108,8 +133,8 @@ The larger models use several gigabytes of memory per file. Webster trains sever
 in parallel and used about 49 GB in the measured run. Run the corpus tests one at a time
 on a machine with enough memory.
 
-With one archive per input in the corpus directory, the following command counts the
-compressed bytes without running the codec.
+With one archive per input in the corpus directory, this Bash or Zsh command
+counts the compressed bytes without running the codec.
 
 ```
 wc -c ../{dickens,mozilla,mr,nci,ooffice,osdb,reymont,samba,sao,webster,x-ray,xml}.xpk
