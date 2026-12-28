@@ -46,6 +46,15 @@ bool separateStreams() {
     ok &= progress::report().original == 100 && progress::report().coded == 25;
   }
   ok &= progress::report().original == 100 && progress::report().coded == 25;
+  {
+    // A stage only shows while nothing is being coded.
+    progress::Stream matching(2, "matching"), text(10);
+    ok &= progress::report().stage != nullptr;
+    text.advance(5);
+    ok &= progress::report().stage == nullptr;
+    text.advance(5);
+    ok &= progress::report().stage != nullptr;
+  }
   progress::detail::enabled.store(false);
   return ok;
 }

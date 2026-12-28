@@ -47,6 +47,7 @@ struct Monitor {
     std::size_t covers = finished;
     double left = -1;
     bool known = true;
+    bool coding = false;
     for (Stream* stream : streams) {
       const auto done = std::min(stream->done_.load(std::memory_order_relaxed), stream->work_);
       if (stream->stage_) {
@@ -61,6 +62,7 @@ struct Monitor {
         continue;
       }
       started = true;
+      coding = coding || done < stream->work_;
       if (stream->firstSeen_ < 0) {
         stream->firstSeen_ = result.seconds;
         stream->firstDone_ = done;
@@ -77,6 +79,7 @@ struct Monitor {
       }
     }
     result.started = started;
+    if (coding) result.stage = nullptr;
     if (known) result.secondsLeft = left;
     result.coded = static_cast<double>(detail::coded.load(std::memory_order_relaxed));
     // Formats can rewrite a file before coding it, so scale to its original size.

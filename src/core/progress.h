@@ -35,7 +35,7 @@ class Stream {
   /// `work` sets the pace. `covers` is how many bytes of input that work accounts for.
   explicit Stream(std::size_t work) : Stream(work, work, nullptr) {}
   Stream(std::size_t work, std::size_t covers) : Stream(work, covers, nullptr) {}
-  /// A stage that prepares for coding, such as training.
+  /// A stage that prepares for coding, such as training. Reported while nothing is being coded.
   Stream(std::size_t work, const char* stage) : Stream(work, 0, stage) {}
   ~Stream();
   Stream(const Stream&) = delete;

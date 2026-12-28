@@ -4,6 +4,7 @@
 #include <functional>
 #include <limits>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 #include <utility>
@@ -150,9 +151,10 @@ void findScreenshots(Package& package) {
   for (Gif& gif : package.gifs) {
     for (GifPicture& picture : gif.pictures) pictures.push_back(&picture);
   }
-  // Inversion overlaps the longer text stream. Five workers are enough to
-  // finish it in that time on a many-core machine.
-  const auto workers = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 5u);
+  // This overlaps the longer text stream, and leaves processors for the team that codes it.
+  const auto workers = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 8u);
+  progress::Stream stage(pictures.size(), "matching screenshots");
+  std::mutex mutex;
   parallelFor(
       pictures.size(),
       [&](std::size_t i) {
@@ -163,6 +165,8 @@ void findScreenshots(Package& package) {
           shades.push_back(red < picture.colors.size() ? picture.colors[red] : 0);
         }
         picture.screenshot = findScreenshot(shades, picture.width, picture.height);
+        const std::lock_guard lock(mutex);
+        stage.advance();
       },
       workers);
 }
