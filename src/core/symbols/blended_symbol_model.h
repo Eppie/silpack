@@ -67,6 +67,9 @@ class BlendedSymbolModel {
   void predict();
   void correct(const float* forecasts, float* inputs);
   void addHints(float* inputs);
+  void updateOthers(int bit);
+  /// Roughly how many nanoseconds one thread needs for the first mixers.
+  std::size_t mixTime() const;
 
   struct Correction {
     float offset = 0, squares = 0;
@@ -81,7 +84,8 @@ class BlendedSymbolModel {
   std::vector<float> trust_;
   std::vector<HintState> hints_;
   std::vector<LearnedChance> hintChances_;  // by hint, group, and position
-  std::vector<float> inputs_;
+  AlignedVector<float> inputs_;
+  AlignedVector<float> nextInputs_;  // those from the contexts are ready early
   std::span<const std::span<const float>> forecasts_;
 
   std::vector<Mixer> mixers_;

@@ -69,9 +69,6 @@ class BlendedPredictor final : public Predictor {
   /// The length of the match in the plain text on a scale from 0 to 4.
   std::size_t plainTextMatch() const;
 
-  /// What the contexts say about the next bit, for nextInputs_.
-  void predictContexts(std::uint32_t partialByte, Range some);
-  Range contextsOf(std::size_t share, std::size_t shares) const;
   /// Roughly how many nanoseconds one thread needs for the first layer.
   std::size_t mixTime() const;
 
@@ -103,7 +100,7 @@ class BlendedPredictor final : public Predictor {
   std::vector<std::optional<std::uint64_t>> contextValues_;  // for the current byte
   std::vector<float> trust_;  // in each of the contexts' predictions
   AlignedVector<float> inputs_;
-  AlignedVector<float> nextInputs_;
+  AlignedVector<float> nextInputs_;  // those from the contexts are ready early
   MixerLayer firstLayer_;
   MixerLayer secondLayer_;
   std::vector<Context> refinerContexts_;            // of the FileModel

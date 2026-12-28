@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <utility>
 
 #include "core/hash.h"
 #include "core/model/logistic.h"
@@ -38,6 +39,7 @@ BlendedSymbolModel::BlendedSymbolModel(const Options& options)
       hintChances_(options.hints * Hint::kGroups * 8 * 2),
       inputs_(roundUp(options.contexts * ContextPredictor::kInputs + options.hints * kHintInputs + 1 +
                       options.forecasts * 2 + (options.correctForecast ? 2 : 0))),
+      nextInputs_(inputs_.size()),
       aspectValues_(options.aspects.size()),
       results_(roundUp(options.aspects.size() + 2)),
       refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
@@ -67,21 +69,22 @@ void BlendedSymbolModel::begin(std::span<const std::optional<std::uint64_t>> con
     for (const auto clue : extra) add(clue);
     active_.resize(clues_.size());
   }
-  for (std::size_t i = 0; i < contexts_.size(); ++i) {
-    contexts_[i].setContext(contexts[i] ? std::optional(hashOf({i, *contexts[i]})) : std::nullopt);
-  }
+  partial_ = 1;
+  bitsSeen_ = 0;
+  myTeam().run(contexts_.size() * ContextPredictor::kBitTime, [&](std::size_t share, std::size_t shares) {
+    const Range some = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
+    for (std::size_t i = some.begin; i < some.end; ++i)
+      contexts_[i].setContext(contexts[i] ? std::optional(hashOf({i, *contexts[i]})) : std::nullopt);
+    for (std::size_t i = some.begin; i < some.end; ++i) contexts_[i].beginByte();
+    ContextPredictor::prepareInputs(contexts_, some, partial_, trust_.data(), nextInputs_.data());
+  });
   known_ = 0;
-  for (ContextPredictor& context : contexts_) {
-    context.beginByte();
-    known_ += context.seenBefore();
-  }
+  for (const ContextPredictor& context : contexts_) known_ += context.seenBefore();
   for (std::size_t i = 0; i < hints_.size(); ++i) hints_[i] = {hints[i].value, hints[i].group, nullptr};
   std::copy(aspects.begin(), aspects.end(), aspectValues_.begin());
   const std::uint64_t second = contexts_.size() > 1 ? contexts[1].value_or(0) : 0;
   refinerSituations_ = {hashOf({contexts[0].value_or(0)}), hashOf({second}),
                         aspects.empty() ? 0 : aspects[0]};
-  partial_ = 1;
-  bitsSeen_ = 0;
   predict();
 }
 
@@ -125,11 +128,8 @@ void BlendedSymbolModel::predict() {
     active_[i] = &corrections_[slot];
     __builtin_prefetch(active_[i], 1);
   }
-  float* next = inputs_.data();
-  ContextPredictor::predictAll(contexts_, partial_, trust_.data(), next);
-  next += contexts_.size() * ContextPredictor::kInputs;
-  toLogits(std::span(inputs_).first(trust_.size() * ContextPredictor::kInputs));
-  for (std::size_t i = 0; i < trust_.size(); ++i) inputs_[i * ContextPredictor::kInputs] *= trust_[i];
+  std::swap(inputs_, nextInputs_);
+  float* next = inputs_.data() + contexts_.size() * ContextPredictor::kInputs;
   addHints(next);
   next += hints_.size() * kHintInputs;
   *next++ = kBias;
@@ -155,11 +155,14 @@ void BlendedSymbolModel::predict() {
 
   if (!corrections_.empty()) correct(forecastInputs, next);
   const auto position = static_cast<std::size_t>(bitsSeen_);
-  results_[0] = mixers_[0].mix(inputs_, partial_);
-  results_[1] = mixers_[1].mix(inputs_, known_ * 8 + position);
-  for (std::size_t i = 0; i < aspectValues_.size(); ++i) {
-    results_[i + 2] = mixers_[i + 2].mix(inputs_, aspectValues_[i] * 8 + position);
-  }
+  const auto setOf = [&](std::size_t mixer) -> std::size_t {
+    if (mixer == 0) return partial_;
+    return (mixer == 1 ? known_ : aspectValues_[mixer - 2]) * 8 + position;
+  };
+  myTeam().run(mixTime(), [&](std::size_t share, std::size_t shares) {
+    const Range some = shareOf(mixers_.size(), share, shares);
+    for (std::size_t i = some.begin; i < some.end; ++i) results_[i] = mixers_[i].mix(inputs_, setOf(i));
+  });
   const float blend =
       0.5f *
       (mainMixers_[0].mix(results_, partial_) +
@@ -174,7 +177,37 @@ void BlendedSymbolModel::predict() {
   p_ = std::clamp(logistic(lastMixer_.mix(opinions_, partial_)), kMinProbability, 1.0f - kMinProbability);
 }
 
+std::size_t BlendedSymbolModel::mixTime() const { return mixers_.size() * inputs_.size() / 40; }
+
 void BlendedSymbolModel::update(int bit) {
+  partial_ = partial_ << 1 | static_cast<std::uint32_t>(bit);
+  const bool ends = ++bitsSeen_ == bits_;
+  // ContextPredictor expects whole bytes: the symbol makes up the top bits.
+  const auto byte = static_cast<std::uint8_t>(partial_ << (8 - bits_));
+  const std::size_t time = contexts_.size() * ContextPredictor::kBitTime + 2 * mixTime();
+  myTeam().run(time, [&](std::size_t share, std::size_t shares) {
+    // With extra forecasts, the mixers settle on smaller updates after enough training.
+    const Range some = shareOf(mixers_.size(), share, shares);
+    for (std::size_t i = some.begin; i < some.end; ++i) {
+      float rate = boostedRate(mixers_[i], kFirstRate);
+      if (!forecasts_.empty())
+        rate *= 0.2f + 0.8f / (1.0f + static_cast<float>(mixers_[i].timesTrained()) / 12000.0f);
+      mixers_[i].update(inputs_, bit, rate);
+    }
+    const Range contexts = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
+    for (std::size_t i = contexts.begin; i < contexts.end; ++i) contexts_[i].update(bit);
+    if (ends) {
+      for (std::size_t i = contexts.begin; i < contexts.end; ++i) contexts_[i].endByte(byte);
+    } else {
+      ContextPredictor::prepareInputs(contexts_, contexts, partial_, trust_.data(), nextInputs_.data());
+    }
+    if (share == 0) updateOthers(bit);
+  });
+  if (!ends) predict();
+}
+
+/// All but the contexts and their mixers.
+void BlendedSymbolModel::updateOthers(int bit) {
   if (!corrections_.empty()) {
     const float error = static_cast<float>(bit) - corrected_;
     for (auto* value : active_) {
@@ -182,29 +215,12 @@ void BlendedSymbolModel::update(int bit) {
       value->offset += 0.45f * error / std::sqrt(1.0f + value->squares);
     }
   }
-  // With extra forecasts, the mixers settle on smaller updates after enough training.
-  for (Mixer& mixer : mixers_) {
-    float rate = boostedRate(mixer, kFirstRate);
-    if (!forecasts_.empty())
-      rate *= 0.2f + 0.8f / (1.0f + static_cast<float>(mixer.timesTrained()) / 12000.0f);
-    mixer.update(inputs_, bit, rate);
-  }
   for (Mixer& mixer : mainMixers_) mixer.update(results_, bit, kSecondRate);
   for (Refiner& refiner : refiners_) refiner.update(bit);
   lastMixer_.update(opinions_, bit, kLastRate);
-  for (ContextPredictor& context : contexts_) context.update(bit);
   for (HintState& hint : hints_) {
     if (hint.chance) hint.chance->update(bit, kMinHintChance);
   }
-
-  partial_ = partial_ << 1 | static_cast<std::uint32_t>(bit);
-  if (++bitsSeen_ < bits_) {
-    predict();
-    return;
-  }
-  // ContextPredictor expects whole bytes: the symbol makes up the top bits.
-  const auto byte = static_cast<std::uint8_t>(partial_ << (8 - bits_));
-  for (ContextPredictor& context : contexts_) context.endByte(byte);
 }
 
 }  // namespace silpack

@@ -16,6 +16,7 @@
 #include "core/model/refiner.h"
 #include "core/symbols/candidate_scorer.h"
 #include "core/symbols/value_history.h"
+#include "core/team.h"
 
 namespace silpack {
 
@@ -74,6 +75,9 @@ class FieldModel {
 
  private:
   void allocate(const Situation& situation);
+  /// Roughly how many nanoseconds one thread needs for the first mixers.
+  std::size_t mixTime() const;
+  void updateOthers(int bit);
   void predict();
   /// Writes the inputs that come from the forecast.
   void readForecast(float* inputs) const;
@@ -87,7 +91,6 @@ class FieldModel {
   std::vector<Correction*> active_;
   ValueHistory values_;
   float corrected_ = 0.5f;
-  void end();
   std::size_t bitSlot(std::size_t set) const { return (set << options_.bits) + partial_; }
 
   static constexpr std::size_t kRefiners = 3;
@@ -97,6 +100,7 @@ class FieldModel {
   std::vector<LearnedChance> guessChances_;
   std::vector<float> trust_;
   AlignedVector<float> inputs_;
+  AlignedVector<float> nextInputs_;  // those from the contexts are ready early
   std::vector<Mixer> mixers_;
   AlignedVector<float> results_;
   std::vector<Mixer> secondMixers_;

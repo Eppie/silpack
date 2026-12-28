@@ -437,4 +437,14 @@ void ContextPredictor::endByte(std::uint8_t byte) {
   }
 }
 
+void ContextPredictor::prepareInputs(std::span<ContextPredictor> predictors, Range some,
+                                     std::uint32_t partialByte, float* trust, float* inputs) {
+  const std::size_t count = some.end - some.begin;
+  trust += some.begin;
+  inputs += some.begin * kInputs;
+  predictAll(predictors.subspan(some.begin, count), partialByte, trust, inputs);
+  toLogits({inputs, count * kInputs});
+  for (std::size_t i = 0; i < count; ++i) inputs[i * kInputs] *= trust[i];
+}
+
 }  // namespace silpack

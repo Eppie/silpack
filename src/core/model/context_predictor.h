@@ -10,6 +10,7 @@
 
 #include "core/memory.h"
 #include "core/model/learned_chance.h"
+#include "core/team.h"
 
 namespace silpack {
 
@@ -58,6 +59,17 @@ class ContextPredictor {
   /// it asks for the memory that the next few need.
   static void predictAll(std::span<ContextPredictor> predictors, std::uint32_t partialByte, float* trust,
                          float* chances);
+  /// The same for some of the predictors, turned into inputs for a mixer. Different threads can do
+  /// different ones. `trust` and `inputs` are those of all predictors.
+  static void prepareInputs(std::span<ContextPredictor> predictors, Range some, std::uint32_t partialByte,
+                            float* trust, float* inputs);
+  /// A share of so many predictors. Its inputs fill whole cache lines, so that threads do not get in
+  /// each other's way.
+  static Range shareOfAll(std::size_t predictors, std::size_t share, std::size_t shares) {
+    return shareOf(predictors, share, shares, kCacheLine / sizeof(float) / kInputs);
+  }
+  /// Very roughly how many nanoseconds one of them needs for a bit.
+  static constexpr std::size_t kBitTime = 45;
   void update(int bit);
 
   /// Call after the last bit of each byte.
