@@ -174,6 +174,7 @@ treatment.
 | `text/` | Code, markup and PDF text state shared by Mozilla and Samba |
 | `deflate/` | Raw DEFLATE blocks and match finding shared by the ZIP, PNG and zlib readers |
 | `gif/` | GIF frames, data blocks and LZW shared by Mozilla and Samba |
+| `memory.h` | Aligned arrays, and large pages for large tables |
 | `progress.h` | Counts finished work, for the display of `-v` |
 | `parallel.h` | Worker pools, independent loops, synchronized teams and producer/consumer tasks |
 | `x86/` | Instruction decoding |

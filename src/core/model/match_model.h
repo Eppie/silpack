@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/bytes.h"
+#include "core/memory.h"
 #include "core/model/learned_chance.h"
 
 namespace silpack {
@@ -62,7 +63,7 @@ class MatchModel {
 
   std::size_t minLength_;
   int maxMisses_;
-  std::vector<std::uint32_t> lastSeen_;  // by hash of minLength_ bytes: the position after them
+  AlignedVector<std::uint32_t> lastSeen_;  // by hash of minLength_ bytes: the position after them
   std::size_t position_ = 0;             // where the expected byte is; 0 means no match
   std::size_t length_ = 0;
   int misses_ = 0;

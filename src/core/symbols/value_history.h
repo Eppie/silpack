@@ -6,6 +6,8 @@
 #include <span>
 #include <vector>
 
+#include "core/memory.h"
+
 namespace silpack {
 
 // Given a field's forecast, score the values seen in similar situations.
@@ -42,7 +44,7 @@ class ValueHistory {
 
   std::uint32_t time_ = 0;
   std::array<std::uint32_t, 256> last_{};
-  std::vector<Entry> memory_;
+  AlignedVector<Entry> memory_;
   std::vector<Entry*> current_;
   std::vector<Weight> weights_;
   std::vector<Term> terms_;

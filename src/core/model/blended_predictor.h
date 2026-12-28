@@ -11,6 +11,7 @@
 #include "core/contexts/context.h"
 #include "core/file_model.h"
 #include "core/input/history.h"
+#include "core/memory.h"
 #include "core/model/aspect.h"
 #include "core/model/context_predictor.h"
 #include "core/model/match_model.h"
@@ -94,7 +95,7 @@ class BlendedPredictor final : public Predictor {
   std::vector<Forecast> forecasts_;
 
   std::vector<float> trust_;  // in each of the contexts' predictions
-  std::vector<float> inputs_;
+  AlignedVector<float> inputs_;
   MixerLayer firstLayer_;
   MixerLayer secondLayer_;
   std::vector<Context> refinerContexts_;            // of the FileModel

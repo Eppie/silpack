@@ -115,7 +115,7 @@ bool partialGradientBatch() {
       b.learnAmong(i % 3);
     }
     for (int i = 0; i < 5; ++i) b.advance({});
-    std::vector<float> emptyA, emptyB;
+    silpack::AlignedVector<float> emptyA, emptyB;
     a.exchangeState(emptyA);
     b.exchangeState(emptyB);
   }

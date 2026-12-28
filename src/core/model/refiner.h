@@ -5,6 +5,7 @@
 #include <cstddef>
 #include <vector>
 
+#include "core/memory.h"
 #include "core/model/logistic.h"
 
 namespace silpack {
@@ -22,6 +23,12 @@ class Refiner {
         curve[i] = logistic((static_cast<float>(i) - kCenter) * kSpacing);
       }
     }
+  }
+
+  /// Asks for the memory that refine() is going to need.
+  void prefetch(std::size_t situation) const {
+    const auto* const curve = reinterpret_cast<const char*>(&curves_[situation]);
+    for (std::size_t i = 0; i < sizeof(Curve); i += kCacheLine) __builtin_prefetch(curve + i, 1);
   }
 
   /// Returns the corrected probability of a 1.
@@ -47,7 +54,7 @@ class Refiner {
 
   using Curve = std::array<float, kPoints>;
   float rate_;
-  std::vector<Curve> curves_;
+  AlignedVector<Curve> curves_;
   float* point_ = nullptr;
   float fraction_ = 0.0f;
 };

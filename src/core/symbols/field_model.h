@@ -9,6 +9,7 @@
 #include <vector>
 
 #include "core/coding/predictor.h"
+#include "core/memory.h"
 #include "core/model/context_predictor.h"
 #include "core/model/learned_chance.h"
 #include "core/model/mixer.h"
@@ -95,12 +96,12 @@ class FieldModel {
   std::vector<ContextPredictor> contexts_;
   std::vector<LearnedChance> guessChances_;
   std::vector<float> trust_;
-  std::vector<float> inputs_;
+  AlignedVector<float> inputs_;
   std::vector<Mixer> mixers_;
-  std::vector<float> results_;
+  AlignedVector<float> results_;
   std::vector<Mixer> secondMixers_;
   std::vector<Refiner> refiners_;
-  std::vector<float> opinions_;
+  AlignedVector<float> opinions_;
   Mixer lastMixer_;
   float p_ = 0.5f;
 

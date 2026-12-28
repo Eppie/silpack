@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 
-#include "core/model/float4.h"
+#include "core/model/float16.h"
 #include "core/model/logistic.h"
 
 namespace silpack {
@@ -21,45 +21,37 @@ constexpr float kFirstKeepBias = 1.0f;
 constexpr float kMaxInput = 20.0f;
 constexpr float kMinLogit = -30.0f;
 
-// Multiply several rows by the same vector. Keep the same four partial
-// sums and reduction order for each row. The vector length is a multiple of 16.
+// Multiply several rows by the same vector. Every row has 16 partial sums, which are always
+// added in the same order. Here and below, the vector length is a multiple of 16.
 template <std::size_t Rows>
 std::array<float, Rows> dotProducts(std::array<const float*, Rows> rows, const float* x, std::size_t count) {
-  std::array<std::array<Float4, 4>, Rows> partial{};
+  std::array<Float16, Rows> partial;
+  partial.fill(Float16::zero());
   for (std::size_t i = 0; i < count; i += 16) {
-    for (std::size_t j = 0; j < 4; ++j) {
-      const auto at = i + 4 * j;
-      const auto v = Float4::load(x + at);
-      for (std::size_t r = 0; r < Rows; ++r)
-        partial[r][j] = partial[r][j].plusProduct(Float4::load(rows[r] + at), v);
-    }
+    const auto v = Float16::load(x + i);
+    for (std::size_t r = 0; r < Rows; ++r) partial[r] = partial[r].plusProduct(Float16::load(rows[r] + i), v);
   }
   std::array<float, Rows> products;
-  for (std::size_t r = 0; r < Rows; ++r) {
-    const auto& a = partial[r];
-    std::array<float, 4> sums;
-    ((a[0] + a[1]) + (a[2] + a[3])).store(sums.data());
-    products[r] = (sums[0] + sums[1]) + (sums[2] + sums[3]);
-  }
+  for (std::size_t r = 0; r < Rows; ++r) products[r] = sum(sumOfQuarters(partial[r]));
   return products;
 }
 
 /// Adds factor * x to y.
 void addScaled(float factor, const float* x, float* y, std::size_t count) {
-  const Float4 f = Float4::all(factor);
-  for (std::size_t i = 0; i < count; i += 4) {
-    Float4::load(y + i).plusProduct(f, Float4::load(x + i)).store(y + i);
+  const Float16 f = Float16::all(factor);
+  for (std::size_t i = 0; i < count; i += 16) {
+    Float16::load(y + i).plusProduct(f, Float16::load(x + i)).store(y + i);
   }
 }
 
 // Read the original weight once for both the state error and the weight update.
 void learnRow(float error, float rate, const float* state, float* weights, float* into, std::size_t count) {
-  const auto e = Float4::all(error);
-  const auto scaled = Float4::all(error * rate);
-  for (std::size_t i = 0; i < count; i += 4) {
-    const auto w = Float4::load(weights + i);
-    Float4::load(into + i).plusProduct(e, w).store(into + i);
-    w.plusProduct(scaled, Float4::load(state + i)).store(weights + i);
+  const auto e = Float16::all(error);
+  const auto scaled = Float16::all(error * rate);
+  for (std::size_t i = 0; i < count; i += 16) {
+    const auto w = Float16::load(weights + i);
+    Float16::load(into + i).plusProduct(e, w).store(into + i);
+    w.plusProduct(scaled, Float16::load(state + i)).store(weights + i);
   }
 }
 
@@ -71,11 +63,12 @@ void addRows(std::span<const float> factors, const float* matrix, std::size_t st
   std::size_t j = 0;
   for (; j + kRows <= factors.size(); j += kRows) {
     const float* const row = matrix + j * stride;
-    std::array<Float4, kRows> f;
-    for (std::size_t k = 0; k < kRows; ++k) f[k] = Float4::all(factors[j + k]);
-    for (std::size_t i = 0; i < count; i += 4) {
-      auto sum = Float4::load(y + i);
-      for (std::size_t k = 0; k < kRows; ++k) sum = sum.plusProduct(f[k], Float4::load(row + k * stride + i));
+    std::array<Float16, kRows> f;
+    for (std::size_t k = 0; k < kRows; ++k) f[k] = Float16::all(factors[j + k]);
+    for (std::size_t i = 0; i < count; i += 16) {
+      auto sum = Float16::load(y + i);
+      for (std::size_t k = 0; k < kRows; ++k)
+        sum = sum.plusProduct(f[k], Float16::load(row + k * stride + i));
       sum.store(y + i);
     }
   }
@@ -124,7 +117,7 @@ SequenceNetwork::SequenceNetwork(const Options& options)
 }
 
 std::size_t SequenceNetwork::addOutput(std::size_t values) {
-  outputs_.push_back({values, std::vector<float>(values * cells_), std::vector<float>(values)});
+  outputs_.push_back({values, AlignedVector<float>(values * cells_), AlignedVector<float>(values)});
   chances_.resize(std::max(chances_.size(), values));
   return outputs_.size() - 1;
 }
@@ -158,7 +151,7 @@ void SequenceNetwork::synchronize(std::span<SequenceNetwork*> networks, std::siz
   const auto sparse = [&](auto member, std::size_t width, auto weights, auto biases) {
     std::vector<SequenceNetwork*> changed;
     changed.reserve(networks.size());
-    std::vector<float> averageRow(width);
+    AlignedVector<float> averageRow(width);
     const auto rows = (networks.front()->*member).size();
     constexpr std::size_t group = 128;
     for (std::size_t begin = worker * group; begin < rows; begin += workers * group) {
@@ -309,12 +302,12 @@ void SequenceNetwork::learnAmong(std::size_t chosen) {
 }
 
 void SequenceNetwork::learnFromSteps() {
-  std::vector<float> error(cells_);
+  AlignedVector<float> error(cells_);
   // Propagating errors uses the weights, not their accumulated gradients.
   // Keep a few steps of input gradients and update the large recurrent
   // matrix in batches, still adding in reverse chronological order.
   const std::size_t stride = 3 * cells_;
-  std::vector<float> inputs(kRows * stride);
+  AlignedVector<float> inputs(kRows * stride);
   while (stepsMade_ > 0) {
     const auto count = std::min(kRows, stepsMade_);
     for (std::size_t s = 0; s < count; ++s)
@@ -346,7 +339,7 @@ void SequenceNetwork::learnFromSteps() {
   tokensToTrain_.clear();
 }
 
-void SequenceNetwork::goBack(const Step& step, std::vector<float>& error, float* d) {
+void SequenceNetwork::goBack(const Step& step, AlignedVector<float>& error, float* d) {
   const std::size_t n = cells_;
   const float* const weights = fromCells_.values.data();
   float* const e = error.data();
@@ -383,11 +376,18 @@ void SequenceNetwork::train(Parameters& parameters, std::size_t start, std::size
   float* const gradients = &parameters.gradients[start];
   float* const averages = &parameters.averages[start];
   float* const squares = &parameters.squares[start];
-  for (std::size_t i = 0; i < count; ++i) {
-    averages[i] = kAveragesDecay * averages[i] + (1.0f - kAveragesDecay) * gradients[i];
-    squares[i] = kSquaresDecay * squares[i] + (1.0f - kSquaresDecay) * gradients[i] * gradients[i];
-    values[i] += rate_ * (averages[i] * averagesScale) / (std::sqrt(squares[i] * squaresScale) + kTiny);
-    gradients[i] = 0.0f;
+  const auto all = [](float x) { return Float16::all(x); };
+  for (std::size_t i = 0; i < count; i += 16) {
+    const Float16 gradient = Float16::load(gradients + i);
+    const Float16 average =
+        all(kAveragesDecay) * Float16::load(averages + i) + all(1.0f - kAveragesDecay) * gradient;
+    const Float16 square =
+        all(kSquaresDecay) * Float16::load(squares + i) + all(1.0f - kSquaresDecay) * gradient * gradient;
+    const Float16 usual = (square * all(squaresScale)).squareRoot() + all(kTiny);
+    average.store(averages + i);
+    square.store(squares + i);
+    (Float16::load(values + i) + all(rate_) * (average * all(averagesScale)) / usual).store(values + i);
+    Float16::zero().store(gradients + i);
   }
 }
 

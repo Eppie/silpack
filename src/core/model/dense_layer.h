@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "core/memory.h"
 #include "core/parallel.h"
 
 namespace silpack {
@@ -41,17 +42,17 @@ class DenseLayer {
  private:
   friend class Trainer;
 
-  void run(const std::vector<float>& weights, const float* in, float* out, std::size_t examples) const;
+  void run(const AlignedVector<float>& weights, const float* in, float* out, std::size_t examples) const;
 
   std::size_t inputs_;
   std::size_t outputs_;
   // In blocks for kBlock outputs. A block has one row for each input, and another that is simply
   // added.
-  std::vector<float> weights_;
-  std::vector<float> averages_;  // of the gradients
-  std::vector<float> squares_;   // the same for their squares
-  std::vector<float> steady_;    // the average of the weights
-  std::vector<float> published_;
+  AlignedVector<float> weights_;
+  AlignedVector<float> averages_;  // of the gradients
+  AlignedVector<float> squares_;   // the same for their squares
+  AlignedVector<float> steady_;    // the average of the weights
+  AlignedVector<float> published_;
 };
 
 // Adjusts the weights of some layers to make the errors smaller. The method is known as Adam: each
@@ -59,7 +60,7 @@ class DenseLayer {
 class Trainer {
  public:
   /// What a part of the examples says about each weight, by layer.
-  using Gradients = std::vector<std::vector<float>>;
+  using Gradients = std::vector<AlignedVector<float>>;
   static Gradients makeGradients(std::span<const DenseLayer> layers);
 
   static constexpr float kKeepSteady = 0.9995f;

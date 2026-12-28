@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 
-#include "core/model/float4.h"
+#include "core/model/float16.h"
 
 namespace silpack::xray {
 namespace {
@@ -15,18 +15,16 @@ constexpr float kStartPixels = 333333.0f;
 
 /// to = (to + from) * factor
 void addAndScale(float* to, const float* from, std::size_t size, float factor) {
-  const Float4 factors = Float4::all(factor);
-  for (std::size_t i = 0; i < size; i += 4) {
-    Float4::zero().plusProduct(Float4::load(to + i) + Float4::load(from + i), factors).store(to + i);
-  }
+  inVectors(0, size, [=]<typename Floats>(std::size_t i) {
+    ((Floats::load(to + i) + Floats::load(from + i)) * Floats::all(factor)).store(to + i);
+  });
 }
 
 /// to = to * factor + from
 void scaleAndAdd(float* to, const float* from, std::size_t size, float factor) {
-  const Float4 factors = Float4::all(factor);
-  for (std::size_t i = 0; i < size; i += 4) {
-    Float4::load(from + i).plusProduct(Float4::load(to + i), factors).store(to + i);
-  }
+  inVectors(0, size, [=]<typename Floats>(std::size_t i) {
+    Floats::load(from + i).plusProduct(Floats::load(to + i), Floats::all(factor)).store(to + i);
+  });
 }
 
 }  // namespace

@@ -219,6 +219,11 @@ void BlendedPredictor::beginByte() {
 }
 
 void BlendedPredictor::predict() {
+  const auto situations = refinerSituations();
+  const auto situationOf = [&](std::size_t i) {
+    return i < kRefiners ? situations[i] : refinerSlot(refinerContextValues_[i - kRefiners], at_.partialByte);
+  };
+  for (std::size_t i = 0; i < refiners_.size(); ++i) refiners_[i].prefetch(situationOf(i));
   gatherInputs();
   at_.matched = matchedBit();
   const auto firstResults = firstLayer_.mix(inputs_, at_);
@@ -228,12 +233,9 @@ void BlendedPredictor::predict() {
   for (const float result : secondResults) blend += result;
   blend /= static_cast<float>(secondLayer_.size());
 
-  const auto situations = refinerSituations();
   opinions_[0] = blend;
   for (std::size_t i = 0; i < refiners_.size(); ++i) {
-    const std::size_t situation =
-        i < kRefiners ? situations[i] : refinerSlot(refinerContextValues_[i - kRefiners], at_.partialByte);
-    const float refined = refiners_[i].refine(blend, situation);
+    const float refined = refiners_[i].refine(blend, situationOf(i));
     opinions_[i + 1] = logit(std::clamp(refined, kMinProbability, 1.0f - kMinProbability));
   }
   p_ = std::clamp(logistic(lastMixer_.mix(opinions_, at_.partialByte)), kMinProbability,

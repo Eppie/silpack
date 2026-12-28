@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "core/memory.h"
 #include "core/model/dense_layer.h"
 #include "core/parallel.h"
 
@@ -37,11 +38,11 @@ class NeuralNet {
    private:
     friend class NeuralNet;
     std::size_t examples_ = 0;
-    std::vector<std::vector<float>> values_;  // by layer
-    std::vector<std::vector<float>> bends_;   // the slopes of the activations
+    std::vector<AlignedVector<float>> values_;  // by layer
+    std::vector<AlignedVector<float>> bends_;   // the slopes of the activations
     Trainer::Gradients gradients_;
-    std::vector<float> slopes_;
-    std::vector<float> nextSlopes_;
+    AlignedVector<float> slopes_;
+    AlignedVector<float> nextSlopes_;
   };
   Shard makeShard(std::size_t examples) const;
 

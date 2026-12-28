@@ -5,6 +5,8 @@
 #include <span>
 #include <vector>
 
+#include "core/memory.h"
+
 namespace silpack {
 
 // A small neural network that reads a sequence and forecasts what comes next. It keeps notes
@@ -55,7 +57,7 @@ class SequenceNetwork {
                           std::size_t workers = 1, std::size_t commonItems = 0);
   // Temporarily borrow the network to train on another sequence. Switch
   // between sequences only at the end of a training window.
-  void exchangeState(std::vector<float>& other) {
+  void exchangeState(AlignedVector<float>& other) {
     if (other.empty()) other.resize(cells_);
     state_.swap(other);
   }
@@ -67,34 +69,34 @@ class SequenceNetwork {
   struct Parameters {
     explicit Parameters(std::size_t count)
         : values(count), gradients(count), averages(count), squares(count) {}
-    std::vector<float> values;
-    std::vector<float> gradients;
-    std::vector<float> averages;
-    std::vector<float> squares;
+    AlignedVector<float> values;
+    AlignedVector<float> gradients;
+    AlignedVector<float> averages;
+    AlignedVector<float> squares;
   };
 
   struct Output {
     std::size_t values = 0;
-    std::vector<float> weights;  // a row for each value
-    std::vector<float> biases;
+    AlignedVector<float> weights;  // a row for each value
+    AlignedVector<float> biases;
   };
 
   // What is needed to go back through a step later.
   struct Step {
     std::vector<std::uint32_t> tokens;
-    std::vector<float> before;   // the cells before the step
-    std::vector<float> update;   // how much of each cell gets replaced
-    std::vector<float> keep;     // how much of each cell the new content is based on
-    std::vector<float> kept;     // before * keep
-    std::vector<float> content;  // the new content
-    std::vector<float> error;    // how the cells should have been different
+    AlignedVector<float> before;   // the cells before the step
+    AlignedVector<float> update;   // how much of each cell gets replaced
+    AlignedVector<float> keep;     // how much of each cell the new content is based on
+    AlignedVector<float> kept;     // before * keep
+    AlignedVector<float> content;  // the new content
+    AlignedVector<float> error;    // how the cells should have been different
   };
 
   void learnFromSteps();
   /// Adds up the gradients of one step. `error` is that of the cells after the step, and
   /// becomes that of the cells before it.
   /// The input gradient is kept until the batch of rows is complete.
-  void goBack(const Step& step, std::vector<float>& error, float* inputGradient);
+  void goBack(const Step& step, AlignedVector<float>& error, float* inputGradient);
   void train(Parameters& parameters, std::size_t start, std::size_t count);
 
   std::vector<std::uint8_t> sharedTokens_;
@@ -105,7 +107,7 @@ class SequenceNetwork {
   std::vector<Output> outputs_;
   Output items_;  // a row for each item number
   std::vector<std::uint32_t> lastItems_;
-  std::vector<float> itemChances_;
+  AlignedVector<float> itemChances_;
 
   // The input of a step is a sum over the tokens, the cells and a constant. For each cell, it has
   // three parts: for `update`, `keep` and `content`. They are stored one after the other.
@@ -114,12 +116,12 @@ class SequenceNetwork {
   Parameters constant_;
   std::vector<std::uint32_t> tokensToTrain_;
 
-  std::vector<float> state_;  // the cells
+  AlignedVector<float> state_;  // the cells
   std::vector<Step> steps_;
   std::size_t stepsMade_ = 0;  // since it last learned from them
-  std::vector<float> input_;
-  std::vector<float> chances_;
-  std::vector<float> outputError_;
+  AlignedVector<float> input_;
+  AlignedVector<float> chances_;
+  AlignedVector<float> outputError_;
   std::size_t lastOutput_ = 0;
   float averagesFade_ = 1.0f;
   float squaresFade_ = 1.0f;

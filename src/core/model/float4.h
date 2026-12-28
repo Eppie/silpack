@@ -20,6 +20,7 @@ namespace silpack {
 struct Float4 {
   float32x4_t v;
 
+  static constexpr std::size_t kSize = 4;
   static Float4 zero() { return {vdupq_n_f32(0.0f)}; }
   static Float4 all(float x) { return {vdupq_n_f32(x)}; }
   static Float4 load(const float* from) { return {vld1q_f32(from)}; }
@@ -49,6 +50,7 @@ struct Float4 {
 struct Float4 {
   __m128 v;
 
+  static constexpr std::size_t kSize = 4;
   static Float4 zero() { return {_mm_setzero_ps()}; }
   static Float4 all(float x) { return {_mm_set1_ps(x)}; }
   static Float4 load(const float* from) { return {_mm_loadu_ps(from)}; }
@@ -75,6 +77,7 @@ struct Float4 {
 struct Float4 {
   float v[4];
 
+  static constexpr std::size_t kSize = 4;
   static Float4 zero() { return all(0.0f); }
   static Float4 all(float x) { return {{x, x, x, x}}; }
   static Float4 load(const float* from) { return {{from[0], from[1], from[2], from[3]}}; }
@@ -136,22 +139,28 @@ inline float sum(Float4 x) {
   return (values[0] + values[1]) + (values[2] + values[3]);
 }
 
+/// Float4, or one of the larger types in float16.h.
+template <typename T>
+concept Vector = requires(T x) { x.twoToThe(); };
+
 /// e to the power of each number. Beyond -80 and 80, the result is that for -80 and 80.
-inline Float4 exponential(Float4 x) {
-  x = x.atLeast(Float4::all(-80.0f)).atMost(Float4::all(80.0f));
-  const Float4 n = (x * Float4::all(1.44269504f)).rounded();
-  const Float4 r = x.plusProduct(n, Float4::all(-0.693359375f)).plusProduct(n, Float4::all(2.12194440e-4f));
-  Float4 total = Float4::all(1.9875691500e-4f);
+template <Vector Floats>
+Floats exponential(Floats x) {
+  x = x.atLeast(Floats::all(-80.0f)).atMost(Floats::all(80.0f));
+  const Floats n = (x * Floats::all(1.44269504f)).rounded();
+  const Floats r = x.plusProduct(n, Floats::all(-0.693359375f)).plusProduct(n, Floats::all(2.12194440e-4f));
+  Floats total = Floats::all(1.9875691500e-4f);
   for (const float next : {1.3981999507e-3f, 8.3334519073e-3f, 4.1665795894e-2f, 1.6666665459e-1f,
                            5.0000001201e-1f, 1.0f, 1.0f}) {
-    total = Float4::all(next).plusProduct(total, r);
+    total = Floats::all(next).plusProduct(total, r);
   }
   return total * n.twoToThe();
 }
 
-inline Float4 logistic(Float4 x) {
-  const Float4 one = Float4::all(1.0f);
-  return one / (one + exponential(Float4::zero() - x));
+template <Vector Floats>
+Floats logistic(Floats x) {
+  const Floats one = Floats::all(1.0f);
+  return one / (one + exponential(Floats::zero() - x));
 }
 
 }  // namespace silpack

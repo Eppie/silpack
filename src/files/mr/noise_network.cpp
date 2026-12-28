@@ -136,15 +136,15 @@ struct NoiseNetwork::Tile {
     }
   }
 
-  std::vector<std::vector<float>> inputs;  // by layer
-  std::vector<std::vector<float>> bends;   // the slopes of the activations, by layer
+  std::vector<AlignedVector<float>> inputs;  // by layer
+  std::vector<AlignedVector<float>> bends;   // the slopes of the activations, by layer
   std::array<std::size_t, kTilePixels> pixels{};
 
   Grid states{kTileSide, kTileSide};
   Grid stateSlopes{kTileSide, kTileSide};
-  std::vector<float> outputs = std::vector<float>(kTilePixels * kState);
-  std::vector<float> chances = std::vector<float>(kTilePixels * kValues);
-  std::vector<float> slopes = std::vector<float>(kTilePixels * kGathered);
+  AlignedVector<float> outputs = AlignedVector<float>(kTilePixels * kState);
+  AlignedVector<float> chances = AlignedVector<float>(kTilePixels * kValues);
+  AlignedVector<float> slopes = AlignedVector<float>(kTilePixels * kGathered);
   Trainer::Gradients gradients;
 };
 
@@ -213,7 +213,7 @@ void NoiseNetwork::practice(const Placement& placement, std::size_t slices, std:
 
 void NoiseNetwork::study(Tile& tile) const {
   // From the pixels to the chances.
-  std::vector<float>& outputs = tile.outputs;
+  AlignedVector<float>& outputs = tile.outputs;
   tile.states.clear();
   for (std::size_t i = 0; i < kSummary; ++i) {
     layers_[i].run(tile.inputs[i].data(), outputs.data(), kTilePixels);
@@ -242,7 +242,7 @@ void NoiseNetwork::study(Tile& tile) const {
     chances[tile.pixels[p]] -= 1.0f;
     smooth(chances);
   }
-  for (std::vector<float>& gradient : tile.gradients) std::fill(gradient.begin(), gradient.end(), 0.0f);
+  for (AlignedVector<float>& gradient : tile.gradients) std::fill(gradient.begin(), gradient.end(), 0.0f);
   const auto addGradient = [&](std::size_t layer, const float* slopes) {
     layers_[layer].addGradient(tile.inputs[layer].data(), slopes, kTilePixels, tile.gradients[layer].data());
   };

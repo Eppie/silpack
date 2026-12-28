@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "core/model/float4.h"
+#include "core/model/float16.h"
 
 namespace silpack::xray {
 namespace {
@@ -13,15 +13,14 @@ constexpr float kMinPivot = 1e-3f;
 /// to += a * from, for four rows at once.
 void addRows(std::array<const float*, 4> from, std::array<float, 4> a, std::size_t begin, std::size_t end,
              float* to) {
-  const Float4 a0 = Float4::all(a[0]), a1 = Float4::all(a[1]), a2 = Float4::all(a[2]), a3 = Float4::all(a[3]);
-  for (std::size_t i = begin; i < end; i += 4) {
-    Float4::load(to + i)
-        .plusProduct(a0, Float4::load(from[0] + i))
-        .plusProduct(a1, Float4::load(from[1] + i))
-        .plusProduct(a2, Float4::load(from[2] + i))
-        .plusProduct(a3, Float4::load(from[3] + i))
+  inVectors(begin, end, [=]<typename Floats>(std::size_t i) {
+    Floats::load(to + i)
+        .plusProduct(Floats::all(a[0]), Floats::load(from[0] + i))
+        .plusProduct(Floats::all(a[1]), Floats::load(from[1] + i))
+        .plusProduct(Floats::all(a[2]), Floats::load(from[2] + i))
+        .plusProduct(Floats::all(a[3]), Floats::load(from[3] + i))
         .store(to + i);
-  }
+  });
 }
 
 }  // namespace

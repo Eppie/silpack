@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "core/model/float4.h"
+#include "core/model/float16.h"
 
 namespace silpack::mr {
 namespace {
@@ -18,9 +18,9 @@ constexpr float kMinPivot = 1e-6f;
 
 /// to = a + b * factor
 void combine(const float* a, const float* b, float factor, float* to, std::size_t size) {
-  const Float4 f = Float4::all(factor);
-  for (std::size_t i = 0; i < size; i += 4)
-    Float4::load(a + i).plusProduct(Float4::load(b + i), f).store(to + i);
+  inVectors(0, size, [=]<typename Floats>(std::size_t i) {
+    Floats::load(a + i).plusProduct(Floats::load(b + i), Floats::all(factor)).store(to + i);
+  });
 }
 
 }  // namespace
@@ -96,15 +96,14 @@ void LocalLeastSquares::beginRow(std::size_t y) {
   // The same from the right. The table of the column itself must not count twice.
   std::vector<float>& right = factor_;
   std::fill(right.begin(), right.end(), 0.0f);
-  const Float4 fade = Float4::all(fade_);
   for (std::size_t x = width_; x-- > 0;) {
     const float* const table = &above_[x * tableSize_];
     float* const to = &nearby_[x * tableSize_];
-    for (std::size_t i = 0; i < tableSize_; i += 4) {
-      const Float4 faded = Float4::load(&right[i]) * fade;
-      (Float4::load(to + i) + faded).store(to + i);
-      (Float4::load(table + i) + faded).store(&right[i]);
-    }
+    inVectors(0, tableSize_, [=, &right, fade = fade_]<typename Floats>(std::size_t i) {
+      const Floats faded = Floats::load(&right[i]) * Floats::all(fade);
+      (Floats::load(to + i) + faded).store(to + i);
+      (Floats::load(table + i) + faded).store(&right[i]);
+    });
   }
   if (shareOfPast_ > 0.0f) {
     for (std::size_t x = 0; x < width_; ++x) {
@@ -141,16 +140,15 @@ void LocalLeastSquares::solve() {
   for (std::size_t j = 0; j < inputs_; ++j) {
     float* const pivot = column(table, j);
     const float scale = 1.0f / std::sqrt(std::max(pivot[j] * (1.0f + kRelativeRidge) + kRidge, kMinPivot));
-    for (std::size_t i = j / 4 * 4; i < rows_; i += 4) {
-      (Float4::load(pivot + i) * Float4::all(scale)).store(pivot + i);
-    }
+    inVectors(j / 4 * 4, rows_, [=]<typename Floats>(std::size_t i) {
+      (Floats::load(pivot + i) * Floats::all(scale)).store(pivot + i);
+    });
     pivot[j] = scale;
     for (std::size_t k = j + 1; k < inputs_; ++k) {
       float* const to = column(table, k);
-      const Float4 factor = Float4::all(-pivot[k]);
-      for (std::size_t i = k / 4 * 4; i < rows_; i += 4) {
-        Float4::load(to + i).plusProduct(factor, Float4::load(pivot + i)).store(to + i);
-      }
+      inVectors(k / 4 * 4, rows_, [=, factor = -pivot[k]]<typename Floats>(std::size_t i) {
+        Floats::load(to + i).plusProduct(Floats::all(factor), Floats::load(pivot + i)).store(to + i);
+      });
     }
   }
   for (std::size_t j = inputs_; j-- > 0;) {
@@ -163,13 +161,14 @@ void LocalLeastSquares::solve() {
 
 // table = table * keep + importance * (products of all pairs)
 void LocalLeastSquares::addProducts(float* table, float importance, float keep) const {
-  const Float4 k = Float4::all(keep);
   for (std::size_t j = 0; j < inputs_; ++j) {
     float* const to = table + starts_[j];
-    const Float4 factor = Float4::all(importance * values_[j]);
-    for (std::size_t i = j / 4 * 4; i < rows_; i += 4) {
-      (Float4::load(to + i) * k).plusProduct(factor, Float4::load(&values_[i])).store(to + i);
-    }
+    const float factor = importance * values_[j];
+    inVectors(j / 4 * 4, rows_, [=, values = values_.data()]<typename Floats>(std::size_t i) {
+      (Floats::load(to + i) * Floats::all(keep))
+          .plusProduct(Floats::all(factor), Floats::load(values + i))
+          .store(to + i);
+    });
   }
 }
 

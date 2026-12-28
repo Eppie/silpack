@@ -3,7 +3,7 @@
 #include <cstddef>
 #include <span>
 
-#include "core/model/float4.h"
+#include "core/model/float16.h"
 
 namespace silpack {
 
@@ -15,22 +15,21 @@ inline constexpr float kActivationSteepness = 1.7f;
 
 /// The number of values must be a multiple of 4.
 inline void activate(std::span<float> values) {
-  for (std::size_t i = 0; i < values.size(); i += 4) {
-    const Float4 x = Float4::load(&values[i]);
-    (x * logistic(x * Float4::all(kActivationSteepness))).store(&values[i]);
-  }
+  inVectors(0, values.size(), [=]<typename Floats>(std::size_t i) {
+    const Floats x = Floats::load(&values[i]);
+    (x * logistic(x * Floats::all(kActivationSteepness))).store(&values[i]);
+  });
 }
 
 /// This also tells how fast each result changes with x.
 inline void activate(std::span<float> values, std::span<float> slopes) {
-  const Float4 one = Float4::all(1.0f);
-  for (std::size_t i = 0; i < values.size(); i += 4) {
-    const Float4 x = Float4::load(&values[i]);
-    const Float4 scaled = x * Float4::all(kActivationSteepness);
-    const Float4 share = logistic(scaled);
+  inVectors(0, values.size(), [=]<typename Floats>(std::size_t i) {
+    const Floats x = Floats::load(&values[i]);
+    const Floats scaled = x * Floats::all(kActivationSteepness);
+    const Floats share = logistic(scaled);
     (x * share).store(&values[i]);
-    (share + scaled * share * (one - share)).store(&slopes[i]);
-  }
+    (share + scaled * share * (Floats::all(1.0f) - share)).store(&slopes[i]);
+  });
 }
 
 /// Changes `values` to their products with `factors`.

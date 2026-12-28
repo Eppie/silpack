@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "core/memory.h"
 #include "core/model/aspect.h"
 #include "core/model/mixer.h"
 
@@ -57,7 +58,7 @@ class MixerLayer {
   std::vector<Aspect> aspects_;
   std::vector<std::size_t> values_;
   std::vector<Mixer> mixers_;
-  std::vector<float> results_;
+  AlignedVector<float> results_;
 };
 
 }  // namespace silpack

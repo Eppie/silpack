@@ -86,7 +86,7 @@ class ReviewNetwork {
   std::span<const float> chances_;
   std::uint32_t random_ = 193002;
   std::vector<Example> examples_;
-  std::vector<float> reviewState_;
+  AlignedVector<float> reviewState_;
 };
 
 }  // namespace silpack

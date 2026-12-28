@@ -7,6 +7,8 @@
 #include <span>
 #include <vector>
 
+#include "core/memory.h"
+
 namespace silpack {
 
 // Blends several predictions into one: a weighted sum of their logits. There are many
@@ -31,7 +33,7 @@ class Mixer {
   /// Bring the weights for a future mix into cache, one 128-byte line at a time.
   void prefetch(std::size_t set) const {
     const float* weights = &weights_[set * inputs_];
-    for (std::size_t i = 0; i < inputs_; i += 32) __builtin_prefetch(weights + i);
+    for (std::size_t i = 0; i < inputs_; i += kCacheLine / sizeof(float)) __builtin_prefetch(weights + i);
   }
 
   /// Returns the blend, as a logit.
@@ -46,15 +48,9 @@ class Mixer {
  private:
   friend class MixerLayer;
 
-  struct Free {
-    void operator()(float* memory) const { std::free(memory); }
-  };
-  /// The weights of every set, zeros until it is first used.
-  static std::unique_ptr<float[], Free> allocate(std::size_t count);
-
   std::size_t inputs_;
   std::vector<float> initialWeights_;
-  std::unique_ptr<float[], Free> weights_;
+  ZeroedArray<float> weights_;         // of every set, zeros until it is first used
   std::vector<std::uint8_t> isReady_;  // whether a set has had its initial weights
   std::vector<std::uint32_t> timesTrained_;
   std::size_t set_ = 0;

@@ -3,11 +3,11 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <cstdlib>
 #include <memory>
 #include <optional>
 #include <vector>
 
+#include "core/memory.h"
 #include "core/model/learned_chance.h"
 
 namespace silpack {
@@ -62,7 +62,7 @@ class ContextPredictor {
     std::uint8_t bitHistory = 0;  // a number that stands for the recent bits
   };
 
-  // Two slots fill a cache line of 128 bytes, or one fills a line of 64.
+  // Fills a cache line of 64 bytes, or half of one of 128.
   struct alignas(64) Slot {
     std::uint16_t owner = 0;
     std::uint8_t lastByte = 0;  // what followed last time
@@ -87,10 +87,7 @@ class ContextPredictor {
   bool ignoresCase_;
   int tableBits_;
   std::size_t ways_;
-  struct Free {
-    void operator()(void* memory) const { std::free(memory); }
-  };
-  std::unique_ptr<void, Free> memory_;
+  ZeroedArray<Slot> memory_;
   Slot* table_;
   struct Note {
     std::uint32_t index;
@@ -100,7 +97,7 @@ class ContextPredictor {
   std::shared_ptr<SharedTable> shared_;
   std::vector<Note> updates_;
   static constexpr std::size_t kBlockSlots = 32768;
-  std::vector<Slot> block_;
+  AlignedVector<Slot> block_;
   std::optional<std::uint64_t> context_;
   Place next_;                     // of the half byte that comes next
   std::uint32_t partialByte_ = 1;  // the bits so far, after a leading 1

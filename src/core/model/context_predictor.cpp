@@ -130,10 +130,7 @@ struct ContextPredictor::SharedTable {
   static constexpr std::size_t kPage = 4096;
 
   SharedTable(int bits, std::size_t choices)
-      : tableBits(bits),
-        ways(choices),
-        table(static_cast<Record*>(std::calloc(std::size_t{1} << bits, sizeof(Record)))) {
-    if (!table) throw std::bad_alloc();
+      : tableBits(bits), ways(choices), table(makeZeroed<Record>(std::size_t{1} << bits)) {
     for (std::size_t code = 0; code < singletons.size(); ++code) {
       const bool folded = code >= 16;
       const auto nibble = folded ? code - 10 : code;
@@ -209,12 +206,12 @@ struct ContextPredictor::SharedTable {
 
   int tableBits;
   std::size_t ways;
-  std::unique_ptr<Record[], Free> table;
+  ZeroedArray<Record> table;
   std::array<Slot, 18> singletons{};
   std::vector<std::unique_ptr<Slot[]>> pages;
   std::vector<std::uint32_t> vacant;
   std::uint32_t used = 0;
-  std::unique_ptr<void, Free> prefixMemory_;
+  ZeroedArray<Slot> prefixMemory_;
   Slot* prefix_ = nullptr;
 };
 
@@ -229,14 +226,11 @@ ContextPredictor::ContextPredictor(bool ignoresCase, int tableBits, std::size_t 
     : ignoresCase_(ignoresCase),
       tableBits_(tableBits),
       ways_(ways),
-      // All zeros means unused. The system only provides memory for the parts that get used.
-      memory_(std::calloc((std::size_t{1} << tableBits) + 1, sizeof(Slot))),
+      memory_(makeZeroed<Slot>(std::size_t{1} << tableBits)),  // all zeros means unused
+      table_(memory_.get()),
       byBitHistory_(kBitHistories.states.size() * 256),
       byConfidence_(kConfidenceLevels * kLogitLevels),
       byRepeats_(kRepeatLevels * 8 * 2) {
-  if (!memory_) throw std::bad_alloc();
-  const auto address = reinterpret_cast<std::uintptr_t>(memory_.get());
-  table_ = reinterpret_cast<Slot*>((address + alignof(Slot) - 1) / alignof(Slot) * alignof(Slot));
   for (std::size_t i = 0; i < kBitHistories.states.size(); ++i) {
     const auto [zeros, ones, lastTwo] = kBitHistories.states[i];
     const auto z = static_cast<float>(zeros * zeros);
@@ -280,8 +274,8 @@ void ContextPredictor::prefetch(Place place) const {
     __builtin_prefetch(&shared_->table[place.index], 0);
     place.index &= (std::size_t{1} << tableBits_) - 1;
   }
-  // Two slots share a cache line of 128 bytes.
-  for (std::size_t i = 0; i < ways_; i += 2) __builtin_prefetch(&table_[place.index ^ i], 1);
+  constexpr std::size_t kSlotsPerLine = kCacheLine / sizeof(Slot);
+  for (std::size_t i = 0; i < ways_; i += kSlotsPerLine) __builtin_prefetch(&table_[place.index ^ i], 1);
 }
 
 ContextPredictor::Slot& ContextPredictor::findSlot(Place place) {
