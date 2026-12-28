@@ -167,6 +167,11 @@ void Stage::consult(Expert& expert, const Image& image) {
   expert.correction = std::clamp(expert.regression->predict(x_), -maxCorrection_, maxCorrection_);
 }
 
+void Stage::listRegressions(std::vector<Regression*>& all) {
+  for (Expert& expert : experts_) all.push_back(expert.regression.get());
+  all.push_back(&blend_);
+}
+
 void Stage::learn(float pixel) {
   const float error = std::clamp((pixel - before_.center) / before_.spread, -kMaxTarget, kMaxTarget);
   for (Expert& expert : experts_) {

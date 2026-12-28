@@ -52,6 +52,9 @@ class Stage {
   Estimate improve(const Image& image, Estimate estimate, std::span<const float> extraTerms);
   void learn(float pixel);
 
+  /// What must end each row. The stage has to stay where it is.
+  void listRegressions(std::vector<Regression*>& all);
+
   /// The predictions of the experts for the pixel at hand.
   std::span<const float> predictions() const { return predictions_; }
 

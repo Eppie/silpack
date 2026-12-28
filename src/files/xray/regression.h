@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <vector>
 
+#include "core/memory.h"
 #include "files/xray/equations.h"
 #include "files/xray/network.h"
 
@@ -26,17 +27,19 @@ class Regression {
   /// Tells what the number was. An example can be more or less important than others.
   virtual void learn(std::size_t x, float target, float importance);
 
- protected:
+  /// Call after the last pixel of each row. This is where most of the work is, and each
+  /// regression can do its own on another thread.
   virtual void endRow() {}
 
+ protected:
   const float* example(std::size_t x) const { return &examples_[x * equations_.width()]; }
 
   std::size_t width_;
   Equations equations_;
-  std::vector<float> importance_;
+  AlignedVector<float> importance_;
 
  private:
-  std::vector<float> examples_;  // of the current row
+  AlignedVector<float> examples_;  // of the current row
 };
 
 // Predicts a weighted sum of the terms, with the weights that would have worked best for the
@@ -51,19 +54,18 @@ class LocalRegression final : public Regression {
 
   LocalRegression(std::size_t width, std::size_t terms, const Options& options);
   float predict(std::size_t x) override;
+  void endRow() override;
 
  private:
   // Weights are found for groups of columns. In between, they change gradually.
   static constexpr std::size_t kGroup = Equations::kBatch;
 
-  void endRow() override;
-
   Options options_;
   std::size_t groups_;
-  std::vector<float> sums_;     // by group, from all earlier rows
-  std::vector<float> rowSums_;  // by group, from this row
-  std::vector<float> running_;
-  std::vector<float> weights_;  // by group
+  AlignedVector<float> sums_;     // by group, from all earlier rows
+  AlignedVector<float> rowSums_;  // by group, from this row
+  AlignedVector<float> running_;
+  AlignedVector<float> weights_;  // by group
 };
 
 // The same, with the weights that would have worked best for all pixels of the same class.
@@ -80,19 +82,18 @@ class ClassRegression final : public Regression {
   /// Call before predict().
   void setClass(std::size_t x, std::size_t number) { classes_[x] = number; }
   float predict(std::size_t x) override;
+  void endRow() override;
 
  private:
   static constexpr float kKept = 0.7f;  // of the examples when it is time to forget some
   static constexpr int kMinNew = 400;   // examples to wait for before the weights are updated
 
   struct Class {
-    std::vector<float> sums;
-    std::vector<float> weights;
+    AlignedVector<float> sums;
+    AlignedVector<float> weights;
     float examples = 0.0f;
     int newExamples = 0;
   };
-
-  void endRow() override;
 
   Options options_;
   std::vector<std::size_t> classes_;  // by column
@@ -113,7 +114,7 @@ class NetworkRegression final : public Regression {
   static constexpr std::size_t kRemembered = 100000;  // examples
 
   struct Example {
-    std::vector<float> terms;
+    AlignedVector<float> terms;
     float target = 0.0f;
     float importance = 0.0f;
   };

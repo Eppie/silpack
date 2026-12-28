@@ -1,12 +1,16 @@
 #include "files/xray/image_coder.h"
 
+#include <algorithm>
 #include <array>
+#include <functional>
 #include <span>
 
 namespace silpack::xray {
 namespace {
 
 using enum ExpertOptions::Kind;
+
+constexpr std::size_t kThreads = 8;  // any number gives the same result
 
 // These start from a rough estimate, so there is much to correct.
 constexpr std::array<ExpertOptions, 18> kFirstStage = {{
@@ -93,7 +97,13 @@ constexpr std::array<std::span<const ExpertOptions>, 4> kStages = {kFirstStage, 
 }  // namespace
 
 ImageCoder::ImageCoder(SymbolCoder& coder, std::size_t width)
-    : interference_(width), image_(width), firstSpread_(width), calibration_(width), pixels_(coder) {
+
+    : interference_(width),
+      image_(width),
+      firstSpread_(width),
+      workers_(kThreads),
+      calibration_(width),
+      pixels_(coder) {
   stages_.reserve(kStages.size());
   std::size_t predictions = 0;
   for (const std::span<const ExpertOptions> experts : kStages) {
@@ -101,6 +111,8 @@ ImageCoder::ImageCoder(SymbolCoder& coder, std::size_t width)
     stages_.emplace_back(width, experts, predictions, maxCorrection);
     predictions += experts.size();
   }
+  for (Stage& stage : stages_) stage.listRegressions(regressions_);
+  std::ranges::stable_sort(regressions_, std::greater{}, &Regression::terms);
 }
 
 int ImageCoder::code(int pixel) {
@@ -127,7 +139,10 @@ int ImageCoder::code(int pixel) {
   interference_.learn(value - estimate.center, estimate.spread);
   firstSpread_.learn(value - added - start);
   for (Stage& stage : stages_) stage.learn(value - added);
-  if (image_.add(value - added)) image_.subtractAbove(interference_.finishRow());
+  if (image_.add(value - added)) {
+    workers_.run(regressions_.size(), [this](std::size_t i) { regressions_[i]->endRow(); });
+    image_.subtractAbove(interference_.finishRow());
+  }
   return pixel;
 }
 

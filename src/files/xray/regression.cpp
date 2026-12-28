@@ -35,7 +35,6 @@ Regression::Regression(std::size_t width, std::size_t terms)
 void Regression::learn(std::size_t x, float target, float importance) {
   termsAt(x)[terms()] = target;
   importance_[x] = importance;
-  if (x + 1 == width_) endRow();
 }
 
 LocalRegression::LocalRegression(std::size_t width, std::size_t terms, const Options& options)
