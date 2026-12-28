@@ -6,6 +6,7 @@
 #include <span>
 #include <stdexcept>
 
+#include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
 #include "files/xray/image_coder.h"
@@ -62,7 +63,11 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   Bytes header(input.begin(), input.begin() + kHeaderSize);
   codeHeader(symbols, header);
   ImageCoder image(symbols, *width);
-  for (std::size_t i = kHeaderSize; i < input.size(); i += kPixelSize) image.code(readPixel(input, i));
+  progress::Stream progress(input.size() - kHeaderSize);
+  for (std::size_t i = kHeaderSize; i < input.size(); i += kPixelSize) {
+    image.code(readPixel(input, i));
+    progress.advance(kPixelSize);
+  }
   return true;
 }
 
@@ -75,8 +80,10 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   if (!width) throw std::runtime_error("invalid X-ray header or image size");
   output.reserve(size);
   ImageCoder image(symbols, *width);
+  progress::Stream progress(size - kHeaderSize);
   while (output.size() < size) {
     const int pixel = image.code(0);
+    progress.advance(kPixelSize);
     output.push_back(static_cast<std::uint8_t>(pixel));
     output.push_back(static_cast<std::uint8_t>(pixel >> 8));
   }

@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/progress.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/nci/molecule.h"
@@ -82,11 +83,13 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   if (!molecule) return false;
   SymbolEncoder symbols(encoder);
   RecordCoder records(symbols);
+  progress::Stream progress(input.size());
   records.encode(first, std::move(molecule));
   text.remove_prefix(first.size());
   while (!text.empty()) {
     const std::string_view record = firstRecord(text);
     records.encode(record, readRecord(record));
+    progress.advance(record.size());
     text.remove_prefix(record.size());
   }
   return true;
@@ -97,9 +100,11 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   RecordCoder records(symbols);
   Bytes output;
   output.reserve(decoder.checkedSize(size));
+  progress::Stream progress(size);
   while (output.size() < size) {
     const std::string record = records.decode(size - output.size());
     output.insert(output.end(), record.begin(), record.end());
+    progress.advance(record.size());
   }
   return output;
 }

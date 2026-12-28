@@ -25,7 +25,7 @@ CodeCoder::CodeCoder(SymbolCoder& coder) : coder_(coder) {
   history_.resize(16);
 }
 
-void CodeCoder::code(CodeSection& section) {
+void CodeCoder::code(CodeSection& section, progress::Stream& progress) {
   section_ = &section;
   slots_.beginLibrary(section.slots);
   pending_.clear();
@@ -41,6 +41,7 @@ void CodeCoder::code(CodeSection& section) {
     word = codeWord(word);
     finishWord(word);
     address_ += 4;
+    progress.advance(4);
   }
 }
 

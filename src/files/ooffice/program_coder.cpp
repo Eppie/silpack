@@ -25,24 +25,34 @@ void ProgramCoder::code(const PeImage* parsed) {
   if (isEncoding) relocations = readRelocations(image_.subspan(tableStart, tableSize));
   const bool omitsRelocations = coder_.codeEvenly(relocations.has_value(), 1);
 
+  std::size_t codeSize = 0;
+  for (const PeImage::Section& section : layout.sections)
+    if (section.isCode) codeSize += section.end - section.start;
+  progress::Stream dataProgress(image_.size() - std::min(codeSize, image_.size()));
+  progress::Stream codeProgress(codeSize);
+  const auto codeBytes = [&](std::uint32_t start, std::uint32_t end) {
+    data.codeBytes(start, end);
+    if (start < end) dataProgress.advance(end - start);
+  };
+
   std::uint32_t position = PeImage::kHeaderSize;
   for (const PeImage::Section& section : layout.sections) {
-    data.codeBytes(position, section.start);
+    codeBytes(position, section.start);
     position = section.end;
     if (section.isCode) continue;
     if (omitsRelocations && tableStart >= section.start && tableStart < section.end) {
-      data.codeBytes(section.start, tableStart);
-      data.codeBytes(tableStart + tableSize, section.end);
+      codeBytes(section.start, tableStart);
+      codeBytes(tableStart + tableSize, section.end);
     } else if (section.address == section.start) {
-      data.codeAllButPointers(section.start, section.end, coder_);
+      data.codeAllButPointers(section.start, section.end, coder_, dataProgress);
     } else {
-      data.codeBytes(section.start, section.end);
+      codeBytes(section.start, section.end);
     }
   }
-  data.codeBytes(position, static_cast<std::uint32_t>(image_.size()));
+  codeBytes(position, static_cast<std::uint32_t>(image_.size()));
 
   Places places = data.pointers();
-  codeInstructions(fields, layout, data, places, isEncoding);
+  codeInstructions(fields, layout, data, places, isEncoding, codeProgress);
   if (!omitsRelocations) return;
   std::sort(places.begin(), places.end());
   places = codeExceptions(places, relocations.value_or(Places{}), tableSize);
@@ -52,15 +62,15 @@ void ProgramCoder::code(const PeImage* parsed) {
 }
 
 void ProgramCoder::codeInstructions(FieldCoder& fields, const PeImage& layout, DataCoder& data,
-                                    Places& places, bool isEncoding) {
-  const auto codeSections = [&](CodeCoder& code) {
+                                    Places& places, bool isEncoding, progress::Stream& progress) {
+  const auto codeSections = [&](CodeCoder& code, progress::Stream* stream) {
     for (const PeImage::Section& section : layout.sections) {
-      if (section.isCode) code.codeSection(section);
+      if (section.isCode) code.codeSection(section, stream);
     }
   };
   const auto finish = [&](const CodeCoder::Facts* facts) {
     CodeCoder code(fields, layout, image_, data.outline(), facts);
-    codeSections(code);
+    codeSections(code, &progress);
     data.codePointers(code.functions(), code.mentioned());
     places.insert(places.end(), code.addresses().begin(), code.addresses().end());
   };
@@ -68,7 +78,7 @@ void ProgramCoder::codeInstructions(FieldCoder& fields, const PeImage& layout, D
 
   FieldCoder nothing(nullptr);
   CodeCoder dryRun(nothing, layout, image_, data.outline(), nullptr);
-  codeSections(dryRun);
+  codeSections(dryRun, nullptr);
   const StackAnalysis stack(image_, layout.base, dryRun.listing());
   const CodeCoder::Facts facts{dryRun.listing(), stack};
   finish(&facts);

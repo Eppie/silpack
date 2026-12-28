@@ -9,6 +9,7 @@
 #include "core/model/activation.h"
 #include "core/model/logistic.h"
 #include "core/parallel.h"
+#include "core/progress.h"
 #include "files/mr/simulated_scan.h"
 #include "files/mr/slice.h"
 
@@ -174,7 +175,8 @@ void NoiseNetwork::practice(const Placement& placement, std::size_t slices, std:
   for (const Tile& tile : tiles) gradients.push_back(&tile.gradients);
 
   Trainer trainer;
-  for (std::size_t lesson = 0; lesson < lessons; ++lesson) {
+  progress::Stream stage(lessons, "training a noise model");
+  for (std::size_t lesson = 0; lesson < lessons; ++lesson, stage.advance()) {
     if (lesson % (kScans * kLessonsPerScan) == 0) {
       workers.run(kScans, [&](std::size_t i) {
         const std::uint64_t seed = hashOf({lesson, i});

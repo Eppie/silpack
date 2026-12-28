@@ -11,6 +11,7 @@
 
 #include "core/hash.h"
 #include "core/model/sequence_network.h"
+#include "core/progress.h"
 #include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/branches.h"
@@ -50,7 +51,7 @@ class CodeCoder {
   explicit CodeCoder(SymbolCoder& coder);
 
   /// The words come out in place; everything else must be there before.
-  void code(CodeSection& section);
+  void code(CodeSection& section, progress::Stream& progress);
 
  private:
   static constexpr std::size_t kMaxUnits = 10;

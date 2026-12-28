@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "core/progress.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
@@ -23,7 +24,8 @@ namespace silpack::mr {
 class SliceCoder {
  public:
   /// There are `pixels` of them in all slices, all less than 2^bits.
-  SliceCoder(SymbolCoder& coder, const ImageLayout& layout, std::size_t pixels, int bits);
+  SliceCoder(SymbolCoder& coder, const ImageLayout& layout, std::size_t pixels, int bits,
+             progress::Stream& progress);
 
   /// The last slice may have fewer pixels than the others.
   void code(std::span<std::uint16_t> slice);
@@ -87,6 +89,7 @@ class SliceCoder {
   PixelNetwork network_;
   std::vector<Range> ranges_;  // by forecast, then that of the network
   SplitModel split_;
+  progress::Stream& progress_;
   SplitModel::Situation situation_;
 
   SymbolModel staysBlank_{{.bits = 1, .contexts = 2}};

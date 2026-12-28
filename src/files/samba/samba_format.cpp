@@ -12,6 +12,7 @@
 #include "core/coding/byte_stream.h"
 #include "core/input/tar.h"
 #include "core/parallel.h"
+#include "core/progress.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/samba/code_page_coder.h"
@@ -208,6 +209,7 @@ void codeStreams(SymbolCoder& coder, std::vector<Bytes>& streams, std::size_t bu
   for (Bytes& stream : streams) sizes.codeLength(stream, 0);
   for (Bytes& stream : streams) {
     for (std::uint8_t& byte : stream) byte = static_cast<std::uint8_t>(coder.codeEvenly(byte, 8));
+    progress::addCoded(-static_cast<std::int64_t>(stream.size()));
   }
 }
 

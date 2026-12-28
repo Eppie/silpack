@@ -20,6 +20,7 @@ void testModels(Suite& suite);
 void testExecutables(Suite& suite);
 void testText(Suite& suite);
 void testParallel(Suite& suite);
+void testProgress(Suite& suite);
 void testGif(Suite& suite);
 void testValidation(Suite& suite);
 void testFormats(Suite& suite);

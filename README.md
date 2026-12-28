@@ -88,6 +88,7 @@ ctest --test-dir build -R ^edge_cases$ --output-on-failure  # also round-trip sm
 
 build/silpack c ../xml xml.xpk      # compress
 build/silpack d xml.xpk xml.out     # decompress
+build/silpack -v c ../xml xml.xpk   # show progress, speed and the time left
 ```
 
 The decoder defaults to a 1 GiB limit on the declared output and individual
@@ -169,6 +170,7 @@ treatment.
 | `text/` | Code, markup and PDF text state shared by Mozilla and Samba |
 | `deflate/` | Raw DEFLATE blocks and match finding shared by the ZIP, PNG and zlib readers |
 | `gif/` | GIF frames, data blocks and LZW shared by Mozilla and Samba |
+| `progress.h` | Counts finished work, for the display of `-v` |
 | `parallel.h` | Worker pools, independent loops, synchronized teams and producer/consumer tasks |
 | `x86/` | Instruction decoding |
 

@@ -98,6 +98,7 @@ bool runChecks(bool fast) {
   tests::testExecutables(suite);
   tests::testText(suite);
   tests::testParallel(suite);
+  tests::testProgress(suite);
   tests::testGif(suite);
   tests::testValidation(suite);
   tests::testFormats(suite);

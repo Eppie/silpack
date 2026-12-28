@@ -12,6 +12,7 @@
 
 #include "core/model/blended_predictor.h"
 #include "core/parallel.h"
+#include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/webster/dictionary_model.h"
 #include "files/webster/heading_model.h"
@@ -32,6 +33,13 @@ std::size_t partsFor(std::size_t size) { return std::min(kMaxParts, 1 + size / 6
 
 std::size_t prefixFor(std::size_t size, std::size_t parts) {
   return parts == 1 ? 0 : std::min(kPrefix, size / 8);
+}
+
+/// How many bytes the first worker goes through: the prefix, then its own section.
+std::size_t leaderWork(std::size_t size) {
+  const auto parts = partsFor(size);
+  const auto prefix = prefixFor(size, parts);
+  return prefix + (size - prefix) / parts;
 }
 
 // Leave each opening tag in the text, and code the spelling and closing tag
@@ -78,6 +86,7 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input) {
       throw std::runtime_error("invalid headword offset");
   }
   if (!length) return result;
+  progress::Stream progress(length, std::size_t{0});
   BlendedPredictor predictor{makeModel<HeadingModel>};
   bool begin = true;
   for (auto& byte : result.spelling) {
@@ -92,6 +101,7 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input) {
     }
     byte = value;
     begin = byte == closingTag(Element::kHeadword);
+    progress.advance();
   }
   return result;
 }
@@ -103,7 +113,7 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input) {
 template <bool encode>
 class Sections {
  public:
-  Sections(Bytes& text, std::vector<Bytes>& coded, const Headings& headings)
+  Sections(Bytes& text, std::vector<Bytes>& coded, const Headings& headings, progress::Stream& progress)
       : text_(text),
         coded_(coded),
         headings_(headings),
@@ -115,7 +125,8 @@ class Sections {
         dictionaries_(count_),
         spelling_(count_),
         lexical_(count_),
-        models_(count_) {}
+        models_(count_),
+        progress_(progress) {}
 
   void run() {
     runTogether(count_, [this](std::size_t i) {
@@ -189,7 +200,11 @@ class Sections {
       }
     };
     if (count_ == 1) {
-      code(0, text_.size());
+      for (std::size_t at = 0; at < text_.size(); at += kBlock) {
+        const auto end = std::min(text_.size(), at + kBlock);
+        code(at, end);
+        progress_.advance(end - at);
+      }
     } else {
       // No statistics are shared while the workers train on the common
       // prefix. Let each train at its own pace. During decoding only the
@@ -198,6 +213,7 @@ class Sections {
         for (std::size_t at = 0; at < prefix_; at += kBlock) {
           const auto end = std::min(prefix_, at + kBlock);
           code(at, end);
+          progress_.advance(end - at);
           publishPrefix(end);
         }
       } else {
@@ -239,7 +255,10 @@ class Sections {
           if (!finishedBlock()) return;
           dictionary.clearAdditions();
         }
-        code(first + at, std::min(end, first + at + kBlock));
+        const auto stop = std::min(end, first + at + kBlock);
+        code(first + at, stop);
+        // The workers keep in step, so the first one can count for all of them.
+        if (i == 0 && first + at < stop) progress_.advance(stop - first - at, (stop - first - at) * count_);
       }
     }
     coder.finish();
@@ -258,6 +277,7 @@ class Sections {
   std::vector<DictionaryModel*> dictionaries_;
   std::vector<SequenceNetwork*> spelling_, lexical_;
   std::vector<std::unique_ptr<BlendedPredictor>> models_;
+  progress::Stream& progress_;
 };
 
 bool matches(ByteView input) {
@@ -275,8 +295,9 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   SymbolEncoder coder(encoder);
   coder.codeEvenly(static_cast<std::uint32_t>(text.size()), kSizeBits);
   std::vector<Bytes> sections(partsFor(text.size()));
+  progress::Stream progress(leaderWork(text.size()), text.size());
   const auto headings = codeHeadings(coder, text.size(), text);
-  Sections<true>(text, sections, headings).run();
+  Sections<true>(text, sections, headings, progress).run();
   for (const auto& section : sections) coder.writeStream(section);
   codeSyllableMarks(coder, text, marked);
   codeLineBreaks(coder, joined, input);
@@ -290,9 +311,10 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   if ((length + 1) / 2 > size) throw std::runtime_error("invalid Webster text size");
   Bytes text(length);
   std::vector<Bytes> sections(partsFor(text.size()));
+  progress::Stream progress(leaderWork(text.size()), text.size());
   const auto headings = codeHeadings(coder, text.size(), {});
   for (auto& section : sections) section = coder.readStream();
-  Sections<false>(text, sections, headings).run();
+  Sections<false>(text, sections, headings, progress).run();
   return codeLineBreaks(coder, expandMarkup(codeSyllableMarks(coder, text, {})), {});
 }
 

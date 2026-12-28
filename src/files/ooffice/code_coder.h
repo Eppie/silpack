@@ -7,6 +7,7 @@
 #include <unordered_set>
 #include <vector>
 
+#include "core/progress.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/ooffice/call_coder.h"
@@ -40,7 +41,7 @@ class CodeCoder {
   CodeCoder(FieldCoder& coder, const PeImage& layout, std::span<std::uint8_t> image, ByteView outline,
             const Facts* facts);
 
-  void codeSection(const PeImage::Section& section);
+  void codeSection(const PeImage::Section& section, progress::Stream* progress = nullptr);
 
   const CodeListing& listing() const { return listing_; }
   const FunctionTable& functions() const { return state_.functions; }

@@ -98,7 +98,8 @@ float SliceCoder::Range::logit() const {
   return std::clamp(naturalLog(upper / lower), -kMaxOpinion, kMaxOpinion);
 }
 
-SliceCoder::SliceCoder(SymbolCoder& coder, const ImageLayout& layout, std::size_t pixels, int bits)
+SliceCoder::SliceCoder(SymbolCoder& coder, const ImageLayout& layout, std::size_t pixels, int bits,
+                       progress::Stream& progress)
     : coder_(coder),
       width_(layout.width),
       limit_(std::uint32_t{1} << bits),
@@ -112,7 +113,8 @@ SliceCoder::SliceCoder(SymbolCoder& coder, const ImageLayout& layout, std::size_
              pixels < layout.width * layout.height ? 0 : kLessons),
       network_(layout.width, layout.height, pixels, records_.size()),
       ranges_(records_.size() + 1),
-      split_(ranges_.size() + 1) {
+      split_(ranges_.size() + 1),
+      progress_(progress) {
   for (const auto& options : kFits) fits_.emplace_back(options, layout.width, layout.height);
 }
 
@@ -137,6 +139,7 @@ void SliceCoder::code(std::span<std::uint16_t> slice) {
         pixel = static_cast<std::uint16_t>(codePixel(pixel, y, x, origin));
       }
     }
+    progress_.advance(2 * std::min(width_, slice.size() - y * width_));
   }
   network_.finishPractice();
   ++slice_;

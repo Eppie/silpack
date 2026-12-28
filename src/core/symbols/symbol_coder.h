@@ -10,6 +10,7 @@
 
 #include "core/bytes.h"
 #include "core/coding/arithmetic_coder.h"
+#include "core/progress.h"
 #include "core/symbols/symbol_model.h"
 
 namespace silpack {
@@ -101,6 +102,7 @@ class SymbolEncoder final : public SymbolCoder {
       throw std::length_error("embedded stream too large");
     codeEvenly(static_cast<std::uint32_t>(bytes.size()), 32);
     for (const auto byte : bytes) codeEvenly(byte, 8);
+    progress::addCoded(-static_cast<std::int64_t>(bytes.size()));
   }
 
   int codeBit(int bit, Probability p1) override {
@@ -125,6 +127,7 @@ class SymbolDecoder final : public SymbolCoder {
     if (size > decoder_.unread() + 8) throw std::runtime_error("truncated literal stream");
     Bytes bytes(size);
     for (auto& byte : bytes) byte = static_cast<std::uint8_t>(codeEvenly(0, 8));
+    progress::addCoded(-static_cast<std::int64_t>(bytes.size()));
     return bytes;
   }
 

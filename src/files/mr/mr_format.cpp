@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/coding/byte_stream.h"
+#include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mr/dicom.h"
 #include "files/mr/slice_coder.h"
@@ -21,7 +22,8 @@ constexpr int kBitsBits = 5;   // of the number of bits that a pixel needs
 
 /// Codes the pixels after a header, in either direction.
 void codePixels(SymbolCoder& coder, const ImageLayout& layout, Pixels& pixels, int bits) {
-  SliceCoder slices(coder, layout, pixels.size(), std::max(bits, 1));
+  progress::Stream progress(2 * pixels.size());
+  SliceCoder slices(coder, layout, pixels.size(), std::max(bits, 1), progress);
   const std::size_t sliceSize = layout.width * layout.height;
   for (std::size_t at = 0; at < pixels.size(); at += sliceSize) {
     slices.code(std::span(pixels).subspan(at, std::min(sliceSize, pixels.size() - at)));

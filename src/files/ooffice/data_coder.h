@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/model/blended_predictor.h"
+#include "core/progress.h"
 #include "core/symbols/candidate_scorer.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/field_model.h"
@@ -30,7 +31,8 @@ class DataCoder {
   /// Codes a part of the image that has no pointers.
   void codeBytes(std::uint32_t start, std::uint32_t end);
   /// The first step for a part that has some.
-  void codeAllButPointers(std::uint32_t start, std::uint32_t end, SymbolCoder& symbols);
+  void codeAllButPointers(std::uint32_t start, std::uint32_t end, SymbolCoder& symbols,
+                          progress::Stream& progress);
   /// The second step for all parts. `mentioned` are the addresses that occur in the code.
   void codePointers(const FunctionTable& functions, const std::unordered_set<std::uint32_t>& mentioned);
 

@@ -57,7 +57,7 @@ void CodeCoder::write(int offset, int size, std::int32_t value) {
   }
 }
 
-void CodeCoder::codeSection(const PeImage::Section& section) {
+void CodeCoder::codeSection(const PeImage::Section& section, progress::Stream* progress) {
   if (!coder_.isDryRun() && !forecaster_) forecaster_ = std::make_unique<CodeForecaster>(state_);
   coder_.setForecaster(forecaster_.get());
   section_ = section;
@@ -65,7 +65,10 @@ void CodeCoder::codeSection(const PeImage::Section& section) {
   tables_.clear();
   tablesSomewhere_.clear();
   startsFunction_ = true;
+  std::uint32_t reported = position_;
   while (position_ < section.end) {
+    if (progress) progress->advance(position_ - reported);
+    reported = position_;
     if (countsInstructions()) resolveBranches();
     tables_.erase(tables_.begin(), tables_.lower_bound(position_));
     if (!tablesSomewhere_.empty() && state_.isAfterFlowEnd && state_.labels.empty()) findTable();

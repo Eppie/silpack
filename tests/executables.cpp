@@ -7,6 +7,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/progress.h"
 #include "files/mozilla/alpha.h"
 #include "files/mozilla/code_coder.h"
 #include "files/mozilla/object_coder.h"
@@ -159,11 +160,12 @@ bool alphaRegisters() {
     if (r.saved || r.inputs || r.pending || r.called || r.recent(4)) return false;
   }
   const auto original = input;
-  const auto payload = encodeSymbols([&](SymbolCoder& writer) { CodeCoder(writer).code(input); });
+  silpack::progress::Stream progress(2 * 4 * input.words.size());
+  const auto payload = encodeSymbols([&](SymbolCoder& writer) { CodeCoder(writer).code(input, progress); });
   CodeSection decoded;
   decoded.address = original.address;
   decoded.words.resize(original.words.size());
-  decodeSymbols(payload, [&](SymbolCoder& reader) { CodeCoder(reader).code(decoded); });
+  decodeSymbols(payload, [&](SymbolCoder& reader) { CodeCoder(reader).code(decoded, progress); });
   return decoded.words == original.words && decoded.procedures == original.procedures;
 }
 

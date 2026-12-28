@@ -473,6 +473,13 @@ void ObjectCoder::putConstants(ByteView constants) {
 }
 
 void ObjectCoder::codeInstructions(SymbolCoder& coder, std::span<std::future<void>> symbols) {
+  // When decompressing, the size of the code in later libraries is not known yet. Use the
+  // size of the whole files instead, and count the rest of each when its code is done.
+  const bool knowsSizes = symbols.empty();
+  std::size_t total = 0;
+  for (const Object& object : objects_)
+    total += knowsSizes ? object.library.layout.section(".text").size : object.contents.size();
+  progress::Stream progress(total);
   CodeCoder instructions(coder);
   NameNumbers numbers;
   for (Object& object : objects_) {
@@ -483,7 +490,8 @@ void ObjectCoder::codeInstructions(SymbolCoder& coder, std::span<std::future<voi
     Library& library = object.library;
     CodeSection code = readCode(object.contents, library, numbers);
     removeJumpHints(code);
-    instructions.code(code);
+    instructions.code(code, progress);
+    if (!knowsSizes) progress.advance(object.contents.size() - 4 * code.words.size());
     // The hints have to wait for the global offset table.
     std::size_t offset = library.layout.section(".text").offset;
     for (const uint32_t word : code.words) {

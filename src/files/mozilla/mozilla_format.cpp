@@ -12,6 +12,7 @@
 #include "core/coding/byte_stream.h"
 #include "core/model/blended_predictor.h"
 #include "core/parallel.h"
+#include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/binary_model.h"
 #include "files/mozilla/charset_tables.h"
@@ -355,11 +356,13 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   const auto namesAndSymbols = [&](auto& completed) {
     auto& names = parts[kNamePart];
     std::size_t left = names.checkedSize(SymbolDecoder(names).codeEvenly(0, kSizeBits));
+    progress::Stream progress(left);
     BlendedPredictor predictor(makeModel<NameModel>, methods);
     const auto read = [&](std::span<std::uint8_t> section) {
       if (left < section.size()) throw std::runtime_error("missing Mozilla symbol names");
       left -= section.size();
       decodeInto(names, predictor, section);
+      progress.advance(section.size());
     };
     decodeStage(parts[kSymbolPart], [&](SymbolCoder& coder) { objects.codeSymbols(coder, read, completed); });
     if (left != 0) throw std::runtime_error("extra Mozilla symbol names");

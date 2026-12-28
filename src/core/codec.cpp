@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "core/coding/byte_stream.h"
+#include "core/progress.h"
 
 // Compressed layout: one integer, then the arithmetic-coded payload. The lower 4 bits of the
 // integer say which format the file has: 0 for none in particular, otherwise 1 + the
@@ -41,6 +42,7 @@ Bytes compress(ByteView input, FormatList formats) {
   if (formats.size() >= (1u << kFormatBits)) throw std::invalid_argument("too many file formats");
   if (input.size() > (std::numeric_limits<std::uint64_t>::max() >> kFormatBits))
     throw std::length_error("file size does not fit the archive header");
+  progress::begin(input.size());
   // Reserve the format bits in the first byte. The ID is known only after
   // a format accepts the input. Filling it in never changes the header length.
   Bytes output;
@@ -64,6 +66,7 @@ Bytes decompress(ByteView input, FormatList formats, std::size_t limit) {
 
   if ((header >> kFormatBits) > limit) throw std::runtime_error("declared output size exceeds limit");
   const auto size = static_cast<std::size_t>(header >> kFormatBits);
+  progress::begin(size);
   ArithmeticDecoder decoder(input, limit);
   auto result = number == 0 ? decodeBytes(decoder, size) : formats[number - 1].decode(decoder, size);
   decoder.finish();

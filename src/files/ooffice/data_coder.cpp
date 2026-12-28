@@ -59,11 +59,12 @@ std::uint32_t DataCoder::wordBefore(std::uint32_t position, std::uint32_t age) c
   return position >= 4 * age ? readWord(outline_, position - 4 * age) : 0;
 }
 
-void DataCoder::codeAllButPointers(std::uint32_t start, std::uint32_t end, SymbolCoder& symbols) {
+void DataCoder::codeAllButPointers(std::uint32_t start, std::uint32_t end, SymbolCoder& symbols,
+                                   progress::Stream& progress) {
   ImportOrdinals imports;
   const std::uint32_t placeholder = layout_.base + PeImage::kHeaderSize;
   std::uint32_t position = start;
-  for (; end - position >= 4; position += 4) {
+  for (; end - position >= 4; position += 4, progress.advance(4)) {
     if (codeIsPointer(position)) {
       pointers_.push_back(position);
       writeWord(outline_, position, placeholder);

@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "core/progress.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
@@ -28,7 +29,7 @@ class ProgramCoder {
   void code(const PeImage* parsed);
   /// Codes the code, and then the pointers to it. Adds the places of addresses in the code.
   void codeInstructions(FieldCoder& fields, const PeImage& layout, DataCoder& data, Places& places,
-                        bool isEncoding);
+                        bool isEncoding, progress::Stream& progress);
   /// Corrects places of addresses that were `found`, given the `real` ones.
   Places codeExceptions(const Places& found, const Places& real, std::size_t tableSize);
   void codePlaces(Places& places, std::size_t maxCount);

@@ -41,6 +41,7 @@ add_library(silpack_core
   src/core/model/mixer_layer.cpp
   src/core/model/neural_net.cpp
   src/core/model/sequence_network.cpp
+  src/core/progress.cpp
   src/core/symbols/blended_symbol_model.cpp
   src/core/symbols/candidate_scorer.cpp
   src/core/symbols/field_model.cpp
@@ -206,7 +207,7 @@ add_library(silpack_files
 )
 target_link_libraries(silpack_files PUBLIC silpack_core)
 
-add_executable(silpack src/main.cpp)
+add_executable(silpack src/main.cpp src/progress_display.cpp)
 target_link_libraries(silpack PRIVATE silpack_files)
 
 enable_testing()
@@ -216,6 +217,7 @@ add_executable(silpack_tests
   tests/executables.cpp
   tests/text.cpp
   tests/parallel.cpp
+  tests/progress.cpp
   tests/gif.cpp
   tests/validation.cpp
   tests/formats.cpp

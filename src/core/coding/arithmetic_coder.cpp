@@ -2,6 +2,8 @@
 
 #include <stdexcept>
 
+#include "core/progress.h"
+
 namespace silpack {
 namespace {
 
@@ -25,6 +27,7 @@ void ArithmeticEncoder::encode(int bit, Probability p1) {
   }
   while (leadingByteSettled(low_, high_)) {
     output_.push_back(static_cast<std::uint8_t>(high_ >> 56));
+    progress::addCoded(1);
     low_ <<= 8;
     high_ = (high_ << 8) | 0xFF;
   }
@@ -58,7 +61,10 @@ int ArithmeticDecoder::decode(Probability p1) {
 }
 
 std::uint8_t ArithmeticDecoder::nextByte() {
-  if (position_ < input_.size()) return input_[position_++];
+  if (position_ < input_.size()) {
+    progress::addCoded(1);
+    return input_[position_++];
+  }
   if (position_ - input_.size() >= 7) throw std::runtime_error("truncated arithmetic stream");
   ++position_;
   return 0;

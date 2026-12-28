@@ -4,6 +4,7 @@
 #include <span>
 #include <stdexcept>
 
+#include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/sao/star.h"
 #include "files/sao/star_coder.h"
@@ -65,9 +66,11 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   Bytes header(input.begin(), input.begin() + kHeaderSize);
   catalog.codeBytes(header);
   catalog.encodeStar(first, star);
+  progress::Stream progress(input.size());
   for (std::size_t i = kHeaderSize + kStarSize; i < input.size(); i += kStarSize) {
     const auto record = input.subspan(i, kStarSize);
     catalog.encodeStar(record, readStar(record));
+    progress.advance(kStarSize);
   }
   return true;
 }
@@ -80,7 +83,11 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   catalog.codeBytes(output);
   if (output[kSizeField] != kStarSize) throw std::runtime_error("invalid SAO record size");
   output.reserve(size);
-  while (output.size() < size) catalog.decodeStar(output);
+  progress::Stream progress(size);
+  while (output.size() < size) {
+    catalog.decodeStar(output);
+    progress.advance(kStarSize);
+  }
   return output;
 }
 
