@@ -47,6 +47,12 @@ class Refiner {
     point_[1] += (target - point_[1]) * rate_ * fraction_;
   }
 
+  /// Becomes a copy of a refiner of the same size.
+  void continueFrom(const Refiner& other) {
+    *this = other;
+    if (point_) point_ = curves_.front().data() + (other.point_ - other.curves_.front().data());
+  }
+
  private:
   static constexpr std::size_t kPoints = 33;
   static constexpr float kCenter = 16.0f;

@@ -30,6 +30,13 @@ class SequenceNetwork {
   };
 
   explicit SequenceNetwork(const Options& options);
+  SequenceNetwork(const SequenceNetwork&) = delete;
+
+  /// Becomes a copy of a network with the same options.
+  void continueFrom(SequenceNetwork& other) {
+    other.assistant_.wait();
+    *this = other;
+  }
 
   /// Adds an output for symbols with so many possible values, and returns its number.
   std::size_t addOutput(std::size_t values);
@@ -38,6 +45,10 @@ class SequenceNetwork {
   void advance(std::span<const std::uint32_t> tokens);
   /// The probability of each value of the next symbol, if it is of this kind.
   std::span<const float> forecast(std::size_t output);
+  /// What the last forecast() returned.
+  std::span<const float> lastForecast() const {
+    return std::span(chances_).first(outputs_[lastOutput_].values);
+  }
   /// Learns from the real value of the symbol that was forecast last. At most once for each step.
   void learn(std::uint32_t value);
 
@@ -66,6 +77,8 @@ class SequenceNetwork {
   std::size_t itemCount() const { return items_.values; }
 
  private:
+  SequenceNetwork& operator=(const SequenceNetwork&) = default;
+
   // Parameters that are trained together, and what Adam remembers about each: the average of
   // its recent gradients, and of their squares.
   struct Parameters {

@@ -28,6 +28,8 @@ class MatchModel {
   /// once per stream in a fixed order, with all streams paused between blocks.
   static void share(std::span<MatchModel*> models);
   void publish();
+  /// Goes on where a stream with the same settings has finished the common prefix.
+  void continueFrom(const MatchModel& other);
 
   /// Call after each byte is added to `history`.
   void next(const Bytes& history);

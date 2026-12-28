@@ -47,6 +47,17 @@ class WordRoles {
     latest_ = (latest_ << 8) | word.role;
   }
 
+  void continueFrom(const WordRoles& other) {
+    groups_ = other.groups_;
+    words_ = other.words_;
+    previous_ = nullptr;
+    for (const auto& [hash, word] : other.words_) {
+      if (&word == other.previous_) previous_ = &words_.at(hash);
+    }
+    next_ = other.next_;
+    latest_ = other.latest_;
+  }
+
   std::uint64_t role(int age) const { return (latest_ >> (8 * (age - 1))) & 255; }
   std::uint64_t recent(int count) const { return latest_ & ((std::uint64_t{1} << (8 * count)) - 1); }
 

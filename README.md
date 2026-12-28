@@ -615,10 +615,10 @@ spelling from the headword stream and trains on the bytes in their original posi
 An offset and one flag let each worker start even when its section begins inside a
 headword.
 
-For the full dictionary, the compressor codes the first 2,350,000 bytes of condensed
-text once and uses them to train nine workers. During decoding, each worker can
-start learning as soon as the first worker makes a block of text available. They
-then code separate sections.
+For the full dictionary, one worker codes the first 2,350,000 bytes of condensed text, with
+the help of all processors. Then eight others continue from a copy of its model, and all nine
+code separate sections at the same time. They read what the first one learned about each
+context from the same tables, and only keep what is new in their own.
 Every 8,192 bytes they exchange word associations, repeated passages and context
 statistics. They also average the weights of the neural networks and mixers. Only
 workers that trained a particular token, shared word prefix or set of mixer weights

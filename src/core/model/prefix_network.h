@@ -37,6 +37,17 @@ class PrefixNetwork {
     }
   }
   SequenceNetwork& network() { return network_; }
+  void continueFrom(PrefixNetwork& other) {
+    network_.continueFrom(other.network_);
+    chances_ = other.chances_;
+    prefixes_ = other.prefixes_;
+    prefix_ = nullptr;
+    for (const auto& [hash, prefix] : other.prefixes_) {
+      if (&prefix == other.prefix_) prefix_ = &prefixes_.at(hash);
+    }
+    nextItem_ = other.nextItem_;
+    start_ = other.start_;
+  }
   std::span<const float> chances() const { return chances_; }
 
  private:

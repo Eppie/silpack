@@ -239,8 +239,7 @@ struct ContextPredictor::SharedTable {
   std::vector<std::unique_ptr<Slot[]>> pages;
   std::vector<std::uint32_t> vacant;
   std::uint32_t used = 0;
-  ZeroedArray<Slot> prefixMemory_;
-  Slot* prefix_ = nullptr;
+  ZeroedArray<Slot> prefix_;  // what the predictor that made this one shared had learned before
 };
 
 std::shared_ptr<ContextPredictor::SharedTable> ContextPredictor::sharedTable(int bits, std::size_t ways) {
@@ -385,21 +384,70 @@ ContextPredictor::Slot& ContextPredictor::findSharedSlot(Place place) {
   return *victim;
 }
 
-void ContextPredictor::publish() {
-  if (!shared_) return;
-  // The prediction for the first byte after the split was already in progress when
-  // the workers split. Once it is finished, keep only one copy of the prefix table.
-  if (memory_) {
+void ContextPredictor::continueFrom(const ContextPredictor& other) {
+  // The same place in a copy of an array.
+  const auto moved = [](auto* place, const auto* from, auto* to) {
+    return place ? to + (place - from) : nullptr;
+  };
+  byBitHistory_ = other.byBitHistory_;
+  byConfidence_ = other.byConfidence_;
+  byRepeats_ = other.byRepeats_;
+  bitHistory_ = moved(other.bitHistory_, other.byBitHistory_.data(), byBitHistory_.data());
+  confidence_ = moved(other.confidence_, other.byConfidence_.data(), byConfidence_.data());
+  repeats_ = moved(other.repeats_, other.byRepeats_.data(), byRepeats_.data());
+  context_ = other.context_;
+  next_ = other.next_;
+  partialByte_ = other.partialByte_;
+
+  shared_ = other.shared_;
+  if (shared_) {
+    memory_.reset();
     directories_.reset();
     uses_ = nullptr;
-    if (!shared_->prefix_) {
-      shared_->prefixMemory_ = std::move(memory_);
-      shared_->prefix_ = table_;
-    } else {
-      memory_.reset();
-      table_ = shared_->prefix_;
+    table_ = other.table_;
+    block_ = other.block_;
+    updates_ = other.updates_;
+    useSlots(other, other.block_.data(), block_.data());
+    return;
+  }
+  // Only touch the memory of slots that are in use.
+  const std::size_t slots = std::size_t{1} << tableBits_;
+  for (std::size_t i = 0; i < slots; i += 16) {
+    if (directories_) directories_[i / 16] = other.directories_[i / 16];
+    for (std::size_t j = i; j < std::min(i + 16, slots); ++j) {
+      if (directories_ ? directories_[i / 16].owners[j - i] : other.table_[j].owner)
+        table_[j] = other.table_[j];
     }
   }
+  if (directories_) uses_ = moved(other.uses_, &other.directories_[0].uses[0], &directories_[0].uses[0]);
+  useSlots(other, other.table_, table_);
+}
+
+void ContextPredictor::useSlots(const ContextPredictor& other, const Slot* from, Slot* to) {
+  const Slot* const slot = other.slot_;
+  const Counter* const counter = other.counter_;
+  firstHalf_ = slot_ = slot ? to + (slot - from) : nullptr;
+  counter_ = counter ? slot_->counters.data() + (counter - slot->counters.data()) : nullptr;
+}
+
+void ContextPredictor::share(std::shared_ptr<SharedTable> table) {
+  shared_ = std::move(table);
+  shared_->prefix_ = std::move(memory_);
+  directories_.reset();
+  uses_ = nullptr;
+  block_.resize(kBlockSlots);
+  if (!slot_) return;
+  // From now on, everyone only reads the table. So the slot in use has to move.
+  next_ = locate(*context_);
+  const std::size_t index = next_.index & (kBlockSlots - 1);
+  block_[index] = *slot_;
+  updates_.push_back(
+      {static_cast<std::uint32_t>(next_.index), static_cast<std::uint32_t>(index), next_.owner});
+  useSlots(*this, slot_, &block_[index]);
+}
+
+void ContextPredictor::publish() {
+  if (!shared_) return;
   for (std::size_t i = 0; i < updates_.size(); ++i) {
     if (i + 32 < updates_.size()) {
       const auto& ahead = updates_[i + 32];

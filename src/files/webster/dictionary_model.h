@@ -4,6 +4,7 @@
 #include <string_view>
 #include <vector>
 
+#include "core/assistant.h"
 #include "core/file_model.h"
 #include "files/webster/entry_state.h"
 #include "files/webster/forecast.h"
@@ -25,6 +26,9 @@ class DictionaryModel final : public FileModel {
   SequenceNetwork& lexical() { return words_.model().network(); }
   void clearAdditions() { topic_.clearAdditions(); }
   void import(const DictionaryModel& other) { topic_.import(other.topic_); }
+
+  /// Becomes a copy of a model that uses the same lexicon.
+  void continueFrom(DictionaryModel& other);
 
   void next(std::uint8_t byte) override;
   std::size_t byteForecasts() const override { return 5; }
@@ -63,6 +67,7 @@ class DictionaryModel final : public FileModel {
   GrammarForecast grammar_;
   Forecast<SpellingForecast> bytes_;
   Forecast<LexicalForecast> words_;
+  Assistant assistant_;
 };
 
 }  // namespace silpack::webster

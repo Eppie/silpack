@@ -22,6 +22,10 @@ class ByteNetwork {
   std::span<const float> chances() const { return chances_; }
 
   SequenceNetwork& network() { return network_; }
+  void continueFrom(ByteNetwork& other) {
+    network_.continueFrom(other.network_);
+    chances_ = network_.lastForecast();
+  }
 
  private:
   SequenceNetwork network_;

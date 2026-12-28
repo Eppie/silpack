@@ -28,6 +28,11 @@ class Forecast {
   std::size_t confidence() const { return confidence_; }
   std::size_t favorite() const { return favorite_; }
   Model& model() { return model_; }
+  void continueFrom(Forecast& other) {
+    model_.continueFrom(other.model_);
+    favorite_ = other.favorite_;
+    confidence_ = other.confidence_;
+  }
 
  private:
   Model model_;
@@ -43,6 +48,10 @@ class SpellingForecast {
   void next(std::uint8_t byte, const EntryState& state);
   SequenceNetwork& network() { return bytes_.network(); }
   std::span<const float> chances() const { return bytes_.chances(); }
+  void continueFrom(SpellingForecast& other) {
+    bytes_.continueFrom(other.bytes_);
+    wasWord_ = other.wasWord_;
+  }
 
  private:
   static constexpr std::uint32_t kHead = EntryState::kPlaces;

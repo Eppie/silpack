@@ -36,6 +36,12 @@ class MixerLayer {
   /// holds the list of participants, which must outlive all calls to publish().
   static void share(std::span<MixerLayer*> layers);
   void publish(std::size_t worker, std::size_t workers);
+  /// Takes over everything that an identical layer has learned.
+  void continueFrom(const MixerLayer& other) {
+    values_ = other.values_;
+    mixers_ = other.mixers_;
+    results_ = other.results_;
+  }
 
   std::size_t size() const { return mixers_.size(); }
 

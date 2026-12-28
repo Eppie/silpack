@@ -157,8 +157,30 @@ void BlendedPredictor::share(std::span<BlendedPredictor*> models) {
     const int bits = base.contextPredictors_[i].tableBits();
     if (bits < 19 || c.name.starts_with("expected byte")) continue;
     auto common = ContextPredictor::sharedTable(std::min(24, bits + 4), 4);
-    for (auto* p : models) p->contextPredictors_[i].share(common);
+    base.contextPredictors_[i].share(std::move(common));
   }
+}
+
+void BlendedPredictor::continueFrom(const BlendedPredictor& other) {
+  const auto each = [](auto& own, const auto& others) {
+    for (std::size_t i = 0; i < own.size(); ++i) own[i].continueFrom(others[i]);
+  };
+  history_ = other.history_;
+  each(contextPredictors_, other.contextPredictors_);
+  each(matches_, other.matches_);
+  each(plainTextMatches_, other.plainTextMatches_);
+  each(refiners_, other.refiners_);
+  firstLayer_.continueFrom(other.firstLayer_);
+  secondLayer_.continueFrom(other.secondLayer_);
+  forecasts_ = other.forecasts_;
+  contextValues_ = other.contextValues_;
+  inputs_ = other.inputs_;
+  nextInputs_ = other.nextInputs_;
+  refinerContextValues_ = other.refinerContextValues_;
+  opinions_ = other.opinions_;
+  lastMixer_ = other.lastMixer_;
+  p_ = other.p_;
+  at_ = other.at_;
 }
 
 void BlendedPredictor::publish(std::size_t from, std::size_t by) {

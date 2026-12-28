@@ -19,6 +19,12 @@ class LexicalForecast {
   void next(std::uint8_t byte, const EntryState& state);
   SequenceNetwork& network() { return network_.network(); }
   std::span<const float> chances() const { return network_.chances(); }
+  void continueFrom(LexicalForecast& other) {
+    network_.continueFrom(other.network_);
+    roles_.continueFrom(other.roles_);
+    word_ = other.word_;
+    length_ = other.length_;
+  }
 
  private:
   void advance(std::uint8_t byte, const EntryState& state);

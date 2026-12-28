@@ -106,10 +106,10 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input) {
   return result;
 }
 
-// Code a common prefix just once, then distribute the rest across independently
-// coded sections. At fixed boundaries the models can learn from what the other
-// sections have already seen. The boundaries and merge order must be the same
-// regardless of the order in which the threads run.
+// The first section begins with a common prefix. Its model learns that with the help of all
+// processors, and the others continue from a copy. Then they are coded at the same time. At fixed
+// boundaries the models can learn from what the other sections have already seen. The boundaries
+// and merge order must be the same regardless of the order in which the threads run.
 template <bool encode>
 class Sections {
  public:
@@ -121,64 +121,56 @@ class Sections {
         count_(coded.size()),
         prefix_(prefixFor(text.size(), count_)),
         gate_(static_cast<std::ptrdiff_t>(count_)),
+        sections_(count_),
         predictors_(count_),
-        dictionaries_(count_),
         spelling_(count_),
         lexical_(count_),
-        models_(count_),
         progress_(progress) {}
 
   void run() {
-    runTogether(count_, [this](std::size_t i) {
-      try {
-        section(i);
-      } catch (...) {
-        failed_.store(true);
-        // Only the leader publishes the decoded prefix. Wake its readers
-        // as well as any workers waiting at the next block boundary.
-        if (!i) publishPrefix(prefix_);
+    create(0);
+    const auto alone = count_ == 1 ? text_.size() : prefix_;
+    for (std::size_t at = 0; at < alone; at += kBlock) {
+      const auto end = std::min(alone, at + kBlock);
+      sections_[0]->code(*this, at, end);
+      progress_.advance(end - at);
+    }
+    if (count_ > 1) {
+      runTogether(count_, [this](std::size_t i) {
+        try {
+          codeRest(i);
+        } catch (...) {
+          failed_.store(true);
+          gate_.arrive_and_drop();
+          throw;
+        }
         gate_.arrive_and_drop();
-        throw;
-      }
-      gate_.arrive_and_drop();
-    });
+      });
+    }
+    for (auto& section : sections_) section->coder.finish();
   }
 
  private:
   using Coder = std::conditional_t<encode, ArithmeticEncoder, ArithmeticDecoder>;
 
-  bool finishedBlock() {
-    gate_.arrive_and_wait();
-    return !failed_.load();
-  }
-
-  void publishPrefix(std::size_t end) {
-    if constexpr (!encode) {
-      prefixReady_.store(end);
-      prefixReady_.notify_all();
+  struct Section {
+    Section(Bytes& coded, const Lexicon& lexicon, Headings::Cursor start)
+        : coder(coded),
+          predictor(makeModel<DictionaryModel>),
+          dictionary(static_cast<DictionaryModel&>(predictor.model())),
+          cursor(start) {
+      dictionary.use(lexicon);
     }
-  }
 
-  void section(std::size_t i) {
-    Coder coder(coded_[i]);
-    models_[i] = std::make_unique<BlendedPredictor>(makeModel<DictionaryModel>);
-    auto& predictor = *models_[i];
-    predictors_[i] = &predictor;
-    auto& dictionary = static_cast<DictionaryModel&>(predictor.model());
-    dictionary.use(lexicon_);
-    dictionaries_[i] = &dictionary;
-    spelling_[i] = &dictionary.spelling();
-    lexical_[i] = &dictionary.lexical();
-
-    auto cursor = headings_.starts[i];
-    const auto code = [&](std::size_t begin, std::size_t end) {
+    void code(Sections& all, std::size_t begin, std::size_t end) {
+      const Bytes& spelling = all.headings_.spelling;
       for (auto at = begin; at < end; ++at) {
         // Train on a headword in its original position, even though its
         // contents have already been transmitted.
         if (cursor.inside) {
-          if (cursor.offset >= headings_.spelling.size()) throw std::invalid_argument("missing headword");
-          const auto byte = headings_.spelling[cursor.offset];
-          if constexpr (!encode) text_[at] = byte;
+          if (cursor.offset >= spelling.size()) throw std::invalid_argument("missing headword");
+          const auto byte = spelling[cursor.offset];
+          if constexpr (!encode) all.text_[at] = byte;
           for (int bit = 7; bit >= 0; --bit) predictor.update((byte >> bit) & 1);
           cursor.accept(byte);
           continue;
@@ -187,7 +179,7 @@ class Sections {
         for (int bit = 7; bit >= 0; --bit) {
           int value;
           if constexpr (encode) {
-            value = (text_[at] >> bit) & 1;
+            value = (all.text_[at] >> bit) & 1;
             coder.encode(value, predictor.p1());
           } else {
             value = coder.decode(predictor.p1());
@@ -195,73 +187,67 @@ class Sections {
           }
           predictor.update(value);
         }
-        if constexpr (!encode) text_[at] = byte;
-        cursor.accept(text_[at]);
-      }
-    };
-    if (count_ == 1) {
-      for (std::size_t at = 0; at < text_.size(); at += kBlock) {
-        const auto end = std::min(text_.size(), at + kBlock);
-        code(at, end);
-        progress_.advance(end - at);
-      }
-    } else {
-      // No statistics are shared while the workers train on the common
-      // prefix. Let each train at its own pace. During decoding only the
-      // leader writes the text, and readers wait for complete blocks.
-      if (i == 0) {
-        for (std::size_t at = 0; at < prefix_; at += kBlock) {
-          const auto end = std::min(prefix_, at + kBlock);
-          code(at, end);
-          progress_.advance(end - at);
-          publishPrefix(end);
-        }
-      } else {
-        for (std::size_t at = 0; at < prefix_;) {
-          std::size_t end = prefix_;
-          if constexpr (!encode) {
-            end = prefixReady_.load();
-            if (end == at) {
-              prefixReady_.wait(at);
-              continue;
-            }
-            if (failed_.load()) return;
-          }
-          for (; at < end; ++at)
-            for (int bit = 7; bit >= 0; --bit) predictor.update((text_[at] >> bit) & 1);
-        }
-      }
-      if (!finishedBlock()) return;
-      dictionary.clearAdditions();
-      if (!i) BlendedPredictor::share(predictors_);
-      if (!finishedBlock()) return;
-
-      dictionary.spelling().prepareSharing();
-      dictionary.lexical().prepareSharing(dictionary.lexical().itemCount());
-      const auto remaining = text_.size() - prefix_;
-      const auto first = prefix_ + remaining * i / count_;
-      const auto end = prefix_ + remaining * (i + 1) / count_;
-      const auto longest = (remaining + count_ - 1) / count_;
-      for (std::size_t at = 0; at < longest; at += kBlock) {
-        if (at) {
-          if (!finishedBlock()) return;
-          // Each worker publishes a disjoint set of contexts, visiting the
-          // sections in file order. Each imports associations learned elsewhere.
-          SequenceNetwork::synchronize(spelling_, i, count_);
-          SequenceNetwork::synchronize(lexical_, i, count_);
-          for (auto* other : predictors_) other->publish(i, count_);
-          for (auto* other : dictionaries_)
-            if (other != &dictionary) dictionary.import(*other);
-          if (!finishedBlock()) return;
-          dictionary.clearAdditions();
-        }
-        const auto stop = std::min(end, first + at + kBlock);
-        code(first + at, stop);
-        // The workers keep in step, so the first one can count for all of them.
-        if (i == 0 && first + at < stop) progress_.advance(stop - first - at, (stop - first - at) * count_);
+        if constexpr (!encode) all.text_[at] = byte;
+        cursor.accept(all.text_[at]);
       }
     }
-    coder.finish();
+
+    Coder coder;
+    BlendedPredictor predictor;
+    DictionaryModel& dictionary;
+    Headings::Cursor cursor;
+  };
+
+  void create(std::size_t i) {
+    sections_[i] = std::make_unique<Section>(coded_[i], lexicon_, headings_.starts[i]);
+    predictors_[i] = &sections_[i]->predictor;
+    spelling_[i] = &sections_[i]->dictionary.spelling();
+    lexical_[i] = &sections_[i]->dictionary.lexical();
+  }
+
+  bool finishedBlock() {
+    gate_.arrive_and_wait();
+    return !failed_.load();
+  }
+
+  void codeRest(std::size_t i) {
+    if (i > 0) create(i);
+    if (!finishedBlock()) return;
+    if (i == 0) BlendedPredictor::share(predictors_);
+    if (!finishedBlock()) return;
+    Section& section = *sections_[i];
+    DictionaryModel& dictionary = section.dictionary;
+    if (i > 0) {
+      dictionary.continueFrom(sections_[0]->dictionary);
+      section.predictor.continueFrom(sections_[0]->predictor);
+    }
+    if (!finishedBlock()) return;
+
+    dictionary.clearAdditions();
+    dictionary.spelling().prepareSharing();
+    dictionary.lexical().prepareSharing(dictionary.lexical().itemCount());
+    const auto remaining = text_.size() - prefix_;
+    const auto first = prefix_ + remaining * i / count_;
+    const auto end = prefix_ + remaining * (i + 1) / count_;
+    const auto longest = (remaining + count_ - 1) / count_;
+    for (std::size_t at = 0; at < longest; at += kBlock) {
+      if (at) {
+        if (!finishedBlock()) return;
+        // Each worker publishes a disjoint set of contexts, visiting the
+        // sections in file order. Each imports associations learned elsewhere.
+        SequenceNetwork::synchronize(spelling_, i, count_);
+        SequenceNetwork::synchronize(lexical_, i, count_);
+        for (auto* other : predictors_) other->publish(i, count_);
+        for (const auto& other : sections_)
+          if (other != sections_[i]) dictionary.import(other->dictionary);
+        if (!finishedBlock()) return;
+        dictionary.clearAdditions();
+      }
+      const auto stop = std::min(end, first + at + kBlock);
+      section.code(*this, first + at, stop);
+      // The workers keep in step, so the first one can count for all of them.
+      if (i == 0 && first + at < stop) progress_.advance(stop - first - at, (stop - first - at) * count_);
+    }
   }
 
   Bytes& text_;
@@ -272,11 +258,9 @@ class Sections {
   const std::size_t prefix_;
   std::barrier<> gate_;
   std::atomic<bool> failed_ = false;
-  std::atomic<std::size_t> prefixReady_ = 0;
+  std::vector<std::unique_ptr<Section>> sections_;
   std::vector<BlendedPredictor*> predictors_;
-  std::vector<DictionaryModel*> dictionaries_;
   std::vector<SequenceNetwork*> spelling_, lexical_;
-  std::vector<std::unique_ptr<BlendedPredictor>> models_;
   progress::Stream& progress_;
 };
 

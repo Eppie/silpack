@@ -60,12 +60,19 @@ class EntryState {
   /// `history` must outlive this object.
   /// Only the separate heading stream needs a list of words in sorted order.
   explicit EntryState(const History& history, WordList* knownWords = nullptr)
-      : history_(history), knownWords_(knownWords) {}
+      : history_(&history), knownWords_(knownWords) {}
+
+  /// Becomes a copy of another state, except that it follows a history of its own.
+  void continueFrom(const EntryState& other) {
+    const History* const own = history_;
+    *this = other;
+    history_ = own;
+  }
 
   /// Takes in the byte that the history just took in.
   void next(std::uint8_t byte);
 
-  const History& history() const { return history_; }
+  const History& history() const { return *history_; }
   const EnglishWords& words() const { return words_; }
 
   /// The elements we are in, or kNone.
@@ -131,7 +138,7 @@ class EntryState {
   void endHeadword();
   void endWord();
 
-  const History& history_;
+  const History* history_;
   EnglishWords words_;
   Element element_ = Element::kNone;
   Element inlineElement_ = Element::kNone;

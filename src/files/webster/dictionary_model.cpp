@@ -40,6 +40,16 @@ constexpr std::array<std::string_view, 9> kManyValues = {
 
 }  // namespace
 
+void DictionaryModel::continueFrom(DictionaryModel& other) {
+  lexicon_ = other.lexicon_;
+  state_.continueFrom(other.state_);
+  topic_ = other.topic_;
+  roles_.continueFrom(other.roles_);
+  grammar_ = other.grammar_;
+  bytes_.continueFrom(other.bytes_);
+  words_.continueFrom(other.words_);
+}
+
 void DictionaryModel::next(std::uint8_t byte) {
   const bool wasWord = state_.words().length() > 0;
   state_.next(byte);
@@ -47,8 +57,7 @@ void DictionaryModel::next(std::uint8_t byte) {
   grammar_.next(byte, state_, roles_);
   lexicon_.next(byte, state_);
   topic_.next(byte, state_);
-  bytes_.next(byte, state_);
-  words_.next(byte, state_);
+  assistant_.together([&] { bytes_.next(byte, state_); }, [&] { words_.next(byte, state_); });
 }
 
 void SpellingForecast::next(std::uint8_t byte, const EntryState& state) {

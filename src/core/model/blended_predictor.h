@@ -37,10 +37,14 @@ class BlendedPredictor final : public Predictor {
   BlendedPredictor& operator=(const BlendedPredictor&) = delete;
 
   FileModel& model() { return *model_; }
-  /// Connect models at the end of the common prefix. Only publish between
-  /// blocks, in stream order, with each worker handling disjoint tables.
+  /// Connects identical models when the first has learned the common prefix. The others then have to
+  /// continue from it. Only publish between blocks, in stream order, with each worker handling
+  /// disjoint tables.
   static void share(std::span<BlendedPredictor*> models);
   void publish(std::size_t from, std::size_t by);
+  /// Goes on where an identical predictor is now, at the start of a byte. This doesn't include the
+  /// FileModel, so the caller has to copy that first.
+  void continueFrom(const BlendedPredictor& other);
   Probability p1() const override;
   void update(int bit) override;
 

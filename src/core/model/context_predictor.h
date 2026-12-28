@@ -32,12 +32,13 @@ class alignas(kCacheLine) ContextPredictor {
   // between blocks are the new observations published, in a fixed order.
   struct SharedTable;
   static std::shared_ptr<SharedTable> sharedTable(int bits, std::size_t ways = 2);
-  void share(std::shared_ptr<SharedTable> previous) {
-    shared_ = std::move(previous);
-    block_.resize(kBlockSlots);
-  }
+  /// At the start of a byte: moves what this one has learned to a new shared table. Predictors that
+  /// continue from this one then use the same.
+  void share(std::shared_ptr<SharedTable> table);
   int tableBits() const { return tableBits_; }
   void publish();
+  /// Goes on where a predictor of the same size is now, at the start of a byte.
+  void continueFrom(const ContextPredictor& other);
 
   /// Sets the context of the next byte, and asks for the memory that it needs. Doing this for
   /// all predictors before beginning the byte lets the slow memory accesses overlap. No
@@ -112,6 +113,9 @@ class alignas(kCacheLine) ContextPredictor {
     if (context_) slot_ = &findSlot(next_);
   }
   Slot& findSharedSlot(Place place);
+  /// At the start of a byte: uses the same slot and counter as another predictor, in a copy of the
+  /// array that they are in.
+  void useSlots(const ContextPredictor& other, const Slot* from, Slot* to);
   /// Asks for the memory that findSlot() needs.
   void prefetch(Place place) const;
 

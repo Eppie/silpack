@@ -14,8 +14,9 @@ class Assistant {
  public:
   Assistant() = default;
   ~Assistant() { wait(); }
-  Assistant(const Assistant&) = delete;
-  Assistant& operator=(const Assistant&) = delete;
+  // The owner can be copied when no job is running. Each copy has an assistant of its own.
+  Assistant(const Assistant&) {}
+  Assistant& operator=(const Assistant&) { return *this; }
 
   /// Call only when the last job is done. The job must not throw.
   void start(std::function<void()> job);

@@ -1,6 +1,7 @@
 #include "core/model/match_model.h"
 
 #include <algorithm>
+#include <utility>
 
 #include "core/model/logistic.h"
 
@@ -29,6 +30,15 @@ void MatchModel::share(std::span<MatchModel*> models) {
     models[i]->published_ = published;
     models[i]->stream_ = static_cast<std::uint32_t>(i);
   }
+}
+
+void MatchModel::continueFrom(const MatchModel& other) {
+  auto published = std::move(published_);
+  const std::uint32_t stream = stream_;
+  *this = other;
+  published_ = std::move(published);
+  stream_ = stream;
+  if (situation_) situation_ = reliability_.data() + (other.situation_ - other.reliability_.data());
 }
 
 void MatchModel::publish() {
