@@ -21,6 +21,7 @@ constexpr float kBias = 0.4f;
 constexpr float kMinProbability = 1.0f / (1 << 22);
 
 constexpr int kRefinerBits = 18;
+constexpr std::size_t kContextTime = 45;  // nanoseconds for a bit, very roughly
 constexpr float kMinForecast = 1.0f / 4096;
 
 std::size_t roundUp(std::size_t n, std::size_t multiple) { return (n + multiple - 1) / multiple * multiple; }
@@ -57,9 +58,11 @@ BlendedPredictor::BlendedPredictor(const ModelFactory& create, ByteView example)
       matches_{MatchModel(5, 2), MatchModel(12, 2), MatchModel(24, 2)},
       plainTextMatches_(makePlainTextMatches(*model_)),
       forecasts_(model_->byteForecasts()),
+      contextValues_(contexts_.size()),
       trust_(contexts_.size()),
       inputs_(inputCount(contexts_.size(), matches_.size() + plainTextMatches_.size(),
                          forecasts_.size() * kForecastInputs)),
+      nextInputs_(inputs_.size()),
       firstLayer_(firstLayerAspects(), inputs_.size(), kFirstInitialWeight),
       secondLayer_(secondLayerAspects(), firstLayer_.results().size(),
                    1.0f / static_cast<float>(firstLayer_.size())),
@@ -176,17 +179,29 @@ void BlendedPredictor::update(int bit) {
   const auto bytes = static_cast<float>(history_.bytes().size());
   const float slowing = (rates_.first - rates_.firstLate) / (1.0f + bytes / rates_.firstHalfway);
   const float firstRate = (rates_.firstLate + slowing) * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
-  firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost,
-                     {.late = rates_.firstSetLate, .halfway = rates_.firstSetHalfway});
-  secondLayer_.update(firstLayer_.results(), bit, rates_.second);
-  for (Refiner& refiner : refiners_) refiner.update(bit);
-  lastMixer_.update(opinions_, bit, kLastRate);
+  const MixerSlowing firstSlowing = {.late = rates_.firstSetLate, .halfway = rates_.firstSetHalfway};
+  const std::uint32_t partialByte = at_.partialByte << 1 | static_cast<std::uint32_t>(bit);
+  const bool byteEnds = at_.bitsSeen == 7;
+  myTeam().run(contexts_.size() * kContextTime + 2 * mixTime(), [&](std::size_t share, std::size_t shares) {
+    firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost, firstSlowing,
+                       shareOf(firstLayer_.size(), share, shares));
+    const Range some = contextsOf(share, shares);
+    for (std::size_t i = some.begin; i < some.end; ++i) contextPredictors_[i].update(bit);
+    if (byteEnds) {
+      const auto byte = static_cast<std::uint8_t>(partialByte);
+      for (std::size_t i = some.begin; i < some.end; ++i) contextPredictors_[i].endByte(byte);
+    } else {
+      predictContexts(partialByte, some);
+    }
+    if (share > 0) return;
+    secondLayer_.update(firstLayer_.results(), bit, rates_.second);
+    for (Refiner& refiner : refiners_) refiner.update(bit);
+    lastMixer_.update(opinions_, bit, kLastRate);
+    for (MatchModel& match : matches_) match.update(bit);
+    for (MatchModel& match : plainTextMatches_) match.update(bit);
+  });
 
-  for (ContextPredictor& context : contextPredictors_) context.update(bit);
-  for (MatchModel& match : matches_) match.update(bit);
-  for (MatchModel& match : plainTextMatches_) match.update(bit);
-
-  at_.partialByte = at_.partialByte << 1 | static_cast<std::uint32_t>(bit);
+  at_.partialByte = partialByte;
   if (++at_.bitsSeen == 8) {
     endByte();
     beginByte();
@@ -196,8 +211,6 @@ void BlendedPredictor::update(int bit) {
 
 void BlendedPredictor::endByte() {
   const auto byte = static_cast<std::uint8_t>(at_.partialByte);
-  for (ContextPredictor& context : contextPredictors_) context.endByte(byte);
-
   const Bytes* plainText = model_->plainText();
   const std::size_t plainTextSize = plainText ? plainText->size() : 0;
   history_.next(byte);
@@ -211,8 +224,13 @@ void BlendedPredictor::endByte() {
 
 void BlendedPredictor::beginByte() {
   takeForecasts();
-  for (std::size_t i = 0; i < contexts_.size(); ++i) contextPredictors_[i].setContext(contexts_[i].value());
-  for (ContextPredictor& context : contextPredictors_) context.beginByte();
+  for (std::size_t i = 0; i < contexts_.size(); ++i) contextValues_[i] = contexts_[i].value();
+  myTeam().run(contexts_.size() * kContextTime, [&](std::size_t share, std::size_t shares) {
+    const Range some = contextsOf(share, shares);
+    for (std::size_t i = some.begin; i < some.end; ++i) contextPredictors_[i].setContext(contextValues_[i]);
+    for (std::size_t i = some.begin; i < some.end; ++i) contextPredictors_[i].beginByte();
+    predictContexts(at_.partialByte, some);
+  });
   for (std::size_t i = 0; i < refinerContexts_.size(); ++i)
     refinerContextValues_[i] = hashOf({refinerContexts_[i].value().value_or(0), i});
   firstLayer_.beginByte();
@@ -227,7 +245,10 @@ void BlendedPredictor::predict() {
   for (std::size_t i = 0; i < refiners_.size(); ++i) refiners_[i].prefetch(situationOf(i));
   gatherInputs();
   at_.matched = matchedBit();
-  const auto firstResults = firstLayer_.mix(inputs_, at_);
+  myTeam().run(mixTime(), [&](std::size_t share, std::size_t shares) {
+    firstLayer_.mix(inputs_, at_, shareOf(firstLayer_.size(), share, shares));
+  });
+  const auto firstResults = firstLayer_.results();
   const auto secondResults = secondLayer_.mix(firstResults, at_);
 
   float blend = 0.0f;
@@ -243,12 +264,27 @@ void BlendedPredictor::predict() {
                   1.0f - kMinProbability);
 }
 
+std::size_t BlendedPredictor::mixTime() const { return firstLayer_.size() * inputs_.size() / 40; }
+
+Range BlendedPredictor::contextsOf(std::size_t share, std::size_t shares) const {
+  // Their inputs fill whole cache lines, so that threads do not get in each other's way.
+  return shareOf(contexts_.size(), share, shares, 128 / sizeof(float) / ContextPredictor::kInputs);
+}
+
+void BlendedPredictor::predictContexts(std::uint32_t partialByte, Range some) {
+  const std::size_t count = some.end - some.begin;
+  float* const inputs = &nextInputs_[some.begin * ContextPredictor::kInputs];
+  float* const trust = &trust_[some.begin];
+  ContextPredictor::predictAll(std::span(contextPredictors_).subspan(some.begin, count), partialByte, trust,
+                               inputs);
+  toLogits({inputs, count * ContextPredictor::kInputs});
+  for (std::size_t i = 0; i < count; ++i) inputs[i * ContextPredictor::kInputs] *= trust[i];
+}
+
+/// Adds the other inputs to those from the contexts.
 void BlendedPredictor::gatherInputs() {
-  float* next = inputs_.data();
-  ContextPredictor::predictAll(contextPredictors_, at_.partialByte, trust_.data(), next);
-  next += contextPredictors_.size() * ContextPredictor::kInputs;
-  toLogits(std::span(inputs_).first(trust_.size() * ContextPredictor::kInputs));
-  for (std::size_t i = 0; i < trust_.size(); ++i) inputs_[i * ContextPredictor::kInputs] *= trust_[i];
+  std::swap(inputs_, nextInputs_);
+  float* next = inputs_.data() + contextPredictors_.size() * ContextPredictor::kInputs;
   for (MatchModel& match : matches_) {
     match.predict(at_.partialByte, true, next);
     next += MatchModel::kInputs;

@@ -50,6 +50,7 @@ add_library(silpack_core
   src/core/model/neural_net.cpp
   src/core/model/sequence_network.cpp
   src/core/progress.cpp
+  src/core/team.cpp
   src/core/symbols/blended_symbol_model.cpp
   src/core/symbols/candidate_scorer.cpp
   src/core/symbols/field_model.cpp

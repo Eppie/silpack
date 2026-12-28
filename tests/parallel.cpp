@@ -4,11 +4,14 @@
 #include <array>
 #include <atomic>
 #include <barrier>
+#include <chrono>
 #include <cstddef>
 #include <future>
 #include <thread>
+#include <vector>
 
 #include "core/parallel.h"
+#include "core/team.h"
 
 namespace tests {
 namespace {
@@ -106,11 +109,31 @@ bool backgroundTask() {
   return false;
 }
 
+// Some pieces of work come after the members have gone to sleep.
+bool smallPieces() {
+  for (std::size_t size = 1; size <= 5; ++size) {
+    silpack::Team team(size);
+    std::vector<unsigned> seen(1000);
+    for (unsigned round = 1; round <= 3000; ++round) {
+      if (round % 1000 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      // As if it took longer and longer, so that more and more members take part.
+      team.run(round, [&](std::size_t share, std::size_t shares) {
+        const auto [begin, end] = silpack::shareOf(seen.size(), share, shares, 16);
+        for (std::size_t i = begin; i < end; ++i) ++seen[i];
+      });
+      if (seen[round % seen.size()] != round) return false;
+    }
+    if (std::ranges::any_of(seen, [](unsigned n) { return n != 3000; })) return false;
+  }
+  return true;
+}
+
 }  // namespace
 
 void testParallel(Suite& suite) {
   suite.check(independentParts(), "serial and parallel indexed work");
   suite.check(reusablePool(), "worker exception order and reuse");
+  suite.check(smallPieces(), "team that shares small pieces of work");
   suite.check(cooperatingSections(), "barrier after one section fails");
   suite.check(failedProducer(), "pipeline wakes consumer on producer failure");
   suite.check(backgroundTask(), "background task exception");

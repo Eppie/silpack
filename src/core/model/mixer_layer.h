@@ -8,6 +8,7 @@
 #include "core/memory.h"
 #include "core/model/aspect.h"
 #include "core/model/mixer.h"
+#include "core/team.h"
 
 namespace silpack {
 
@@ -43,12 +44,21 @@ class MixerLayer {
 
   /// Returns one blend per mixer, as logits, padded with zeros to a multiple of
   /// Mixer::kLanes.
-  std::span<const float> mix(std::span<const float> inputs, const BitPosition& at);
+  std::span<const float> mix(std::span<const float> inputs, const BitPosition& at) {
+    mix(inputs, at, {0, mixers_.size()});
+    return results_;
+  }
+  /// Only for some of the mixers. Different threads can do different ones.
+  void mix(std::span<const float> inputs, const BitPosition& at, Range some);
 
   /// Trains the weights that the last mix() used. Weights that have had little training
   /// learn faster, by up to a factor of 1 + `newSetBoost`.
   void update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost = 0.0f,
-              MixerSlowing slowing = {});
+              MixerSlowing slowing = {}) {
+    update(inputs, bit, learningRate, newSetBoost, slowing, {0, mixers_.size()});
+  }
+  void update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost,
+              MixerSlowing slowing, Range some);
 
   std::span<const float> results() const { return results_; }
 

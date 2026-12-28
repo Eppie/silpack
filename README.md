@@ -181,6 +181,7 @@ treatment.
 | `memory.h` | Aligned arrays, and large pages for large tables |
 | `progress.h` | Counts finished work, for the display of `-v` |
 | `parallel.h` | Worker pools, independent loops, synchronized teams and producer/consumer tasks |
+| `team.h` | Threads that split work of a few microseconds, such as one step of a model |
 | `x86/` | Instruction decoding |
 
 A context boils everything known about the input down to one number. Positions with the same
@@ -237,6 +238,12 @@ batches reuse a `WorkerPool`. Limits apply to each loop individually. Use
 `runTogether` for a fixed team that needs to synchronize at barriers. Each
 participant must release its peers on failure. Use `pipeline` when the consumer
 can process one result while the producer works on the next.
+
+Within a model, `myTeam().run` splits a step that takes only a few microseconds, such as
+updating the contexts of a `BlendedPredictor`. Give it an estimate of the time that one
+thread needs, so that small steps are not split. The helper threads keep watching for the
+next step, so they occupy their cores. The result must not depend on how many threads there
+are, or other computers could not decode the archive.
 
 ### `xml`
 

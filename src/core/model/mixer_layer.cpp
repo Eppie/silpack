@@ -97,23 +97,19 @@ void MixerLayer::beginByte() {
   for (std::size_t i = 0; i < aspects_.size(); ++i) values_[i] = aspects_[i].value();
 }
 
-std::span<const float> MixerLayer::mix(std::span<const float> inputs, const BitPosition& at) {
+void MixerLayer::mix(std::span<const float> inputs, const BitPosition& at, Range some) {
+  const auto setOf = [&](std::size_t i) {
+    return values_[i] * detailCount(aspects_[i].detail) + detailValue(aspects_[i].detail, at);
+  };
   if (inputs.size() >= 128) {
-    for (std::size_t i = 0; i < mixers_.size(); ++i) {
-      const Detail detail = aspects_[i].detail;
-      mixers_[i].prefetch(values_[i] * detailCount(detail) + detailValue(detail, at));
-    }
+    for (std::size_t i = some.begin; i < some.end; ++i) mixers_[i].prefetch(setOf(i));
   }
-  for (std::size_t i = 0; i < mixers_.size(); ++i) {
-    const Detail detail = aspects_[i].detail;
-    results_[i] = mixers_[i].mix(inputs, values_[i] * detailCount(detail) + detailValue(detail, at));
-  }
-  return results_;
+  for (std::size_t i = some.begin; i < some.end; ++i) results_[i] = mixers_[i].mix(inputs, setOf(i));
 }
 
 void MixerLayer::update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost,
-                        MixerSlowing slowing) {
-  for (Mixer& mixer : mixers_) {
+                        MixerSlowing slowing, Range some) {
+  for (Mixer& mixer : std::span(mixers_).subspan(some.begin, some.end - some.begin)) {
     const auto trained = static_cast<float>(mixer.timesTrained());
     const float slower = slowing.late + (1.0f - slowing.late) * slowing.halfway / (slowing.halfway + trained);
     mixer.update(inputs, bit, learningRate * slower * (1.0f + newSetBoost / (1.0f + trained / kNewSetFade)));

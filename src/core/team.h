@@ -1,0 +1,98 @@
+#pragma once
+
+#include <algorithm>
+#include <atomic>
+#include <cstddef>
+#include <cstdint>
+#include <thread>
+#include <vector>
+
+namespace silpack {
+
+// A few threads that share very small pieces of work, down to a microsecond. Waking a thread up
+// takes longer than that, so between pieces they keep watching for the next one, and only go to
+// sleep when nothing comes for a while. For anything larger, use WorkerPool.
+class Team {
+ public:
+  /// The size includes the thread that calls run().
+  explicit Team(std::size_t size);
+  ~Team();
+  Team(const Team&) = delete;
+  Team& operator=(const Team&) = delete;
+
+  std::size_t size() const { return members_.size(); }
+
+  /// Calls work(share, shares) for each share, and returns when all are done. The work must not
+  /// throw, and its result must not depend on the number of shares or on who does which.
+  /// `nanoseconds` is roughly how long all of it takes one thread: small work gets fewer shares.
+  template <typename Work>
+  void run(std::size_t nanoseconds, const Work& work) {
+    const std::size_t shares = std::clamp<std::size_t>(nanoseconds / kWorthwhile, 1, size());
+    if (shares == 1) return work(std::size_t{0}, std::size_t{1});
+    start(
+        shares, [](const void* w, std::size_t i, std::size_t n) { (*static_cast<const Work*>(w))(i, n); },
+        &work);
+    work(std::size_t{0}, shares);
+    finish(shares);
+  }
+
+ private:
+  using Call = void (*)(const void* work, std::size_t share, std::size_t shares);
+
+  static constexpr std::size_t kWorthwhile = 400;  // nanoseconds for a share
+
+  // A piece of work is known by a number that only goes up, with its number of shares in the last
+  // bits.
+  static constexpr int kSharesBits = 4;
+  static constexpr std::uint64_t kStop = 0;  // instead of the number of shares
+
+  void announce(std::uint64_t shares);
+
+  void start(std::size_t shares, Call call, const void* work);
+  void finish(std::size_t shares);
+  void serve(std::size_t member);
+  bool claim(std::size_t member, std::uint64_t piece);
+
+  // On cache lines of its own, since different threads write them.
+  struct alignas(128) Member {
+    std::atomic<std::uint64_t> claimed{0};   // the last piece of which someone took this share
+    std::atomic<std::uint64_t> finished{0};  // the last piece of which the member did it
+  };
+
+  Call call_ = nullptr;
+  const void* work_ = nullptr;
+  alignas(128) std::atomic<std::uint64_t> piece_{0};
+  alignas(128) std::atomic<std::uint32_t> sleepers_{0};
+  std::atomic<std::uint32_t> wakeups_{0};
+  std::vector<Member> members_;
+  std::vector<std::thread> threads_;
+};
+
+/// The team of the calling thread, which is smaller where many threads share the computer.
+Team& myTeam();
+
+/// While this exists, the calling thread is one of several that are all busy.
+class Peers {
+ public:
+  explicit Peers(std::size_t threads);
+  ~Peers();
+  Peers(const Peers&) = delete;
+  Peers& operator=(const Peers&) = delete;
+
+ private:
+  std::size_t before_;
+};
+
+struct Range {
+  std::size_t begin;
+  std::size_t end;
+};
+
+/// A share of `count` things. All but the last begin and end at a multiple of `multiple`.
+inline Range shareOf(std::size_t count, std::size_t share, std::size_t shares, std::size_t multiple = 1) {
+  const std::size_t groups = (count + multiple - 1) / multiple;
+  const auto at = [=](std::size_t i) { return std::min(groups * i / shares * multiple, count); };
+  return {at(share), at(share + 1)};
+}
+
+}  // namespace silpack
