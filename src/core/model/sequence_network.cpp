@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 
+#include "core/model/activation.h"
 #include "core/model/float16.h"
 #include "core/model/logistic.h"
 
@@ -19,7 +20,7 @@ constexpr float kFirstTokenWeight = 0.3f;
 constexpr float kFirstUpdateBias = -1.0f;  // at first, rather leave the cells alone
 constexpr float kFirstKeepBias = 1.0f;
 constexpr float kMaxInput = 20.0f;
-constexpr float kMinLogit = -30.0f;
+constexpr float kLogitRange = 30.0f;
 
 // Multiply several rows by the same vector. Every row has 16 partial sums, which are always
 // added in the same order. Here and below, the vector length is a multiple of 16.
@@ -249,12 +250,7 @@ std::span<const float> SequenceNetwork::forecast(std::size_t output) {
   }
   for (; at < o.values; ++at)
     p[at] = dotProducts<1>({&o.weights[at * cells_]}, state_.data(), cells_)[0] + o.biases[at];
-  const float highest = largest(p, o.values);
-  for (std::size_t i = 0; i < o.values; ++i) p[i] = exponential(std::max(p[i] - highest, kMinLogit));
-  float sum = 0.0f;
-  for (std::size_t i = 0; i < o.values; ++i) sum += p[i];
-  const float scale = 1.0f / sum;
-  for (std::size_t i = 0; i < o.values; ++i) p[i] *= scale;
+  toChances({p, o.values}, kLogitRange);
   return {p, o.values};
 }
 
@@ -284,13 +280,7 @@ std::span<const float> SequenceNetwork::forecastAmong(std::span<const std::uint3
   for (std::size_t i = 0; i < items.size(); ++i)
     p[i] = dotProducts<1>({&items_.weights[items[i] * cells_]}, state_.data(), cells_)[0] +
            items_.biases[items[i]];
-  const float highest = items.empty() ? 0.0f : largest(p, items.size());
-  float sum = 0.0f;
-  for (std::size_t i = 0; i < items.size(); ++i) {
-    p[i] = exponential(std::max(p[i] - highest, kMinLogit));
-    sum += p[i];
-  }
-  for (std::size_t i = 0; i < items.size(); ++i) p[i] /= sum;
+  toChances(itemChances_, kLogitRange);
   return itemChances_;
 }
 

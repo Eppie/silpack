@@ -136,4 +136,23 @@ void inVectors(std::size_t begin, std::size_t end, Function f) {
   for (; begin < end; begin += Float4::kSize) f.template operator()<Float4>(begin);
 }
 
+/// The sum of the products of all pairs. The count must be a multiple of 4.
+inline float dotProduct(const float* a, const float* b, std::size_t count) {
+  // Each addition has to wait for the one before it in the same sum. With several sums, the
+  // processor always has another one to work on.
+  constexpr std::size_t kSize = Float16::kSize;
+  Float16 sum0 = Float16::zero(), sum1 = sum0, sum2 = sum0, sum3 = sum0;
+  std::size_t i = 0;
+  for (; i + 4 * kSize <= count; i += 4 * kSize) {
+    sum0 = sum0.plusProduct(Float16::load(a + i), Float16::load(b + i));
+    sum1 = sum1.plusProduct(Float16::load(a + i + kSize), Float16::load(b + i + kSize));
+    sum2 = sum2.plusProduct(Float16::load(a + i + 2 * kSize), Float16::load(b + i + 2 * kSize));
+    sum3 = sum3.plusProduct(Float16::load(a + i + 3 * kSize), Float16::load(b + i + 3 * kSize));
+  }
+  for (; i + kSize <= count; i += kSize) sum0 = sum0.plusProduct(Float16::load(a + i), Float16::load(b + i));
+  Float4 total = sumOfQuarters((sum0 + sum1) + (sum2 + sum3));
+  for (; i < count; i += Float4::kSize) total = total.plusProduct(Float4::load(a + i), Float4::load(b + i));
+  return sum(total);
+}
+
 }  // namespace silpack

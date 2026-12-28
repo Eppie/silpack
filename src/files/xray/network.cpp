@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "core/model/float16.h"
 #include "files/xray/equations.h"
 
 namespace silpack::xray {

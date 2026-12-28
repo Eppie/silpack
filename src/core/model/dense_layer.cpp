@@ -53,14 +53,6 @@ void multiplyBlocks(const float* weights, const float* in, std::size_t inputs, f
   for (std::size_t b = 0; b < kBlocks; ++b) totals[b].store(out + b * kBlock);
 }
 
-float dot(Block a, const float* b) {
-  std::array<float, kBlock> v;
-  a.store(v.data());
-  const auto quarter = [&](std::size_t i) { return Float4::load(&v[i]); };
-  return sum((quarter(0) * Float4::load(b)).plusProduct(quarter(4), Float4::load(b + 4)) +
-             (quarter(8) * Float4::load(b + 8)).plusProduct(quarter(12), Float4::load(b + 12)));
-}
-
 /// Pseudo-random numbers from -1 to 1.
 class Noise {
  public:
@@ -136,12 +128,38 @@ void DenseLayer::addGradient(const float* in, const float* slopes, std::size_t e
 }
 
 void DenseLayer::findInputSlopes(const float* slopes, float* inputSlopes, std::size_t examples) const {
-  std::fill_n(inputSlopes, examples * inputs_, 0.0f);
-  for (std::size_t block = 0; block < outputs_; block += kBlock) {
+  // Adding up the numbers within a block is slow, so do that once for all blocks. The weights
+  // of this many inputs fit in the fastest cache, where all examples can use them.
+  constexpr std::size_t kInputsAtOnce = 64;
+  const std::size_t stride = kBlock * (inputs_ + 1);
+  const auto sumsOf = [&]<std::size_t kCount>(const float* slope, std::size_t input,
+                                              std::array<Block, kCount>& totals) {
+    totals.fill(Block::zero());
+    const float* w = &weights_[input * kBlock];
+    for (std::size_t block = 0; block < outputs_; block += kBlock, w += stride) {
+      const Block s = Block::load(slope + block);
+      for (std::size_t k = 0; k < kCount; ++k)
+        totals[k] = totals[k].plusProduct(s, Block::load(w + k * kBlock));
+    }
+  };
+  for (std::size_t first = 0; first < inputs_; first += kInputsAtOnce) {
+    const std::size_t end = std::min(first + kInputsAtOnce, inputs_);
     for (std::size_t e = 0; e < examples; ++e) {
-      const Block slope = Block::load(slopes + e * outputs_ + block);
-      const float* w = &weights_[block * (inputs_ + 1)];
-      for (std::size_t i = 0; i < inputs_; ++i, w += kBlock) inputSlopes[e * inputs_ + i] += dot(slope, w);
+      const float* const slope = slopes + e * outputs_;
+      float* const to = inputSlopes + e * inputs_;
+      std::size_t i = first;
+      for (; i + 4 <= end; i += 4) {
+        std::array<Block, 4> totals;
+        sumsOf(slope, i, totals);
+        sums(sumOfQuarters(totals[0]), sumOfQuarters(totals[1]), sumOfQuarters(totals[2]),
+             sumOfQuarters(totals[3]))
+            .store(to + i);
+      }
+      for (; i < end; ++i) {
+        std::array<Block, 1> total;
+        sumsOf(slope, i, total);
+        to[i] = sum(sumOfQuarters(total[0]));
+      }
     }
   }
 }

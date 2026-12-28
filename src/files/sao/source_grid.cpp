@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/model/float16.h"
 #include "core/model/logistic.h"
 #include "files/sao/angles.h"
 
@@ -68,20 +69,50 @@ void drift(Chances& chances, float share, bool wrapsAround) {
   }
 }
 
+// The weights of the offsets, seen from any place: the one at `i` gets the weight of the
+// distance from there to the place. A second copy makes each rotation contiguous.
+template <typename T, std::size_t N>
+class FromPlace {
+ public:
+  explicit FromPlace(const std::array<T, N>& weights) {
+    for (std::size_t i = 0; i < 2 * N; ++i) repeated_[i] = weights[(2 * N - i) % N];
+  }
+  const T* operator()(std::size_t place) const { return &repeated_[N - place]; }
+
+ private:
+  std::array<T, 2 * N> repeated_;
+};
+
 // Convolve two distributions of offsets, or correlate them to infer one
 // offset from their sum. A second copy makes each rotation contiguous, so
 // the inner loop can update several offsets at once, in the same order.
 template <std::size_t N>
 std::array<float, N> combine(const std::array<float, N>& a, const std::array<float, N>& b, bool infer) {
+  static_assert(N % Float4::kSize == 0);
   std::array<float, 2 * N> repeated;
   std::copy(b.begin(), b.end(), repeated.begin());
   std::copy(b.begin(), b.end(), repeated.begin() + N);
-  std::array<float, N> result{};
+  constexpr std::size_t kLarge = N / Float16::kSize;
+  constexpr std::size_t kSmall = N % Float16::kSize / Float4::kSize;
+  std::array<Float16, kLarge> large;
+  std::array<Float4, kSmall> small;
+  large.fill(Float16::zero());
+  small.fill(Float4::zero());
   for (std::size_t i = 0; i < N; ++i) {
     if (a[i] == 0.0f) continue;
-    const std::size_t start = infer ? i : N - i;
-    for (std::size_t j = 0; j < N; ++j) result[j] += a[i] * repeated[start + j];
+    const float* const from = &repeated[infer ? i : N - i];
+    for (std::size_t j = 0; j < kLarge; ++j) {
+      large[j] = large[j].plusProduct(Float16::all(a[i]), Float16::load(from + j * Float16::kSize));
+    }
+    for (std::size_t j = 0; j < kSmall; ++j) {
+      small[j] = small[j].plusProduct(Float4::all(a[i]),
+                                      Float4::load(from + kLarge * Float16::kSize + j * Float4::kSize));
+    }
   }
+  std::array<float, N> result;
+  for (std::size_t j = 0; j < kLarge; ++j) large[j].store(&result[j * Float16::kSize]);
+  for (std::size_t j = 0; j < kSmall; ++j)
+    small[j].store(&result[kLarge * Float16::kSize + j * Float4::kSize]);
   return result;
 }
 
@@ -249,14 +280,12 @@ const Expectation& SourceGrid::expect(Coordinate coordinate) {
     const double mid = (first + last) / 2;
     places_[i] = toSteps(static_cast<double>(i) + (mid - angle) / unit, kStepsPerDigit);
   }
-  std::array<float, 10> chances{};
+  Offsets weights;
+  std::ranges::transform(spread_->weights, weights.begin(), [](double w) { return static_cast<float>(w); });
+  const FromPlace weightsFrom(weights);
+  std::array<float, 10> chances;
   for (std::size_t digit = 0; digit < 10; ++digit) {
-    double sum = 0;
-    for (std::size_t i = 0; i < kOffsets; ++i) {
-      const std::size_t gap = (places_[digit] + kOffsets - i) % kOffsets;
-      sum += static_cast<double>(total_[i]) * spread_->weights[gap];
-    }
-    chances[digit] = static_cast<float>(sum);
+    chances[digit] = dotProduct(total_.data(), weightsFrom(places_[digit]), kOffsets);
   }
   expectation_.set(chances);
   return expectation_;
@@ -271,13 +300,16 @@ void SourceGrid::learn(Coordinate coordinate, int digit) {
   Offsets fit;
   std::array<double, kOffsets> share;
   double shares = 0;
+  const FromPlace weightsFrom(spread_->weights);
+  const FromPlace priorsFrom(prior_);
+  const double* const weights = weightsFrom(actual);
+  const float* const priors = priorsFrom(actual);
+  const double scale = kOffsets / spread_->total;
   for (std::size_t i = 0; i < kOffsets; ++i) {
-    const std::size_t gap = (actual + kOffsets - i) % kOffsets;
-    const double weight = spread_->weights[gap];
-    fit[i] = static_cast<float>(weight / spread_->total * kOffsets) + prior_[gap];
-    share[i] = static_cast<double>(total_[i]) * weight;
-    shares += share[i];
+    fit[i] = static_cast<float>(weights[i] * scale) + priors[i];
+    share[i] = static_cast<double>(total_[i]) * weights[i];
   }
+  for (const double s : share) shares += s;
 
   // From that, how well each value of one part explains it, given what is known about the others.
   const Offsets fitOfYear = combine(correction_, fit, true);

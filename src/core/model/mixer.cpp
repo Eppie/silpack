@@ -58,19 +58,7 @@ float Mixer::mix(std::span<const float> inputs, std::size_t set) {
     std::copy(initialWeights_.begin(), initialWeights_.end(), &weights_[set * inputs_]);
     isReady_[set] = 1;
   }
-  const float* w = &weights_[set * inputs_];
-  const float* x = inputs.data();
-  // Each addition has to wait for the one before it in the same sum. With several sums, the
-  // processor always has another one to work on.
-  Float16 a = Float16::zero(), b = a;
-  std::size_t left = inputs_;
-  for (; left >= 2 * kLanes; left -= 2 * kLanes, w += 2 * kLanes, x += 2 * kLanes) {
-    a = a.plusProduct(Float16::load(w), Float16::load(x));
-    b = b.plusProduct(Float16::load(w + kLanes), Float16::load(x + kLanes));
-  }
-  if (left > 0) a = a.plusProduct(Float16::load(w), Float16::load(x));
-  const float total = sum(sumOfQuarters(a + b));
-
+  const float total = dotProduct(&weights_[set * inputs_], inputs.data(), inputs_);
   const float result = std::clamp(total, -kMaxLogit, kMaxLogit);
   p_ = logistic(result);
   return result;

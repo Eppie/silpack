@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <utility>
 
+#include "core/model/float16.h"
 #include "core/model/logistic.h"
 #include "files/xray/equations.h"
 

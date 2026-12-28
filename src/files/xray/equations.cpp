@@ -25,19 +25,6 @@ void addRows(std::array<const float*, 4> from, std::array<float, 4> a, std::size
 
 }  // namespace
 
-float dotProduct(const float* a, const float* b, std::size_t size) {
-  Float4 sum0 = Float4::zero(), sum1 = sum0;
-  std::size_t i = 0;
-  for (; i + 8 <= size; i += 8) {
-    sum0 = sum0.plusProduct(Float4::load(a + i), Float4::load(b + i));
-    sum1 = sum1.plusProduct(Float4::load(a + i + 4), Float4::load(b + i + 4));
-  }
-  if (i < size) sum0 = sum0.plusProduct(Float4::load(a + i), Float4::load(b + i));
-  std::array<float, 4> sums;
-  (sum0 + sum1).store(sums.data());
-  return (sums[0] + sums[1]) + (sums[2] + sums[3]);
-}
-
 Equations::Equations(std::size_t terms) : terms_(terms), width_((terms + 1 + 3) / 4 * 4) {
   for (std::size_t i = 0; i < terms; ++i) {
     rows_.push_back(size_ - rowStart(i));

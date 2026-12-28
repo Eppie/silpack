@@ -40,7 +40,4 @@ class Equations {
   std::vector<float> scratch_;
 };
 
-/// The sum of the products of two arrays. The size must be a multiple of 4.
-float dotProduct(const float* a, const float* b, std::size_t size);
-
 }  // namespace silpack::xray

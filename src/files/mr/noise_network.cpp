@@ -85,13 +85,7 @@ void toChances(std::span<float> values) {
   }();
   smooth(values);
   for (std::size_t i = 0; i < values.size(); ++i) values[i] += prior[i];
-  const float highest = *std::max_element(values.begin(), values.end());
-  float total = 0.0f;
-  for (float& value : values) {
-    value = exponential(std::max(value - highest, -60.0f));
-    total += value;
-  }
-  for (float& value : values) value /= total;
+  silpack::toChances(values, 60.0f);
 }
 
 }  // namespace
