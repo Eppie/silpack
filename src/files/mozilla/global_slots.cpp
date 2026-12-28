@@ -138,12 +138,9 @@ void GlobalSlots::score(const Load& load, std::span<const Hint> guesses) {
                           hashOf({call, predicted, count}),
                           hashOf({call, count, gap <= load.sinceStart})});
   };
-  myTeam().run(candidates_.size() * slotScores_.kTime, [&](std::size_t share, std::size_t shares) {
-    const Range some = shareOf(candidates_.size(), share, shares, 4);
-    for (std::size_t i = some.begin; i < some.end; ++i) score(static_cast<uint32_t>(i));
-    slotScores_.addWeights(some);
-  });
-  if (!candidates_.empty()) slotChances_ = slotScores_.probabilities(1, candidates_.size());
+  if (candidates_.empty()) return;
+  slotScores_.scoreAll(candidates_.size(), 0, score);
+  slotChances_ = slotScores_.probabilities(1);
 }
 
 std::span<const float> GlobalSlots::forecast(uint32_t prefix) {

@@ -200,20 +200,12 @@ std::span<const float> CodeCoder::forecastOffset() {
                          hashOf({family, offset, previousDelta_[b]})},
                         interaction);
   };
-  constexpr std::size_t kOffsets = 64;
-  constexpr std::size_t kTime = decltype(offsetScores_)::kTime + decltype(offsetMatch_)::kTime;
-  myTeam().run(kOffsets * kTime, [&](std::size_t share, std::size_t shares) {
-    const Range some = shareOf(kOffsets, share, shares, 4);
-    for (std::size_t i = some.begin; i < some.end; ++i) score(static_cast<uint32_t>(i));
-    offsetScores_.addWeights(some);
-  });
-  offsetChances_ = offsetScores_.probabilities(4);
-  return offsetChances_;
+  offsetScores_.scoreAll(64, offsetMatch_.kTime, score);
+  return offsetScores_.probabilities(4);
 }
 
 void CodeCoder::learnOffset(uint32_t value) {
-  offsetScores_.learn(value, 0.15f);
-  offsetMatch_.learn(offsetChances_, value);
+  offsetMatch_.learnWith(offsetScores_, value, 0.15f);
   const uint32_t offset = (uint32_t{current_.units[3]} << 8) | value;
   // A memory instruction now names the base first. Remember the stride
   // on that base and the field accessed with the data register.

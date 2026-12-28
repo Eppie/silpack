@@ -70,7 +70,6 @@ class RegisterForecast {
   std::uint32_t previousWrite_ = 0;
   FieldScores<kCount, 68> scores_;
   FieldMatch<kCount> match_;
-  std::span<const float> chances_;
   Roles roles_;
   std::uint32_t lastRead_ = 0;
   std::uint32_t lastTemp_ = 0;

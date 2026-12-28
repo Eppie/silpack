@@ -201,7 +201,6 @@ class CodeCoder {
   std::array<Offset, 1024> offsets_{};
   FieldScores<64, 44> offsetScores_;
   FieldMatch<64> offsetMatch_;
-  std::span<const float> offsetChances_;
   std::span<const float> forecastOffset();
   void learnOffset(std::uint32_t value);
 

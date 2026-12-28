@@ -43,9 +43,9 @@ void IdentifierForecast::choose(const text::TextState& state, std::size_t settin
   match_.ask({setting, c.previous, c.earlier, c.before, place, two, c.shape, c.first, c.bracket,
               code.previous(1), code.previous(2), code.argument(), code.depth(), code.previousFirstToken(),
               hashOf({c.previous, c.before}), code.previousIndent()});
-  const auto score = [&](std::size_t i) {
+  const auto score = [&](uint32_t i) {
     const Word& w = words_[i];
-    const auto rank = std::min(i, std::size_t{20});
+    const uint64_t rank = std::min(i, 20u);
     const auto age = static_cast<uint64_t>(std::bit_width(c.clock - w.clock));
     const auto width = std::min(w.length, std::size_t{15});
     const auto frequency = static_cast<uint64_t>(std::bit_width(w.frequency));
@@ -55,7 +55,7 @@ void IdentifierForecast::choose(const text::TextState& state, std::size_t settin
     const float extra = match_.offer(
         i, {rank, age, width, frequency, w.name, w.previous, w.kind, w.setting, w.before, w.after, local,
             same, w.first == c.first, w.bracket == c.bracket, w.shape, w.name == c.first});
-    scores_.score(static_cast<uint32_t>(i),
+    scores_.score(i,
                   {rank,
                    hashOf({place, rank}),
                    hashOf({place, w.before}),
@@ -85,12 +85,8 @@ void IdentifierForecast::choose(const text::TextState& state, std::size_t settin
                    hashOf({same, c.first == w.first, c.bracket == w.bracket, local})},
                   extra);
   };
-  myTeam().run(count_ * (scores_.kTime + match_.kTime), [&](std::size_t share, std::size_t shares) {
-    const Range some = shareOf(count_, share, shares, 4);
-    for (std::size_t i = some.begin; i < some.end; ++i) score(i);
-    scores_.addWeights(some);
-  });
-  weights_ = scores_.probabilities(1, count_);
+  scores_.scoreAll(count_, match_.kTime, score);
+  weights_ = scores_.probabilities(1);
 }
 
 void IdentifierForecast::remember(std::size_t end, uint8_t delimiter) {
@@ -101,8 +97,7 @@ void IdentifierForecast::remember(std::size_t end, uint8_t delimiter) {
   std::size_t i = 0;
   while (i < count_ && words_[i].name != current_.name) ++i;
   if (i < count_) {
-    scores_.learn(static_cast<uint32_t>(i));
-    match_.learn(weights_, static_cast<uint32_t>(i));
+    match_.learnWith(scores_, static_cast<uint32_t>(i), 0.1f);
     current_.frequency += words_[i].frequency;
   } else if (count_ < kCandidates) {
     ++count_;

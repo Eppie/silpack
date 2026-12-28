@@ -343,17 +343,12 @@ void PictureCoder::codePixels(GifFrame& frame) {
                        hashOf({panel, color, q2})},
                       extra);
       };
-      myTeam().run(active * (scores_.kTime + match_.kTime), [&](std::size_t share, std::size_t shares) {
-        const Range some = shareOf(active, share, shares, 4);
-        for (std::size_t i = some.begin; i < some.end; ++i) score(static_cast<uint32_t>(i));
-        scores_.addWeights(some);
-      });
-      const std::array<std::span<const float>, 1> forecasts = {scores_.probabilities(1, active)};
+      scores_.scoreAll(active, match_.kTime, score);
+      const std::array<std::span<const float>, 1> forecasts = {scores_.probabilities(1)};
       model_.begin(contexts, hints, aspects, forecasts);
       const auto pixel =
           static_cast<std::uint8_t>(coder_.codePossible(model_, frame.pixels[place], possible));
-      scores_.learn(pixel);
-      match_.learn(forecasts[0], pixel);
+      match_.learnWith(scores_, pixel, 0.1f);
       if (panel) {
         ++first[pixel];
         ++second[pixel];

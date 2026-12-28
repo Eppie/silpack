@@ -325,18 +325,10 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
                    hashOf({dest, g, reg.base, uses})},
                   interaction);
   };
-  myTeam().run(kCount * (scores_.kTime + match_.kTime), [&](std::size_t share, std::size_t shares) {
-    const Range some = shareOf(kCount, share, shares, 4);
-    for (std::size_t r = some.begin; r < some.end; ++r) score(static_cast<uint32_t>(r));
-    scores_.addWeights(some);
-  });
-  chances_ = scores_.probabilities(f.isOperand ? 8 : 1);
-  return chances_;
+  scores_.scoreAll(kCount, match_.kTime, score);
+  return scores_.probabilities(f.isOperand ? 8 : 1);
 }
 
-void RegisterForecast::learn(uint32_t actual) {
-  scores_.learn(actual, 0.15f);
-  match_.learn(chances_, actual);
-}
+void RegisterForecast::learn(uint32_t actual) { match_.learnWith(scores_, actual, 0.15f); }
 
 }  // namespace silpack::mozilla
