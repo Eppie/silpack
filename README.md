@@ -114,8 +114,9 @@ and check the result without creating archives, pass one or more inputs to the t
 build/silpack_tests ../xml ../nci
 ```
 
-To compress the corpus one file at a time and see the size and speed of each, run
-`./benchmark.sh`. It looks for the corpus in the parent directory or in `~/silesia`.
+To compress and decompress the corpus one file at a time, run `./benchmark.sh`. It shows the
+size and both times of each file, and checks that the file comes back unchanged. It looks for
+the corpus in the parent directory or in `~/silesia`.
 Use `-c` for another directory, `-o` to keep the archives, and name files to run only those.
 
 To reproduce the total and check each decoded file against the original, run
@@ -273,6 +274,8 @@ the archive.
 A `SequenceNetwork` leaves its training to an `Assistant`, unless the network is so small
 that its own thread can do it quickly. Either way, the new weights come into use one training
 window later, however long the training takes, so this does not depend on the computer either.
+When a model has several networks that don't depend on each other, `Assistant::together` runs
+them at the same time.
 
 ### `xml`
 
