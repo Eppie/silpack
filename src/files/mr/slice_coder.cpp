@@ -6,6 +6,7 @@
 #include <cmath>
 
 #include "core/model/logistic.h"
+#include "core/team.h"
 
 namespace silpack::mr {
 namespace {
@@ -18,6 +19,14 @@ constexpr std::array<LocalLeastSquares::Options, 5> kFits = {{
     {.neighbors = 50, .fade = 0.90f, .shareOfPast = 0.3f},
     {.neighbors = 80, .fade = 0.90f, .shareOfPast = 0.3f},
 }};
+
+constexpr std::size_t kFitTime = 12000;  // roughly how many nanoseconds all of them need for a pixel
+
+/// Which fits a thread does. The last ones take by far the longest, so each gets a thread first.
+Range fitsOf(std::size_t share, std::size_t shares) {
+  const std::size_t end = kFits.size() - share;
+  return {share + 1 == shares ? 0 : end - 1, end};
+}
 
 constexpr std::size_t kLessons = 14'500;
 constexpr std::size_t kBlankNeighbors = 24;  // a pixel is blank if this many before it are 0
@@ -160,9 +169,14 @@ std::uint32_t SliceCoder::codeBlank(std::uint32_t value, std::size_t x) {
 std::uint32_t SliceCoder::codePixel(std::uint32_t value, std::size_t y, std::size_t x, const Origin& origin) {
   const float* const at = network_.pixel(y, x);
   const WaveForecaster::Forecasts waves = waves_.predict(at, origin);
+  std::array<float, kFits.size()> fitted;
+  myTeam().run(kFitTime, [&](std::size_t share, std::size_t shares) {
+    const auto [begin, end] = fitsOf(share, shares);
+    for (std::size_t i = begin; i < end; ++i) fitted[i] = fits_[i].predict(at, x, waves);
+  });
   float averageError = 0.0f;
   for (std::size_t i = 0; i < records_.size(); ++i) {
-    const float forecast = i < waves.size() ? waves[i] : fits_[i - waves.size()].predict(at, x, waves);
+    const float forecast = i < waves.size() ? waves[i] : fitted[i - waves.size()];
     forecasts_[i] = records_[i].note(std::clamp(forecast, -0.4f, static_cast<float>(limit_ - 1)), y, x);
     averageError += forecasts_[i].error;
   }
@@ -178,10 +192,13 @@ std::uint32_t SliceCoder::codePixel(std::uint32_t value, std::size_t y, std::siz
   const auto pixel = static_cast<float>(value);
   network_.learn(pixel);
   for (Record& record : records_) record.learn(pixel, y, x);
-  for (std::size_t i = 0; i < fits_.size(); ++i) {
-    const float error = forecasts_[waves.size() + i].error;
-    fits_[i].learn(x, pixel, 1.0f / (error * error + 0.4f));
-  }
+  myTeam().run(kFitTime / 2, [&](std::size_t share, std::size_t shares) {
+    const auto [begin, end] = fitsOf(share, shares);
+    for (std::size_t i = begin; i < end; ++i) {
+      const float error = forecasts_[waves.size() + i].error;
+      fits_[i].learn(x, pixel, 1.0f / (error * error + 0.4f));
+    }
+  });
   return value;
 }
 

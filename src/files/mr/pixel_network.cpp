@@ -13,9 +13,9 @@ constexpr std::size_t kNeighbors = 80;
 constexpr std::size_t kNeighborErrors = 48;
 constexpr std::size_t kWidth = 192;
 
-constexpr std::size_t kThreads = 2;  // besides the one that codes. Any number gives the same result
 constexpr std::size_t kBatchesPerRow = 10;
 constexpr std::size_t kShards = 8;
+constexpr std::size_t kThreads = kShards;  // besides the one that codes. Any number gives the same result
 constexpr std::size_t kShardSize = 64;
 constexpr std::size_t kMinExamples = 200;
 constexpr std::size_t kRecent = 20000;  // half the examples are picked from this many recent ones
