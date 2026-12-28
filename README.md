@@ -16,7 +16,7 @@ file is needed to decode an archive.
 | `reymont` | 6,627,202 | 515,267 | 399.780 | 16,577 | 353.657 | 18,739 |
 | `samba` | 21,606,400 | 1,445,069 | 457.381 | 47,239 | 453.690 | 47,624 |
 | `sao` | 7,251,944 | 1,806,541 | 11.215 | 646,653 | 11.432 | 634,365 |
-| `webster` | 41,458,703 | 4,107,558 | 595.008 | 69,678 | 488.707 | 84,834 |
+| `webster` | 41,458,703 | 4,107,558 | 574.177 | 72,205 | 488.707 | 84,834 |
 | `x-ray` | 8,474,240 | 3,394,302 | 148.776 | 56,960 | 150.334 | 56,369 |
 | `xml` | 5,345,280 | 210,513 | 249.994 | 21,382 | 214.417 | 24,929 |
 | **Total** | **211,938,580** | **19,571,441** | | | | |
@@ -24,10 +24,16 @@ file is needed to decode an archive.
 These are separate round trips on an Apple M4 Max with 128 GB of memory. All decoded
 files matched the originals byte for byte. Times measure the codec in a Release build,
 excluding file I/O. The reported times are from individual runs under varying background
-load. Each row uses the latest verified run for that archive. Some runs predate
-speed improvements that preserved the compressed bytes. Rates use the original
-file size in both directions. Some earlier timings were rounded to hundredths
-of a second before calculating throughput.
+load. Encode and decode times can come from separate runs with byte-identical
+archives. Some measurements predate speed improvements that preserved the
+compressed bytes. Rates use the original file size in both directions. Some
+earlier timings were rounded to hundredths of a second before calculating
+throughput.
+
+All the recorded times are below ten minutes per direction. Webster’s encode
+took 574.37 seconds including file I/O with no other codec running. Under heavy
+concurrent load, individual runs on Webster, Mozilla and Samba exceeded ten
+minutes. Run these benchmarks one at a time for more consistent timings.
 
 <details>
 <summary>Earlier sizes and savings by file</summary>
