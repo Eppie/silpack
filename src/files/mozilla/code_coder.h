@@ -13,22 +13,13 @@
 #include "core/model/sequence_network.h"
 #include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/mozilla/branches.h"
 #include "files/mozilla/field_match.h"
 #include "files/mozilla/field_scores.h"
+#include "files/mozilla/global_slots.h"
 #include "files/mozilla/register_forecast.h"
 
 namespace silpack::mozilla {
-
-// What a slot of the global offset table stands for. Code reaches everything outside its own
-// library through these.
-struct GlobalSlot {
-  /// The same for the same name in all libraries. Slots without a name have numbers from
-  /// kUnnamed up, in order.
-  std::uint32_t identity = 0;
-  std::uint64_t value = 0;
-  std::uint64_t owner = 0;  // a hash of the class that the name belongs to
-  static constexpr std::uint32_t kUnnamed = 0xF000;
-};
 
 // A symbol for a procedure.
 struct CodeFunction {
@@ -108,14 +99,6 @@ class CodeCoder {
     std::size_t callee = 0;      // the number of the procedure that it calls, or 0
   };
 
-  // A procedure that code in the same library may call directly.
-  struct Callee {
-    std::uint64_t address = 0;
-    std::uint32_t entry = 0;         // where calls go, relative to the start, in instructions
-    bool isComing = false;           // then the address is not known yet
-    std::vector<std::size_t> calls;  // those that have to be completed when it is
-  };
-
   // The last place where the latest instructions occurred before.
   struct Match {
     std::size_t minLength = 0;
@@ -146,6 +129,7 @@ class CodeCoder {
   };
 
   void codeStart();
+  void codeProcedureSymbols();
   std::size_t codeOtherFunction(std::size_t number, bool wasSkipped);
   void beginProcedure();
   std::uint32_t codeWord(std::uint32_t word);
@@ -220,28 +204,9 @@ class CodeCoder {
   std::span<const float> forecastOffset();
   void learnOffset(std::uint32_t value);
 
-  static constexpr std::size_t kCandidates = 96;
-  struct SlotUse {
-    std::uint32_t reg = 32;
-    std::size_t latest = 0, count = 0;
-    bool included = false;
-  };
-  std::vector<SlotUse> slotUse_;
-  std::vector<std::size_t> recentSlots_;
-  std::vector<std::size_t> candidates_;
-  FieldScores<kCandidates, 24> slotScores_;
-  std::span<const float> slotChances_;
-  std::array<float, kValues> slotForecast_{};
-  void chooseSlots(std::uint32_t a, std::span<const Hint> guesses, std::uint64_t owner);
-  std::span<const float> forecastSlot(Unit unit);
-  void rememberSlot(std::uint32_t id, std::uint32_t reg);
-  // The symbol table says which slot identities can occur in the library.
-  using Prefixes = std::array<bool, 512>;
-  std::vector<Prefixes> possible_;
-
+  GlobalSlots slots_;
   CodeSection* section_ = nullptr;
-  std::unordered_map<std::uint32_t, std::uint32_t> slotOf_;  // by identity
-  std::uint64_t address_ = 0;                                // of the current instruction
+  std::uint64_t address_ = 0;  // of the current instruction
 
   std::vector<Past> history_;
   Past current_;
@@ -261,16 +226,11 @@ class CodeCoder {
   std::size_t previousLength_ = 0;  // of the last procedure, in instructions
   std::uint64_t method_ = 0;        // of the current procedure, or 0
 
-  // Procedures are numbered in the order in which they turn up. Number 0 is not used.
-  std::vector<Callee> callees_;
-  std::vector<std::size_t> called_;    // those called before, the latest first
-  std::vector<std::size_t> uncalled_;  // those not called yet, in order
-  std::vector<std::size_t> coming_;    // those that calls refer to, but that have not come up
+  CallTargets calls_;
   std::uint64_t recentRanks_ = 0;
   std::uint64_t recentEntries_ = 0;
   std::uint64_t calledHere_ = 0;
-  bool isCalled_ = false;  // whether there were calls to the current procedure before it
-  std::unordered_map<std::uint64_t, std::size_t> calleeAfter_;  // by situation
+  bool isCalled_ = false;         // whether there were calls to the current procedure before it
   std::size_t libraryStart_ = 0;  // where the current library starts in history_
 
   std::vector<std::size_t> pending_;  // branches to places that have not come up yet
@@ -278,12 +238,6 @@ class CodeCoder {
   std::array<std::uint64_t, kRegisters> values_{};        // hash of how the contents came about
   std::array<std::uint32_t, kRegisters> lastConstant_{};  // the last one used with the register
   std::unordered_map<std::uint32_t, std::uint64_t> stack_;
-  std::array<std::uint32_t, 3> lastSlots_{};
-  std::vector<char> isUsed_;       // for each slot: whether the code has used it
-  std::size_t lastFirstUse_ = 0;   // the slot that was used for the first time most recently
-  std::size_t lastLocalSlot_ = 0;  // the same for those without a name
-  std::uint32_t firstUses_ = 0;    // whether the latest ones were next to each other
-  std::unordered_map<std::uint64_t, std::array<std::uint32_t, 4>> slotsAfter_;  // by situation
   bool calleeIsKnown_ = false;  // whether the procedure register comes from a global slot
   std::uint32_t frameSize_ = 0;
   std::size_t sinceStart_ = 0;  // instructions since the start of the procedure

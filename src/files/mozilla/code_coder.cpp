@@ -1,7 +1,6 @@
 #include "files/mozilla/code_coder.h"
 
 #include <algorithm>
-#include <bit>
 
 #include "core/hash.h"
 #include "files/mozilla/alpha.h"
@@ -28,31 +27,13 @@ CodeCoder::CodeCoder(SymbolCoder& coder) : coder_(coder) {
 
 void CodeCoder::code(CodeSection& section) {
   section_ = &section;
-  slotOf_.clear();
-  slotUse_.assign(section.slots.size(), {});
-  recentSlots_.clear();
-  possible_.assign(257, {});
-  const auto allow = [&](uint32_t id) {
-    for (uint32_t high = (id >> 8) + 256; high; high >>= 1) possible_[256][high] = true;
-    for (uint32_t low = (id & 255) + 256; low; low >>= 1) possible_[id >> 8][low] = true;
-  };
-  allow(0xFFFF);
-  for (const auto& slot : section.slots) allow(slot.identity & 0xFFFF);
-  for (std::size_t i = 0; i < section.slots.size(); ++i)
-    slotOf_.emplace(section.slots[i].identity, static_cast<uint32_t>(i));
-  isUsed_.assign(std::max<std::size_t>(section.slots.size(), 1), 0);
-  lastFirstUse_ = 0;
-  lastLocalSlot_ = 0;
+  slots_.beginLibrary(section.slots);
   pending_.clear();
   nextProcedure_ = 0;
   nextFunction_ = 0;
   lastFunction_ = 0;
   method_ = 0;
-  callees_.assign(1, {});
-  called_.clear();
-  uncalled_.clear();
-  coming_.clear();
-  calleeAfter_.clear();
+  calls_.beginLibrary();
   libraryStart_ = history_.size();
   address_ = section.address;
   for (uint32_t& word : section.words) {
@@ -110,6 +91,7 @@ void CodeCoder::initializeModel(Unit unit, std::size_t hintCount, std::size_t fo
 
 uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hints) {
   const bool slotField = unit == kSlotHigh || unit == kSlotLow;
+  const uint32_t slotPrefix = unit == kSlotLow ? current_.units[3] : GlobalSlots::kNoPrefix;
   const bool useFieldNetwork = unit <= kLowByte || unit == kResolved || unit == kForward;
   const bool registerField =
       unit == kFirstRegister || unit == kSecondRegister || unit == kOperand || unit == kResult;
@@ -129,7 +111,7 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
   if (useFieldNetwork)
     forecasts[0] = forecast(unit);
   else if (slotField)
-    forecasts[0] = forecastSlot(unit);
+    forecasts[0] = slots_.forecast(slotPrefix);
   if (unit == kOperation) forecasts[1] = forecastOperation();
   if (scoreRegister) forecasts[1] = forecastRegister(unit);
   if (offsetField) forecasts[1] = forecastOffset();
@@ -142,7 +124,7 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
     model.begin(contexts_.values(), hints, aspects, predictions, fieldClues());
 
   if (slotField) {
-    value = coder_.codePossible(model, value, possible_[unit == kSlotHigh ? 256 : current_.units[3]]);
+    value = coder_.codePossible(model, value, slots_.possible(slotPrefix));
   } else {
     value = coder_.codeWith(model, value);
   }
@@ -190,67 +172,6 @@ uint32_t CodeCoder::codeWord(uint32_t word) {
   return result | b << 16 | function << 14 | codeJumpHint(field(word, 0, 14), function, b);
 }
 
-// A branch forward does not say where it leads. When the place comes up, it gets a label, and
-// then the branches that lead there are picked from those still pending. This is cheaper,
-// because labels are where one would expect them, such as behind another jump.
-void CodeCoder::codeLabels() {
-  if (pending_.empty()) return;
-  const std::size_t here = index();
-  const auto leadsHere = [&](std::size_t branch) {
-    return branch + 1 + field(section_->words[branch], 0, 21) == here;
-  };
-  const Past& last = past(1);
-  const uint64_t count = std::min<std::size_t>(pending_.size(), 6);
-  const uint64_t age = std::min<std::size_t>(here - pending_.back(), 63);
-  const uint32_t branch = section_->words[pending_.back()] >> 21;
-
-  contexts_.start({kLabel});
-  contexts_.add({last.operation});
-  contexts_.add({operations_[2], here % 4});
-  contexts_.add({count, age});
-  contexts_.add({count, last.operation, here % 4});
-  for (std::size_t length = 1; length <= 4; ++length) contexts_.add({all_[length]});
-  contexts_.add({age, last.operation});
-  contexts_.add({branch, age});
-  contexts_.add({operations_[3], here % 4});
-  contexts_.add({arguments_, std::min<std::size_t>(sinceCall_, 12)});
-  contexts_.add({branch, age, operations_[2]});
-  contexts_.add({last.operation, last.registers, branch});
-  current_.isLabel = static_cast<std::uint8_t>(codeUnit(kLabel, std::ranges::any_of(pending_, leadsHere)));
-  if (!current_.isLabel) return;
-
-  // Goes through the pending branches, latest first, in steps from one that leads here to the
-  // next. 0 ends the list.
-  constexpr uint32_t kFar = 15;
-  uint64_t found = 0;
-  for (std::size_t left = pending_.size(); left > 0;) {
-    std::size_t next = left;
-    while (next > 0 && !leadsHere(pending_[next - 1])) --next;
-    const auto step = static_cast<uint32_t>(next == 0 ? 0 : std::min<std::size_t>(left - next + 1, kFar));
-    const uint64_t waiting = std::min<std::size_t>(left, 16);
-    contexts_.start({kResolved, found});
-    contexts_.add({waiting});
-    contexts_.add({last.operation, waiting});
-    contexts_.add({operations_[2]});
-    contexts_.add({all_[2]});
-    contexts_.add({all_[3]});
-    contexts_.add({std::min<std::size_t>(here - pending_[left - 1], 64)});
-    contexts_.add({section_->words[pending_[left - 1]] >> 21, waiting});
-    contexts_.add({all_[2], waiting});
-    const uint32_t coded = codeUnit(kResolved, step);
-    if (coded == 0) break;
-    if (coded == kFar) {
-      left -= std::min<std::size_t>(left, kFar - 1);
-      continue;
-    }
-    left -= std::min<std::size_t>(left, coded);
-    if (found++ == 0) current_.resolved = static_cast<std::uint8_t>(coded);
-    uint32_t& word = section_->words[pending_[left]];
-    word = (word & ~0x1FFFFFu) | static_cast<uint32_t>(here - pending_[left] - 1);
-    pending_.erase(pending_.begin() + static_cast<std::ptrdiff_t>(left));
-  }
-}
-
 uint32_t CodeCoder::codeOperation(uint32_t operation) {
   const Past &p1 = past(1), &p2 = past(2);
   const uint64_t label = current_.isLabel + current_.resolved * 2u;
@@ -276,7 +197,7 @@ uint32_t CodeCoder::codeOperation(uint32_t operation) {
   contexts_.add({label, operations_[2]});
   contexts_.add({label, p1.operation, p1.registers});
   contexts_.add({arguments_, p1.operation});
-  contexts_.add({arguments_, call, lastSlots_[0]});
+  contexts_.add({arguments_, call, slots_.recent()[0]});
   contexts_.add({p1.operation, label, std::min<std::size_t>(pending_.size(), 2), place});
   contexts_.add({unread_[0], unread_[1], p1.operation});
   contexts_.add({values_[lastWritten_]});
@@ -407,192 +328,6 @@ uint32_t CodeCoder::codeOperand(uint32_t value, uint64_t kind, uint32_t a) {
   return codeUnit(kOperand, value);
 }
 
-uint32_t CodeCoder::codeBranch(uint32_t distance, uint32_t operation, uint32_t a) {
-  const Past& p1 = past(1);
-  const auto addAll = [&](uint64_t part) {
-    const uint64_t start = std::min<std::size_t>(sinceStart_, 20);
-    contexts_.add({part});
-    contexts_.add({part, a});
-    contexts_.add({part, p1.operation});
-    contexts_.add({part, operations_[2]});
-    contexts_.add({part, a, all_[1]});
-    contexts_.add({part, a, all_[2]});
-    contexts_.add({part, a, all_[3]});
-    contexts_.add({part, a, all_[4]});
-    contexts_.add({part, start});
-    contexts_.add({part, values_[a]});
-    contexts_.add({part, address_ % 16});
-    contexts_.add({part, operations_[3]});
-  };
-  if (operation == kBranchToProcedure) {
-    if (const auto coded = codeCall(distance)) return *coded;
-  } else {
-    constexpr uint32_t kFarthest = 0x2000;
-    const bool deferred =
-        distance > 0 && distance < kFarthest && index() + 1 + distance < section_->words.size();
-    contexts_.start({kForward, operation});
-    addAll(0);
-    if (codeUnit(kForward, deferred)) {
-      pending_.push_back(index());
-      return distance;
-    }
-  }
-  contexts_.start({kBranchHigh, operation});
-  addAll(0);
-  uint32_t coded = codeUnit(kBranchHigh, distance >> 16);
-  contexts_.start({kBranchMiddle, operation});
-  addAll(coded);
-  coded = coded << 8 | codeUnit(kBranchMiddle, field(distance, 8, 8));
-  contexts_.start({kBranchLow, operation});
-  addAll(coded);
-  return coded << 8 | codeUnit(kBranchLow, field(distance, 0, 8));
-}
-
-// Calls inside a library mostly go to procedures that were called before, and soon again. If a
-// procedure is still to come, the call is completed when it does.
-std::optional<uint32_t> CodeCoder::codeCall(uint32_t distance) {
-  constexpr uint32_t kNew = 0, kUncalled = 1, kFirstRank = 2, kElsewhere = 255;
-  constexpr uint32_t kMaxRank = kElsewhere - kFirstRank - 1;
-  constexpr uint32_t kMaxEntry = 3;
-  constexpr uint32_t kEntryUnit =
-      2;  // procedures that have to set up the global pointer do so in 4 instructions
-
-  // Finds out how to describe the call. This is only of use to the compressor.
-  const uint64_t target = address_ + 4 + 4 * signExtend(distance, 21);
-  const auto& procedures = section_->procedures;
-  const auto after = std::ranges::upper_bound(procedures, target);
-  const uint64_t start = after == procedures.begin() ? 0 : *(after - 1);
-  uint32_t entry = static_cast<uint32_t>(std::min<uint64_t>((target - start) / 4, 0xFFFF));
-  const auto isTarget = [&](std::size_t number) { return callees_[number].address == start; };
-  uint32_t choice = kElsewhere;
-  uint32_t age = 0;
-  if (start != 0 && entry % kEntryUnit == 0 && entry / kEntryUnit <= kMaxEntry) {
-    const auto rank = static_cast<std::size_t>(std::ranges::find_if(called_, isTarget) - called_.begin());
-    const auto uncalled = std::ranges::find_if(uncalled_, isTarget);
-    if (rank < called_.size()) {
-      if (rank < kMaxRank) choice = static_cast<uint32_t>(rank) + kFirstRank;
-    } else if (uncalled != uncalled_.end()) {
-      age = static_cast<uint32_t>(uncalled_.end() - uncalled) - 1;
-      if (age < 0xFFFF) choice = kUncalled;
-    } else if (start > address_ && coming_.size() < kElsewhere) {
-      choice = kNew;
-    }
-  }
-
-  const Past& last = past(1);
-  const std::size_t previous = called_.empty() ? 0 : called_.front();
-  const std::array<uint64_t, 4> situations = {hashOf({all_[2], libraryStart_}), hashOf({all_[1], previous}),
-                                              hashOf({arguments_, last.operation}),
-                                              hashOf({previous, last.operation, arguments_})};
-  std::array<Hint, kMatches> hints;
-  for (std::size_t i = 0; i < kMatches; ++i) {
-    std::size_t guess = 0;
-    if (matches_[i ^ 1].position > libraryStart_) guess = history_[matches_[i ^ 1].position].callee;
-    if (guess == 0) {
-      const auto found = calleeAfter_.find(situations[i]);
-      if (found != calleeAfter_.end()) guess = found->second;
-    }
-    const auto rank = static_cast<std::size_t>(std::ranges::find(called_, guess) - called_.begin());
-    if (guess != 0 && rank < kMaxRank)
-      hints[i] = {static_cast<uint32_t>(rank) + kFirstRank, std::min<std::size_t>(rank, 63)};
-  }
-  contexts_.start({kCallee});
-  contexts_.add({recentRanks_ & 0xFF});
-  contexts_.add({last.operation, arguments_});
-  contexts_.add({recentRanks_ & 0xFFFF});
-  contexts_.add({previous});
-  contexts_.add({previous, arguments_});
-  contexts_.add({arguments_, std::min<std::size_t>(sinceCall_, 12)});
-  contexts_.add({all_[2]});
-  contexts_.add({coming_.size(), std::min<std::size_t>(called_.size(), 20)});
-  contexts_.add({method_ != 0, recentRanks_ & 0xFF});
-  choice = codeUnit(kCallee, choice, hints);
-  recentRanks_ = recentRanks_ << 8 | choice;
-  if (choice == kElsewhere) return std::nullopt;
-
-  std::size_t number = 0;
-  if (choice == kNew) {
-    number = callees_.size();
-    callees_.push_back({.address = start, .isComing = true, .calls = {}});
-    coming_.push_back(number);
-  } else if (choice == kUncalled) {
-    const auto codeAge = [&](uint32_t byte, uint64_t part) {
-      contexts_.start({kRare, kCallee, part});
-      contexts_.add({0});
-      contexts_.add({all_[1]});
-      contexts_.add({last.operation});
-      contexts_.add({uncalled_.size()});
-      return codeUnit(kRare, byte);
-    };
-    const uint32_t high = codeAge(age >> 8, 0x100);
-    age = high << 8 | codeAge(age & 0xFF, high);
-    if (age >= uncalled_.size()) return 0;  // only if the input is damaged
-    const auto place = uncalled_.end() - 1 - static_cast<std::ptrdiff_t>(age);
-    number = *place;
-    uncalled_.erase(place);
-  } else {
-    if (choice - kFirstRank >= called_.size()) return 0;
-    const auto place = called_.begin() + static_cast<std::ptrdiff_t>(choice - kFirstRank);
-    number = *place;
-    called_.erase(place);
-  }
-  called_.insert(called_.begin(), number);
-  for (const uint64_t situation : situations) calleeAfter_[situation] = number;
-  current_.callee = number;
-
-  Callee& callee = callees_[number];
-  contexts_.start({kEntry});
-  contexts_.add({callee.entry, choice < kFirstRank ? choice : kFirstRank});
-  contexts_.add({number});
-  contexts_.add({callee.entry, recentEntries_ & 0xFF, choice < kFirstRank ? choice : kFirstRank});
-  entry = codeUnit(kEntry, entry / kEntryUnit);
-  recentEntries_ = recentEntries_ << 2 | entry;
-  callee.entry = entry + 1;
-  if (callee.isComing) {
-    callee.calls.push_back(index());
-    return entry * kEntryUnit;  // the rest is added when the procedure comes up
-  }
-  return static_cast<uint32_t>((callee.address + 4 * uint64_t{entry} * kEntryUnit - address_ - 4) / 4) &
-         0x1FFFFF;
-}
-
-/// At the start of a procedure: completes the calls that were waiting for it.
-void CodeCoder::codeCalledHere() {
-  std::size_t number = 0;
-  if (!coming_.empty()) {
-    const auto found =
-        std::ranges::find_if(coming_, [&](std::size_t i) { return callees_[i].address == address_; });
-    contexts_.start({kCalledHere});
-    contexts_.add({coming_.size()});
-    contexts_.add({functionChoices_ & 15});
-    contexts_.add({functionChoices_ & 15, std::min<std::size_t>(coming_.size(), 4)});
-    contexts_.add({calledHere_ & 0xFF, std::min<std::size_t>(coming_.size(), 4)});
-    const uint32_t choice = codeUnit(kCalledHere, static_cast<uint32_t>(coming_.end() - found));
-    calledHere_ = calledHere_ << 2 | std::min(choice, 3u);
-    if (choice > 0 && choice <= coming_.size()) {
-      const auto place = coming_.end() - static_cast<std::ptrdiff_t>(choice);
-      number = *place;
-      coming_.erase(place);
-    }
-  }
-  isCalled_ = number != 0;
-  if (!isCalled_) {
-    uncalled_.push_back(callees_.size());
-    callees_.push_back({.address = address_, .calls = {}});
-    return;
-  }
-  Callee& callee = callees_[number];
-  callee.address = address_;
-  callee.isComing = false;
-  for (const std::size_t call : callee.calls) {
-    uint32_t& word = section_->words[call];
-    const uint64_t from = section_->address + 4 * call + 4;
-    word =
-        (word & ~0x1FFFFFu) | (field(word, 0, 21) + static_cast<uint32_t>((address_ - from) / 4)) % 0x200000;
-  }
-  callee.calls.clear();
-}
-
 /// Codes whether something is as it almost always is.
 bool CodeCoder::codeExpected(bool isExpected, uint64_t about) {
   contexts_.start({kExpected, about});
@@ -670,200 +405,6 @@ uint32_t CodeCoder::codePointerPart(uint32_t value, uint32_t operation, uint32_t
   return ((high << 8 | codeByte(difference & 0xFF, high)) + expected) & 0xFFFF;
 }
 
-// A first use tends to be near the last first use. Repeated references tend to
-// be to a few recent slots. Estimate both probabilities together, using the symbol's
-// identity in other libraries too.
-void CodeCoder::chooseSlots(uint32_t a, std::span<const Hint> guesses, uint64_t owner) {
-  candidates_.clear();
-  const auto& slots = section_->slots;
-  const auto add = [&](std::size_t i) {
-    if (i < slots.size() && candidates_.size() < kCandidates && !slotUse_[i].included) {
-      slotUse_[i].included = true;
-      candidates_.push_back(i);
-    }
-  };
-  for (const auto& guess : guesses) {
-    if (!guess.value) continue;
-    const auto found = slotOf_.find(*guess.value);
-    if (found != slotOf_.end()) add(found->second);
-  }
-  for (std::size_t delta = 1; delta <= 8; ++delta) {
-    add(lastFirstUse_ + delta);
-    add(lastFirstUse_ - delta);
-    add(lastLocalSlot_ + delta);
-  }
-  for (const std::size_t slot : recentSlots_) add(slot);
-  const bool call = a == kProcedure;
-  for (uint32_t i = 0; i < candidates_.size(); ++i) {
-    const std::size_t pos = candidates_[i];
-    const auto& slot = slots[pos];
-    const auto& use = slotUse_[pos];
-    const bool local = slot.identity >= GlobalSlot::kUnnamed;
-    const auto id = slot.identity;
-    const uint64_t gap = index() - use.latest;
-    const uint64_t age = use.count ? std::min<std::size_t>(gap, 20) : 21;
-    const uint64_t level = use.count ? static_cast<uint64_t>(std::bit_width(gap)) : 30;
-    const uint64_t count = static_cast<uint64_t>(std::bit_width(use.count));
-    const uint64_t distance = pos - (local ? lastLocalSlot_ : lastFirstUse_);
-    const uint64_t near = distance + 16 <= 32 ? distance + 16 : 33;
-    const uint64_t predicted = id == guesses[0].value   ? 1
-                               : id == guesses[1].value ? 2
-                               : id == guesses[2].value ? 3
-                               : id == guesses[3].value ? 4
-                                                        : 0;
-    slotScores_.score(i, {hashOf({id, call}),
-                          hashOf({a, use.reg, local}),
-                          hashOf({predicted, firstUses_ & 15, call}),
-                          hashOf({call, local, near, count == 0}),
-                          hashOf({call, level, count}),
-                          hashOf({call, age}),
-                          hashOf({call, slot.owner == owner, owner == 0}),
-                          hashOf({call, local, level}),
-                          hashOf({id, arguments_}),
-                          hashOf({id, lastSlots_[0]}),
-                          hashOf({id, lastSlots_[1]}),
-                          hashOf({id, values_[16]}),
-                          hashOf({id, values_[17]}),
-                          hashOf({id, past(1).operation}),
-                          hashOf({id, all_[1]}),
-                          hashOf({id, method_}),
-                          hashOf({call, local, use.reg == a, count}),
-                          hashOf({predicted, age}),
-                          hashOf({call, age, arguments_}),
-                          hashOf({id, use.reg}),
-                          hashOf({call, near, level}),
-                          hashOf({predicted, call, use.reg == a}),
-                          hashOf({call, predicted, count}),
-                          hashOf({call, count, gap <= sinceStart_})});
-  }
-  if (!candidates_.empty()) slotChances_ = slotScores_.probabilities(1, candidates_.size());
-}
-
-std::span<const float> CodeCoder::forecastSlot(Unit unit) {
-  slotForecast_.fill(0.0f);
-  for (std::size_t i = 0; i < candidates_.size(); ++i) {
-    const auto id = section_->slots[candidates_[i]].identity & 0xFFFF;
-    if (unit == kSlotHigh) {
-      slotForecast_[id >> 8] += slotChances_[i];
-    } else if (id >> 8 == current_.units[3]) {
-      slotForecast_[id & 0xFF] += slotChances_[i];
-    }
-  }
-  return slotForecast_;
-}
-
-void CodeCoder::rememberSlot(uint32_t id, uint32_t reg) {
-  for (uint32_t i = 0; i < candidates_.size(); ++i) {
-    const std::size_t pos = candidates_[i];
-    slotUse_[pos].included = false;
-    if (section_->slots[pos].identity == id) slotScores_.learn(i, 0.15f);
-  }
-  const auto found = slotOf_.find(id);
-  if (found == slotOf_.end()) return;
-  const std::size_t pos = found->second;
-  SlotUse& use = slotUse_[pos];
-  use.reg = reg;
-  ++use.count;
-  use.latest = index();
-  if (use.count > 1) std::erase(recentSlots_, pos);
-  recentSlots_.insert(recentSlots_.begin(), pos);
-  if (recentSlots_.size() > kCandidates) recentSlots_.pop_back();
-}
-
-uint32_t CodeCoder::codeSlot(uint32_t value, uint32_t a) {
-  constexpr uint32_t kNoSlot = 0xFFFF;
-  const auto& slots = section_->slots;
-  const uint64_t offset = section_->globalPointer + signExtend(value, 16) - section_->slotsAddress;
-  const bool isSlot = offset % 8 == 0 && offset / 8 < slots.size();
-  const uint32_t identity = isSlot ? slots[offset / 8].identity : kNoSlot;
-
-  // The slots are roughly in the order in which the linker came across them, or the other way
-  // round. So where the code uses one for the first time, it is often next to the previous such one.
-  constexpr std::size_t kGuesses = 4;
-  std::array<Hint, kGuesses> guesses;
-  const bool isCall = a == kProcedure;
-  const auto isUnused = [&](std::size_t slot) { return slot < slots.size() && !isUsed_[slot]; };
-  const std::size_t recent = (firstUses_ & 63) + 64 * isCall;
-  if (isUnused(lastFirstUse_ + 1)) guesses[0] = {slots[lastFirstUse_ + 1].identity, recent};
-  if (isUnused(lastFirstUse_ - 1)) guesses[1] = {slots[lastFirstUse_ - 1].identity, recent};
-  if (isUnused(lastLocalSlot_ + 1)) guesses[2] = {slots[lastLocalSlot_ + 1].identity, recent};
-  // Otherwise, the same names follow each other in many libraries, but not every library has them.
-  const std::array<uint64_t, 4> situations = {hashOf({all_[3], a}), hashOf({all_[2], a, 2}),
-                                              hashOf({lastSlots_[0], lastSlots_[1], isCall, 3}),
-                                              hashOf({all_[1], a, 4})};
-  for (std::size_t i = 0; i < situations.size() && !guesses[3].value; ++i) {
-    const auto known = slotsAfter_.find(situations[i]);
-    if (known == slotsAfter_.end()) continue;
-    for (std::size_t k = 0; k < known->second.size(); ++k) {
-      const auto slot = slotOf_.find(known->second[k]);
-      if (slot == slotOf_.end()) continue;
-      guesses[3] = {slot->first, (i * 4 + k) * 2 + (isUsed_[slot->second] != 0)};
-      break;
-    }
-  }
-
-  const auto lastSlot = slotOf_.find(lastSlots_[0]);
-  const uint64_t owner = lastSlot == slotOf_.end() ? 0 : slots[lastSlot->second].owner;
-  const auto codeByte = [&](Unit unit, uint32_t byte, uint64_t part) {
-    const Past& p1 = past(1);
-    contexts_.start({unit, isCall, part});
-    contexts_.add({0});
-    contexts_.add({a});
-    contexts_.add({p1.operation});
-    contexts_.add({all_[1]});
-    contexts_.add({all_[2]});
-    contexts_.add({all_[3]});
-    contexts_.add({lastSlots_[0]});
-    contexts_.add({lastSlots_[0], lastSlots_[1]});
-    contexts_.add({lastSlots_[1]});
-    contexts_.add({values_[16]});
-    contexts_.add({values_[17]});
-    contexts_.add({lastSlots_[0], lastSlots_[1], lastSlots_[2]});
-    contexts_.add({arguments_, values_[16], a});
-    contexts_.add({arguments_, lastSlots_[0]});
-    contexts_.add({values_[17], arguments_, values_[16]});
-    contexts_.add({values_[18], arguments_});
-    contexts_.add({method_, lastSlots_[0]});
-    contexts_.add({owner, arguments_});
-    contexts_.add({sinceStart_ < 30 ? sinceStart_ : 30, frameSize_});
-    contexts_.add({owner, lastSlots_[0], arguments_});
-    std::array<Hint, kMatches + kGuesses> hints;
-    std::ranges::copy(matchHints(unit), hints.begin());
-    for (std::size_t i = 0; i < kGuesses; ++i) {
-      if (!guesses[i].value) continue;
-      const bool isHigh = unit == kSlotHigh;
-      if (isHigh || *guesses[i].value >> 8 == part)
-        hints[kMatches + i] = {isHigh ? *guesses[i].value >> 8 : *guesses[i].value & 0xFF, guesses[i].group};
-    }
-    return codeUnit(unit, byte, hints);
-  };
-  chooseSlots(a, guesses, owner);
-  const uint32_t high = codeByte(kSlotHigh, identity >> 8, 0x100);
-  const uint32_t coded = high << 8 | codeByte(kSlotLow, identity & 0xFF, high);
-  rememberSlot(coded, a);
-  lastSlots_ = {coded, lastSlots_[0], lastSlots_[1]};
-  for (const uint64_t situation : situations) {
-    auto& known = slotsAfter_[situation];
-    const auto old = std::find(known.begin(), known.end() - 1, coded);
-    std::shift_right(known.begin(), old + 1, 1);
-    known[0] = coded;
-  }
-  if (coded == kNoSlot) return coder_.codeEvenly(value, 16);
-  const auto found = slotOf_.find(coded);
-  const std::size_t slot = found == slotOf_.end() ? 0 : found->second;
-  if (!isUsed_[slot]) {
-    isUsed_[slot] = 1;
-    if (coded >= GlobalSlot::kUnnamed) {
-      lastLocalSlot_ = slot;
-    } else {
-      firstUses_ = firstUses_ << 2 | (slot == lastFirstUse_ + 1 ? 1 : slot == lastFirstUse_ - 1 ? 2 : 0);
-      lastFirstUse_ = slot;
-    }
-  }
-  const uint64_t place = section_->slotsAddress + 8 * uint64_t{slot};
-  return static_cast<uint32_t>(place - section_->globalPointer) & 0xFFFF;
-}
-
 void CodeCoder::codeStart() {
   current_ = {};
   if (address_ % CodeSection::kAlignment != 0) return;
@@ -881,7 +422,13 @@ void CodeCoder::codeStart() {
   codeCalledHere();
   previousLength_ = std::min<std::size_t>(sinceStart_, 30);
 
-  // Most procedures belong to a symbol, usually the one after that of the previous one.
+  codeProcedureSymbols();
+  beginProcedure();
+}
+
+// Several symbols can share a procedure. Usually the next symbol in
+// link order is the one that belongs to the new procedure.
+void CodeCoder::codeProcedureSymbols() {
   auto& functions = section_->functions;
   method_ = 0;
   for (std::size_t count = 0;; ++count) {
@@ -896,19 +443,19 @@ void CodeCoder::codeStart() {
                             : number == nextFunction_ ? kNext
                             : number < nextFunction_  ? kSkipped
                                                       : kLater;
+    const auto next = hasNext ? functions[nextFunction_] : CodeFunction{};
+    const bool sameOwner = hasNext && nextFunction_ > 0 && next.owner == functions[nextFunction_ - 1].owner;
     const uint64_t recent = functionChoices_ & 0xFF;
     contexts_.start({kFunctionChoice, count, hasNext, isCalled_});
     contexts_.add({recent & 3});
     contexts_.add({recent});
     contexts_.add({functionChoices_ & 0xFFFF});
-    contexts_.add({hasNext ? functions[nextFunction_].method : 0});
-    contexts_.add({hasNext ? functions[nextFunction_].method : 0, recent & 15});
-    contexts_.add({hasNext ? functions[nextFunction_].owner : 0, recent & 3});
+    contexts_.add({next.method});
+    contexts_.add({next.method, recent & 15});
+    contexts_.add({next.owner, recent & 3});
     contexts_.add({functionChoices_ & 0xFFFFFF});
     contexts_.add({recent & 15, previousLength_});
-    contexts_.add(
-        {hasNext && nextFunction_ > 0 && functions[nextFunction_].owner == functions[nextFunction_ - 1].owner,
-         recent & 15});
+    contexts_.add({sameOwner, recent & 15});
     const uint32_t coded = codeUnit(kFunctionChoice, choice);
     functionChoices_ = functionChoices_ << 2 | coded;
     if (coded == kNone) break;
@@ -920,7 +467,6 @@ void CodeCoder::codeStart() {
     function.isPlaced = true;
     method_ = function.method;
   }
-  beginProcedure();
 }
 
 // Symbols are in the order in which the linker first came across them. So if the code of another
@@ -1098,7 +644,7 @@ void CodeCoder::updateValues(uint32_t word) {
       const auto found = stack_.find(constant);
       write(a, found == stack_.end() ? hashOf({constant}) : found->second);
     } else if (b == kGlobal) {
-      write(a, hashOf({lastSlots_[0]}));
+      write(a, hashOf({slots_.recent()[0]}));
     } else {
       write(a, hashOf({operation, constant, values_[b]}));
     }

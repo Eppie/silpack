@@ -134,7 +134,7 @@ std::span<const float> CodeCoder::forecastOffset() {
   const auto parentAge = std::min<uint64_t>(32, sinceStart_ + 1 - parent.clock);
   const auto opGroup = hashOf({stack, memory, store});
   offsetMatch_.ask({op, a, b, family, stack, frameSize_, high, interval, previous, start, arguments_, kind,
-                    past(1).operation, past(1).registers, base, lastSlots_[0]});
+                    past(1).operation, past(1).registers, base, slots_.recent()[0]});
   for (uint32_t i = 0; i < 64; ++i) {
     const uint32_t offset = high | i * 4;
     const uint32_t delta = (offset - previous) & 0xFFFF;

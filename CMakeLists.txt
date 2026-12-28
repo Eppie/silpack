@@ -74,9 +74,11 @@ add_library(silpack_files
   src/files/dickens/word_codes.cpp
   src/files/dickens/word_forecast.cpp
   src/files/dickens/word_cache.cpp
+  src/files/mozilla/branches.cpp
   src/files/mozilla/charset_tables.cpp
   src/files/mozilla/code_coder.cpp
   src/files/mozilla/gif.cpp
+  src/files/mozilla/global_slots.cpp
   src/files/mozilla/guessed_number.cpp
   src/files/mozilla/identifier_forecast.cpp
   src/files/mozilla/instruction_forecast.cpp
