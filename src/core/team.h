@@ -66,9 +66,10 @@ class Team {
     std::atomic<std::uint64_t> finished{0};  // the last piece of which the member did it
   };
 
+  // All that a member has to know about a piece, on one cache line.
+  alignas(128) std::atomic<std::uint64_t> piece_{0};
   Call call_ = nullptr;
   const void* work_ = nullptr;
-  alignas(128) std::atomic<std::uint64_t> piece_{0};
   alignas(128) std::atomic<std::uint32_t> sleepers_{0};
   std::atomic<std::uint32_t> wakeups_{0};
   std::vector<Member> members_;

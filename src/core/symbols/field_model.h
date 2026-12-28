@@ -97,7 +97,6 @@ class FieldModel {
   Options options_;
   std::vector<ContextPredictor> contexts_;
   std::vector<LearnedChance> guessChances_;
-  std::vector<float> trust_;
   AlignedVector<float> inputs_;
   AlignedVector<float> nextInputs_;  // those from the contexts are ready early
   std::vector<Mixer> mixers_;

@@ -438,11 +438,16 @@ void ContextPredictor::endByte(std::uint8_t byte) {
 }
 
 void ContextPredictor::prepareInputs(std::span<ContextPredictor> predictors, Range some,
-                                     std::uint32_t partialByte, float* trust, float* inputs) {
+                                     std::uint32_t partialByte, float* inputs) {
+  constexpr std::size_t kMost = 256;
   const std::size_t count = some.end - some.begin;
-  trust += some.begin;
+  if (count > kMost) {
+    prepareInputs(predictors, {some.begin, some.begin + kMost}, partialByte, inputs);
+    return prepareInputs(predictors, {some.begin + kMost, some.end}, partialByte, inputs);
+  }
+  std::array<float, kMost> trust;
   inputs += some.begin * kInputs;
-  predictAll(predictors.subspan(some.begin, count), partialByte, trust, inputs);
+  predictAll(predictors.subspan(some.begin, count), partialByte, trust.data(), inputs);
   toLogits({inputs, count * kInputs});
   for (std::size_t i = 0; i < count; ++i) inputs[i * kInputs] *= trust[i];
 }

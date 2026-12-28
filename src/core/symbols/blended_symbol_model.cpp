@@ -35,7 +35,6 @@ float boostedRate(const Mixer& mixer, float rate) {
 
 BlendedSymbolModel::BlendedSymbolModel(const Options& options)
     : bits_(options.bits),
-      trust_(options.contexts),
       hints_(options.hints),
       hintChances_(options.hints * Hint::kGroups * 8 * 2),
       inputs_(roundUp(options.contexts * ContextPredictor::kInputs + options.hints * kHintInputs + 1 +
@@ -85,7 +84,7 @@ void BlendedSymbolModel::begin(std::span<const std::optional<std::uint64_t>> con
     for (std::size_t i = some.begin; i < some.end; ++i)
       contexts_[i].setContext(contexts[i] ? std::optional(hashOf({i, *contexts[i]})) : std::nullopt);
     for (std::size_t i = some.begin; i < some.end; ++i) contexts_[i].beginByte();
-    ContextPredictor::prepareInputs(contexts_, some, partial_, trust_.data(), nextInputs_.data());
+    ContextPredictor::prepareInputs(contexts_, some, partial_, nextInputs_.data());
     if (correction_) correction_->lookUp(shareOf(correction_->groups(), share, shares), partial_);
     std::size_t seen = 0;
     for (std::size_t i = some.begin; i < some.end; ++i) seen += contexts_[i].seenBefore();
@@ -219,7 +218,7 @@ void BlendedSymbolModel::update(int bit) {
     if (ends) {
       for (std::size_t i = contexts.begin; i < contexts.end; ++i) contexts_[i].endByte(byte);
     } else {
-      ContextPredictor::prepareInputs(contexts_, contexts, partial_, trust_.data(), nextInputs_.data());
+      ContextPredictor::prepareInputs(contexts_, contexts, partial_, nextInputs_.data());
     }
     if (correction_) {
       const Range groups = shareOf(correction_->groups(), share, shares);

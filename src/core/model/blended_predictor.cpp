@@ -58,7 +58,6 @@ BlendedPredictor::BlendedPredictor(const ModelFactory& create, ByteView example)
       plainTextMatches_(makePlainTextMatches(*model_)),
       forecasts_(model_->byteForecasts()),
       contextValues_(contexts_.size()),
-      trust_(contexts_.size()),
       inputs_(inputCount(contexts_.size(), matches_.size() + plainTextMatches_.size(),
                          forecasts_.size() * kForecastInputs)),
       nextInputs_(inputs_.size()),
@@ -191,8 +190,7 @@ void BlendedPredictor::update(int bit) {
       const auto byte = static_cast<std::uint8_t>(partialByte);
       for (std::size_t i = some.begin; i < some.end; ++i) contextPredictors_[i].endByte(byte);
     } else {
-      ContextPredictor::prepareInputs(contextPredictors_, some, partialByte, trust_.data(),
-                                      nextInputs_.data());
+      ContextPredictor::prepareInputs(contextPredictors_, some, partialByte, nextInputs_.data());
     }
     if (share > 0) return;
     secondLayer_.update(firstLayer_.results(), bit, rates_.second);
@@ -230,8 +228,7 @@ void BlendedPredictor::beginByte() {
     const Range some = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
     for (std::size_t i = some.begin; i < some.end; ++i) contextPredictors_[i].setContext(contextValues_[i]);
     for (std::size_t i = some.begin; i < some.end; ++i) contextPredictors_[i].beginByte();
-    ContextPredictor::prepareInputs(contextPredictors_, some, at_.partialByte, trust_.data(),
-                                    nextInputs_.data());
+    ContextPredictor::prepareInputs(contextPredictors_, some, at_.partialByte, nextInputs_.data());
   });
   for (std::size_t i = 0; i < refinerContexts_.size(); ++i)
     refinerContextValues_[i] = hashOf({refinerContexts_[i].value().value_or(0), i});

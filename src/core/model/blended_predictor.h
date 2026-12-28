@@ -98,7 +98,6 @@ class BlendedPredictor final : public Predictor {
   std::vector<Forecast> forecasts_;
 
   std::vector<std::optional<std::uint64_t>> contextValues_;  // for the current byte
-  std::vector<float> trust_;  // in each of the contexts' predictions
   AlignedVector<float> inputs_;
   AlignedVector<float> nextInputs_;  // those from the contexts are ready early
   MixerLayer firstLayer_;

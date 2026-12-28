@@ -86,7 +86,6 @@ class BlendedSymbolModel {
 
   int bits_;
   std::vector<ContextPredictor> contexts_;
-  std::vector<float> trust_;
   std::vector<HintState> hints_;
   std::vector<LearnedChance> hintChances_;  // by hint, group, and position
   AlignedVector<float> inputs_;

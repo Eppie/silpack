@@ -19,7 +19,7 @@ namespace silpack {
 // A hash table maps each context to its statistics, in slots that cover half a byte: one
 // counter for each of the 15 combinations of bits that can come before a bit in that
 // half. A slot remembers who owns it, so contexts never read each other's statistics.
-class ContextPredictor {
+class alignas(kCacheLine) ContextPredictor {
  public:
   static constexpr std::size_t kInputs = 4;
 
@@ -60,9 +60,9 @@ class ContextPredictor {
   static void predictAll(std::span<ContextPredictor> predictors, std::uint32_t partialByte, float* trust,
                          float* chances);
   /// The same for some of the predictors, turned into inputs for a mixer. Different threads can do
-  /// different ones. `trust` and `inputs` are those of all predictors.
+  /// different ones. `inputs` are those of all predictors.
   static void prepareInputs(std::span<ContextPredictor> predictors, Range some, std::uint32_t partialByte,
-                            float* trust, float* inputs);
+                            float* inputs);
   /// A share of so many predictors. Its inputs fill whole cache lines, so that threads do not get in
   /// each other's way.
   static Range shareOfAll(std::size_t predictors, std::size_t share, std::size_t shares) {

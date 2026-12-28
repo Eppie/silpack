@@ -51,7 +51,6 @@ void FieldModel::allocate(const Situation& situation) {
   guessChances_.resize(guesses * Guess::kSituations * 8 * 2);
   guesses_.resize(guesses);
   usedGuesses_.resize(guesses);
-  trust_.resize(contexts);
 
   constexpr std::size_t kBiasInputs = 1;
   const std::size_t fromCandidates = options_.scorer ? options_.scorer->inputs() : 0;
@@ -96,7 +95,7 @@ void FieldModel::begin(const Situation& situation, std::span<const float> foreca
     const Range some = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
     for (std::size_t i = some.begin; i < some.end; ++i) contexts_[i].setContext(hashOf({i, contexts[i]}));
     for (std::size_t i = some.begin; i < some.end; ++i) contexts_[i].beginByte();
-    ContextPredictor::prepareInputs(contexts_, some, partial_, trust_.data(), nextInputs_.data());
+    ContextPredictor::prepareInputs(contexts_, some, partial_, nextInputs_.data());
     if (correction_) correction_->lookUp(shareOf(correction_->groups(), share, shares), partial_);
     std::size_t seen = 0;
     for (std::size_t i = some.begin; i < some.end; ++i) seen += contexts_[i].seenBefore();
@@ -233,7 +232,7 @@ void FieldModel::update(int bit) {
     if (ends) {
       for (std::size_t i = contexts.begin; i < contexts.end; ++i) contexts_[i].endByte(byte);
     } else {
-      ContextPredictor::prepareInputs(contexts_, contexts, partial_, trust_.data(), nextInputs_.data());
+      ContextPredictor::prepareInputs(contexts_, contexts, partial_, nextInputs_.data());
     }
     if (correction_) {
       const Range groups = shareOf(correction_->groups(), share, shares);
