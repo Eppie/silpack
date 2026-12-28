@@ -99,7 +99,7 @@ void FieldModel::begin(const Situation& situation, std::span<const float> foreca
   });
   std::size_t known = 0;
   for (const ContextPredictor& context : contexts_) known += context.seenBefore();
-  mainContexts_ = {contexts[0], contexts[1]};
+  mainContexts_ = {contexts[0], contexts_.size() > 1 ? contexts[1] : 0};
 
   std::size_t pattern = 0;
   for (std::size_t i = 0; i < guesses_.size(); ++i) {
