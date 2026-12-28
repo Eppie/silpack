@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "core/hash.h"
+#include "core/model/activation.h"
 #include "core/model/logistic.h"
 
 namespace silpack {
@@ -48,33 +49,35 @@ void CandidateScorer::begin(std::uint64_t key) {
   weights_.resize(features_.size());
   indices_.resize(features_.size());
   probabilities_.assign(candidates_.size(), 0.0f);
+  // Ask for all the memory first, so that it can arrive at the same time.
+  hashes_.resize(features_.size());
   for (std::size_t i = 0; i < features_.size(); ++i) {
     const std::size_t feature = i % options_.features;
-    const auto hash = hashOf({features_[i], key, feature});
-    scores_[i] = &find(feature, hash);
-    indices_[i] = hash % coefficients_.size();
+    hashes_[i] = hashOf({features_[i], key, feature});
+    indices_[i] = hashes_[i] % coefficients_.size();
+    __builtin_prefetch(&table_[placeOf(feature, hashes_[i])], 1);
+    __builtin_prefetch(&coefficients_[indices_[i]], 1);
+  }
+  for (std::size_t i = 0; i < features_.size(); ++i) {
+    scores_[i] = &find(i % options_.features, hashes_[i]);
     probabilities_[i / options_.features] += coefficients_[indices_[i]].value;
     weights_[i] = static_cast<float>(scores_[i]->chance) + kMinWeight;
   }
   for (std::size_t i = 0; i < options_.features; ++i) {
     missWeights_[i] = missChances_[i * options_.situations + situation_].p1() * kScale + 1.0f;
   }
-  if (!probabilities_.empty()) {
-    const float best = *std::max_element(probabilities_.begin(), probabilities_.end());
-    float sum = 0;
-    for (float& p : probabilities_) {
-      p = exponential(std::max(p - best, -30.0f));
-      sum += p;
-    }
-    for (float& p : probabilities_) p /= sum;
-  }
+  toChances(probabilities_, 30.0f);
   soFar_ = 0;
   bitsLeft_ = bits_;
 }
 
+std::size_t CandidateScorer::placeOf(std::size_t feature, std::uint64_t hash) const {
+  return (feature << options_.tableBits) + (hash >> (64 - options_.tableBits));
+}
+
 CandidateScorer::Score& CandidateScorer::find(std::size_t feature, std::uint64_t hash) {
   const auto owner = static_cast<std::uint16_t>(hash | 1);
-  const std::size_t index = (feature << options_.tableBits) + (hash >> (64 - options_.tableBits));
+  const std::size_t index = placeOf(feature, hash);
   Score& first = table_[index];
   Score& second = table_[index ^ 1];
   if (first.owner == owner) return first;

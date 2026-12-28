@@ -51,6 +51,7 @@ void ValueHistory::begin(std::span<const std::uint64_t> clues, std::span<const f
     memory_.resize(kSlots);
     weights_.resize(votes + 2 * scale + kBins);
   }
+  for (const std::uint64_t clue : clues) __builtin_prefetch(&memory_[clue & (kSlots - 1)], 1);
   chances_.resize(forecast.size());
   current_.clear();
   terms_.clear();

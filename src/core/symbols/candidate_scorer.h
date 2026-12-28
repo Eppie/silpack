@@ -64,6 +64,7 @@ class CandidateScorer {
   std::vector<std::size_t> indices_;
   std::vector<float> probabilities_;
 
+  std::size_t placeOf(std::size_t feature, std::uint64_t hash) const;
   Score& find(std::size_t feature, std::uint64_t hash);
   bool agrees(std::uint32_t candidate) const;
   void learn();
@@ -75,6 +76,7 @@ class CandidateScorer {
 
   std::vector<std::uint32_t> candidates_;
   std::vector<std::uint64_t> features_;
+  std::vector<std::uint64_t> hashes_;
   std::size_t situation_ = 0;
   std::vector<Score*> scores_;
   std::vector<float> weights_;
