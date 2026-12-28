@@ -1,16 +1,32 @@
 #include "files/mozilla/zip.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cstdint>
 #include <initializer_list>
 #include <string_view>
 #include <utility>
 
-#include "files/mozilla/deflate.h"
+#include "core/deflate/deflate.h"
 
 namespace silpack::mozilla {
 namespace {
+
+std::uint32_t crc32(ByteView data) {
+  static const std::array<std::uint32_t, 256> kTable = [] {
+    std::array<std::uint32_t, 256> table{};
+    for (std::uint32_t i = 0; i < 256; ++i) {
+      std::uint32_t remainder = i;
+      for (int bit = 0; bit < 8; ++bit) remainder = remainder >> 1 ^ (remainder & 1 ? 0xEDB88320u : 0u);
+      table[i] = remainder;
+    }
+    return table;
+  }();
+  std::uint32_t crc = ~0u;
+  for (const std::uint8_t byte : data) crc = crc >> 8 ^ kTable[(crc ^ byte) & 0xFF];
+  return ~crc;
+}
 
 constexpr std::uint32_t kLocalMagic = 0x04034B50;
 constexpr std::uint32_t kDirectoryMagic = 0x02014B50;
@@ -72,7 +88,7 @@ Bytes compressed(const ZipMember& member) {
   if (!member.deflated) return member.file.contents;
   auto lengths = member.blockLengths;
   lengths.push_back(~std::size_t{0});  // the last block has the rest
-  return deflate({member.file.contents, std::move(lengths)});
+  return rfc1951::encodeBlocks({member.file.contents, std::move(lengths)});
 }
 
 /// Reads the member at the start of `input`, and removes it.
@@ -93,7 +109,7 @@ std::optional<ZipMember> readMember(ByteView& input) {
   member.deflated = read(input, 8, 2) == kDeflated;
   const ByteView data = input.subspan(headerSize, compressedSize);
   if (member.deflated) {
-    auto inflated = inflate(data);
+    auto inflated = rfc1951::decodeBlocks(data);
     if (!inflated) return std::nullopt;
     member.file.setContents(inflated->contents);
     member.blockLengths = std::move(inflated->blockLengths);

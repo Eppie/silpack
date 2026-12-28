@@ -1,4 +1,4 @@
-#include "files/reymont/reymont_format.h"
+#include "files/all_formats.h"
 
 #include <array>
 #include <cstdint>
@@ -7,6 +7,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/coding/byte_stream.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/reymont/layout_coder.h"
 #include "files/reymont/novel.h"
@@ -33,50 +34,44 @@ Bytes swapLetters(Bytes text) {
   return text;
 }
 
-class TextFormat final : public FileFormat {
- public:
-  Bytes prepare(ByteView text) const override { return swapLetters({text.begin(), text.end()}); }
-  Bytes restore(Bytes prepared) const override { return swapLetters(std::move(prepared)); }
-  std::unique_ptr<FileModel> makeModel(const History& history) const override {
-    return std::make_unique<TextModel>(history);
-  }
-};
-
 std::string_view asText(ByteView bytes) {
   return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
-void encodePart(const std::string& part, const FileFormat& format, ArithmeticEncoder& encoder) {
-  SymbolEncoder(encoder).codeEvenly(static_cast<std::uint32_t>(part.size()), 32);
-  format.encode({reinterpret_cast<const std::uint8_t*>(part.data()), part.size()}, encoder);
+void encodePart(ByteView bytes, ArithmeticEncoder& encoder, const ModelFactory& model = makeModel<FileModel>) {
+  SymbolEncoder(encoder).codeEvenly(static_cast<std::uint32_t>(bytes.size()), 32);
+  encodeBytes(bytes, encoder, model);
 }
 
-std::string decodePart(const FileFormat& format, ArithmeticDecoder& decoder) {
+Bytes decodePart(ArithmeticDecoder& decoder, const ModelFactory& model = makeModel<FileModel>) {
   const std::size_t size = SymbolDecoder(decoder).codeEvenly(0, 32);
-  const Bytes part = format.decode(decoder, size);
-  return {part.begin(), part.end()};
+  return decodeBytes(decoder, size, model);
+}
+
+bool matches(ByteView input) { return unpack(asText(input)).has_value(); }
+
+void encode(ByteView input, ArithmeticEncoder& encoder) {
+  Novel novel = unpack(asText(input)).value();
+  encodePart(swapLetters({novel.text.begin(), novel.text.end()}), encoder, makeModel<TextModel>);
+  SymbolEncoder symbols(encoder);
+  LayoutCoder(symbols, novel.text).code(novel.blocks);
+  encodePart({reinterpret_cast<const std::uint8_t*>(novel.frame.data()), novel.frame.size()}, encoder);
+}
+
+Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
+  Novel novel;
+  novel.text = asText(swapLetters(decodePart(decoder, makeModel<TextModel>)));
+  SymbolDecoder symbols(decoder);
+  LayoutCoder(symbols, novel.text).code(novel.blocks);
+  novel.frame = asText(decodePart(decoder));
+  const std::string file = packUp(novel);
+  return {file.begin(), file.end()};
 }
 
 }  // namespace
 
-bool ReymontFormat::matches(ByteView input) const { return unpack(asText(input)).has_value(); }
-
-void ReymontFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
-  Novel novel = unpack(asText(input)).value();
-  encodePart(novel.text, TextFormat(), encoder);
-  SymbolEncoder symbols(encoder);
-  LayoutCoder(symbols, novel.text).code(novel.blocks);
-  encodePart(novel.frame, FileFormat(), encoder);
-}
-
-Bytes ReymontFormat::decode(ArithmeticDecoder& decoder, std::size_t /*size*/) const {
-  Novel novel;
-  novel.text = decodePart(TextFormat(), decoder);
-  SymbolDecoder symbols(decoder);
-  LayoutCoder(symbols, novel.text).code(novel.blocks);
-  novel.frame = decodePart(FileFormat(), decoder);
-  const std::string file = packUp(novel);
-  return {file.begin(), file.end()};
-}
+// The Silesia file `reymont`: "Chłopi", a novel by Władysław Reymont, as an uncompressed PDF file
+// made by pdfTeX.
+const FileFormat kFormat{matches, encode, decode};
 
 }  // namespace silpack::reymont

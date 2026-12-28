@@ -1,4 +1,4 @@
-#include "files/samba/samba_format.h"
+#include "files/all_formats.h"
 
 #include <algorithm>
 #include <atomic>
@@ -9,6 +9,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/coding/byte_stream.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/samba/code_page_coder.h"
@@ -23,16 +24,11 @@
 namespace silpack::samba {
 namespace {
 
-class TextFormat final : public FileFormat {
- public:
-  explicit TextFormat(std::vector<text::Section> sections) : sections_(std::move(sections)) {}
-  std::unique_ptr<FileModel> makeModel(const History& history) const override {
-    return std::make_unique<TextModel>(history, sections_);
-  }
-
- private:
-  std::vector<text::Section> sections_;
-};
+ModelFactory textModel(std::vector<text::Section> sections) {
+  return [sections = std::move(sections)](const History& history) {
+    return std::make_unique<TextModel>(history, sections);
+  };
+}
 
 // Codes symbols and text into one stream, in either direction.
 class StreamCoder {
@@ -40,14 +36,14 @@ class StreamCoder {
   virtual ~StreamCoder() = default;
   virtual SymbolCoder& symbols() = 0;
   /// The text must have the right size.
-  virtual void codeText(Bytes& text, const TextFormat& format) = 0;
+  virtual void codeText(Bytes& text, const ModelFactory& model) = 0;
 };
 
 class StreamEncoder final : public StreamCoder {
  public:
   explicit StreamEncoder(ArithmeticEncoder& encoder) : encoder_(encoder), symbols_(encoder) {}
   SymbolCoder& symbols() override { return symbols_; }
-  void codeText(Bytes& text, const TextFormat& format) override { format.encode(text, encoder_); }
+  void codeText(Bytes& text, const ModelFactory& model) override { encodeBytes(text, encoder_, model); }
 
  private:
   ArithmeticEncoder& encoder_;
@@ -58,7 +54,7 @@ class StreamDecoder final : public StreamCoder {
  public:
   explicit StreamDecoder(ArithmeticDecoder& decoder) : decoder_(decoder), symbols_(decoder) {}
   SymbolCoder& symbols() override { return symbols_; }
-  void codeText(Bytes& text, const TextFormat& format) override { text = format.decode(decoder_, text.size()); }
+  void codeText(Bytes& text, const ModelFactory& model) override { text = decodeBytes(decoder_, text.size(), model); }
 
  private:
   ArithmeticDecoder& decoder_;
@@ -95,7 +91,7 @@ void codeStart(StreamCoder& coder, Package& package) {
   sizes.codeLength(list.first, 0);
   sizes.codeLength(list.names, 0);
   sizes.codeLength(list.numbers, 0);
-  const TextFormat format({{list.first.size() + list.names.size(), text::TextKind::kPlain}});
+  const auto format = textModel({{list.first.size() + list.names.size(), text::TextKind::kPlain}});
   coder.codeText(list.first, format);
   coder.codeText(list.names, format);
   codeNumbers(coder.symbols(), list);
@@ -123,7 +119,7 @@ void codeTables(StreamCoder& coder, Package& package) {
     sizes.codeLength(page.text, 0);
     text.insert(text.end(), page.text.begin(), page.text.end());
   }
-  coder.codeText(text, TextFormat({{text.size(), text::TextKind::kPlain}}));
+  coder.codeText(text, textModel({{text.size(), text::TextKind::kPlain}}));
   auto next = text.begin();
   for (CodePage& page : package.tables) {
     const auto end = next + static_cast<std::ptrdiff_t>(page.text.size());
@@ -184,7 +180,7 @@ struct PartCoder {
 };
 const std::vector<PartCoder>& partCoders() {
   static const std::vector<PartCoder> kPartCoders = {
-      {[](StreamCoder& coder, Package& package) { coder.codeText(package.text, TextFormat(package.sections)); }},
+      {[](StreamCoder& coder, Package& package) { coder.codeText(package.text, textModel(package.sections)); }},
       {codeTables},
       {codeGifs, findScreenshots},
   };
@@ -208,11 +204,9 @@ void codeStreams(SymbolCoder& coder, std::vector<Bytes>& streams) {
   }
 }
 
-}  // namespace
+bool matches(ByteView input) { return unpack(input).has_value(); }
 
-bool SambaFormat::matches(ByteView input) const { return unpack(input).has_value(); }
-
-void SambaFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
+void encode(ByteView input, ArithmeticEncoder& encoder) {
   Package package = unpack(input).value();
   StreamEncoder coder(encoder);
   codeStart(coder, package);
@@ -228,7 +222,7 @@ void SambaFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   codeStreams(coder.symbols(), streams);
 }
 
-Bytes SambaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   Package package;
   StreamDecoder coder(decoder);
   codeStart(coder, package);
@@ -244,5 +238,10 @@ Bytes SambaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
   readPdfs(package);
   return packUp(package, size);
 }
+
+}  // namespace
+
+// The Silesia file `samba`: a tar with the source code of Samba 2.2.3a and its manuals.
+const FileFormat kFormat{matches, encode, decode};
 
 }  // namespace silpack::samba

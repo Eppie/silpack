@@ -7,7 +7,7 @@
 #include <numeric>
 #include <string>
 
-#include "files/mozilla/deflate.h"
+#include "core/deflate/deflate.h"
 #include "files/mozilla/picture_coder.h"
 #include "files/mozilla/png.h"
 #include "files/mr/noise_network.h"
@@ -15,6 +15,7 @@
 #include "files/mr/slice.h"
 #include "files/nci/molecule.h"
 #include "files/osdb/test_table.h"
+#include "files/samba/deflate.h"
 #include "files/sao/star.h"
 #include "symbols.h"
 
@@ -156,6 +157,48 @@ Bytes closeStars() {
   return data;
 }
 
+bool deflateBlocks() {
+  using namespace silpack::rfc1951;
+  // Two fixed blocks. The second copies four bytes from distance one.
+  Bytes blocks = {0x4A, 0x4C, 0x04, 0x0C, 0x04, 0x00};
+  const Inflated expected{Bytes(6, 'a'), {2, 1}};
+  const auto decoded = decodeBlocks(blocks);
+  if (!decoded || decoded->contents != expected.contents || decoded->blockLengths != expected.blockLengths ||
+      encodeBlocks(*decoded, false) != blocks)
+    return false;
+  // PNG's filtered strategy rejects this short match and emits six literals.
+  const Bytes literals = {0x4B, 0x4C, 0x4C, 0x4C, 0x4C, 0x4C, 0x04, 0x00};
+  if (encodeBlocks({expected.contents, {6}}, true) != literals) return false;
+  blocks.push_back(0xFF);
+  if (decodeBlocks(blocks) || decodePrefix(blocks) != expected.contents) return false;
+  blocks.resize(blocks.size() - 2);
+  if (decodeBlocks(blocks) || decodeBlocks(Bytes{0x07})) return false;
+
+  // Stored bytes have no token count. Only the prefix reader accepts them.
+  Bytes stored = {0x01, 1, 0, 0xFE, 0xFF, 'Z'};
+  if (decodeBlocks(stored) || decodePrefix(stored) != Bytes{'Z'}) return false;
+  stored[3] ^= 1;  // Bad one's complement of the length.
+  return !decodePrefix(stored);
+}
+
+bool sambaZlib() {
+  const Bytes plain(6, 'a');
+  Bytes stream = {0x78, 0x9C, 0x4B, 0x4C, 0x04, 0x01, 0x00, 0x07, 0xFB, 0x02, 0x47};
+  for (int level : {1, 6}) {
+    stream[1] = level == 1 ? 0x01 : 0x9C;
+    if (silpack::samba::deflate(plain, level) != stream) return false;
+    Bytes embedded = stream;
+    embedded.push_back('!');
+    const auto decoded = silpack::samba::inflate(embedded);
+    if (!decoded || decoded->content != plain || decoded->level != level || decoded->size != stream.size())
+      return false;
+  }
+  stream.back() ^= 1;  // Bad Adler-32.
+  if (silpack::samba::inflate(stream)) return false;
+  stream.pop_back();
+  return !silpack::samba::inflate(stream);
+}
+
 // A three-column grayscale image with one line of each PNG filter type.
 // The surrounding fields need to survive even if the checksums are wrong.
 bool pngFilters() {
@@ -163,7 +206,7 @@ bool pngFilters() {
   using namespace silpack::mozilla;
   const Bytes rows = {0, 2, 4, 6, 1, 1, 2, 3, 2, 9, 9, 9, 3, 10, 10, 10, 4, 7, 6, 5};
   const Bytes pixels = {0, 1, 2, 3, 4, 2, 4, 6, 1, 3, 6, 10, 12, 15, 15, 23, 29, 22, 29, 34};
-  const auto block = deflate({rows, {rows.size()}}, true);
+  const auto block = rfc1951::encodeBlocks({rows, {rows.size()}}, true);
   Bytes file = {137, 'P', 'N', 'G', 13, 10, 26, 10};
   file.insert(file.end(), {0, 0, 0, 13, 'I', 'H', 'D', 'R'});
   file.insert(file.end(), {0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0, 9, 8, 7, 6});
@@ -207,6 +250,8 @@ bool paletteRoundTrip() {
 }  // namespace
 
 void testFormats(Suite& suite) {
+  suite.check(deflateBlocks(), "DEFLATE block boundaries, filters and malformed streams");
+  suite.check(sambaZlib(), "Samba zlib levels, embedded streams and checksums");
   suite.check(pngFilters(), "PNG filters and original Deflate block");
   suite.check(paletteRoundTrip(), "duplicate colors in GIF palette");
   suite.check(scannerFade(), "MR scanner fade");

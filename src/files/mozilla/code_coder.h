@@ -164,6 +164,7 @@ class CodeCoder {
   std::uint32_t codeConstant(std::uint32_t value, std::uint32_t operation, std::uint32_t a, std::uint32_t b);
   std::uint32_t codePointerPart(std::uint32_t value, std::uint32_t operation, std::uint32_t b);
   std::uint32_t codeSlot(std::uint32_t value, std::uint32_t a);
+  void initializeModel(Unit unit, std::size_t hintCount, std::size_t forecastCount, bool useFieldNetwork);
   /// Codes a unit in the contexts that contexts_ has.
   std::uint32_t codeUnit(Unit unit, std::uint32_t value);
   std::uint32_t codeUnit(Unit unit, std::uint32_t value, std::span<const Hint> hints);
@@ -180,6 +181,10 @@ class CodeCoder {
   SymbolCoder& coder_;
   std::array<std::optional<BlendedSymbolModel>, kUnits> models_;
   Contexts contexts_;
+
+  void addRoleContexts();
+  std::array<std::size_t, 5> unitAspects(std::span<const Hint> hints) const;
+  std::array<std::uint64_t, 34> fieldClues() const;
 
   // Each step of the network predicts an instruction field. It sees the earlier fields
   // and facts about the registers, branches and the instructions that came before.
@@ -213,6 +218,7 @@ class CodeCoder {
   FieldMatch<64> offsetMatch_;
   std::span<const float> offsetChances_;
   std::span<const float> forecastOffset();
+  void learnOffset(std::uint32_t value);
 
   static constexpr std::size_t kCandidates = 96;
   struct SlotUse {

@@ -5,7 +5,7 @@
 #include <cstdlib>
 #include <stdexcept>
 
-#include "files/mozilla/deflate.h"
+#include "core/deflate/deflate.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -106,9 +106,9 @@ std::optional<Bytes> expandPng(ByteView file) {
   const auto image = findImage(file);
   if (!image || image->start + image->length + 8 > file.size()) return {};
   const auto compressed = file.subspan(image->start, image->length);
-  auto rows = inflate(compressed);
+  auto rows = rfc1951::decodeBlocks(compressed);
   if (!rows || rows->contents.size() != image->size() || rows->blockLengths.size() != 1 ||
-      !std::ranges::equal(compressed, deflate(*rows, true)))
+      !std::ranges::equal(compressed, rfc1951::encodeBlocks(*rows, true)))
     return {};
   convert(*image, rows->contents, false);
   return replaceBlock(file, *image, image->length, rows->contents);
@@ -122,9 +122,9 @@ Bytes restorePng(ByteView& stream, size_t originalSize) {
   if (expanded > stream.size()) throw std::runtime_error("truncated PNG pixels");
   const auto raw = stream.subspan(image->start, image->size());
   // One block. There can be at most one token per input byte.
-  Inflated rows = {Bytes(raw.begin(), raw.end()), {raw.size()}};
+  rfc1951::Inflated rows = {Bytes(raw.begin(), raw.end()), {raw.size()}};
   convert(*image, rows.contents, true);
-  Bytes coded = deflate(rows, true);
+  Bytes coded = rfc1951::encodeBlocks(rows, true);
   if (coded.size() != image->length) throw std::runtime_error("wrong PNG length");
   auto result = replaceBlock(stream.first(expanded), *image, image->size(), coded);
   stream = stream.subspan(expanded);

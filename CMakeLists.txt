@@ -19,12 +19,12 @@ set(CMAKE_INTERPROCEDURAL_OPTIMIZATION ${CAN_INLINE_ACROSS_FILES})
 add_library(silpack_core
   src/core/codec.cpp
   src/core/coding/arithmetic_coder.cpp
+  src/core/coding/byte_stream.cpp
   src/core/contexts/english_contexts.cpp
   src/core/contexts/shared_contexts.cpp
   src/core/contexts/tar_contexts.cpp
   src/core/contexts/text_contexts.cpp
   src/core/deflate/deflate.cpp
-  src/core/file_format.cpp
   src/core/input/english_words.cpp
   src/core/input/history.cpp
   src/core/input/letter_match.cpp
@@ -76,10 +76,10 @@ add_library(silpack_files
   src/files/dickens/word_cache.cpp
   src/files/mozilla/charset_tables.cpp
   src/files/mozilla/code_coder.cpp
-  src/files/mozilla/deflate.cpp
   src/files/mozilla/gif.cpp
   src/files/mozilla/guessed_number.cpp
   src/files/mozilla/identifier_forecast.cpp
+  src/files/mozilla/instruction_forecast.cpp
   src/files/mozilla/interface_coder.cpp
   src/files/mozilla/interface_names.cpp
   src/files/mozilla/jump_hints.cpp

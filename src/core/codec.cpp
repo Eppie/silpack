@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <stdexcept>
 
-#include "core/coding/arithmetic_coder.h"
+#include "core/coding/byte_stream.h"
 
 // Compressed layout: one integer, then the arithmetic-coded payload. The lower 4 bits of the
 // integer say which format the file has: 0 for none in particular, otherwise 1 + the
@@ -32,14 +32,9 @@ std::uint64_t readInteger(ByteView& input) {
   throw std::runtime_error("not a compressed file");
 }
 
-const FileFormat& formatNumber(std::size_t number, FormatList formats) {
-  static const FileFormat kUnknownFile;
-  return number == 0 ? kUnknownFile : *formats[number - 1];
-}
-
 std::size_t findFormat(ByteView input, FormatList formats) {
   for (std::size_t i = 0; i < formats.size(); ++i) {
-    if (formats[i]->matches(input)) return i + 1;
+    if (formats[i].matches(input)) return i + 1;
   }
   return 0;
 }
@@ -47,13 +42,16 @@ std::size_t findFormat(ByteView input, FormatList formats) {
 }  // namespace
 
 Bytes compress(ByteView input, FormatList formats) {
+  if (formats.size() >= (1u << kFormatBits)) throw std::invalid_argument("too many file formats");
   const std::size_t number = findFormat(input, formats);
-  const FileFormat& format = formatNumber(number, formats);
 
   Bytes output;
   writeInteger(std::uint64_t{input.size()} << kFormatBits | number, output);
   ArithmeticEncoder encoder(output);
-  format.encode(input, encoder);
+  if (number == 0)
+    encodeBytes(input, encoder);
+  else
+    formats[number - 1].encode(input, encoder);
   encoder.finish();
   return output;
 }
@@ -64,7 +62,8 @@ Bytes decompress(ByteView input, FormatList formats) {
   if (number > formats.size()) throw std::runtime_error("unknown file format");
 
   ArithmeticDecoder decoder(input);
-  return formatNumber(number, formats).decode(decoder, header >> kFormatBits);
+  const auto size = header >> kFormatBits;
+  return number == 0 ? decodeBytes(decoder, size) : formats[number - 1].decode(decoder, size);
 }
 
 }  // namespace silpack

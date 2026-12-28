@@ -19,7 +19,8 @@ struct Inflated {
 
 /// Requires the end of the last block to be in the last byte.
 std::optional<Inflated> decodeBlocks(ByteView input);
-Bytes encodeBlocks(const Inflated& inflated, bool filtered);
+/// PNG's filtered strategy rejects matches up to five bytes long.
+Bytes encodeBlocks(const Inflated& inflated, bool filtered = false);
 
 // Alternatively, let the compressor choose the block boundaries and use
 // stored blocks where that is cheaper. Supports levels 1 and 6.

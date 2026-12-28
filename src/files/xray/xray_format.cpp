@@ -1,4 +1,4 @@
-#include "files/xray/xray_format.h"
+#include "files/all_formats.h"
 
 #include <array>
 #include <cstdint>
@@ -35,9 +35,7 @@ void codeHeader(SymbolCoder& coder, std::span<std::uint8_t> header) {
   }
 }
 
-}  // namespace
-
-bool XrayFormat::matches(ByteView input) const {
+bool matches(ByteView input) {
   if (input.size() <= kHeaderSize) return false;
   for (std::size_t i = 0; i < kSignature.size(); ++i) {
     if (input[i] != kSignature[i]) return false;
@@ -50,7 +48,7 @@ bool XrayFormat::matches(ByteView input) const {
   return true;
 }
 
-void XrayFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
+void encode(ByteView input, ArithmeticEncoder& encoder) {
   SymbolEncoder symbols(encoder);
   Bytes header(input.begin(), input.begin() + kHeaderSize);
   codeHeader(symbols, header);
@@ -58,7 +56,7 @@ void XrayFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   for (std::size_t i = kHeaderSize; i < input.size(); i += kPixelSize) image.code(readPixel(input, i));
 }
 
-Bytes XrayFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder symbols(decoder);
   Bytes output(kHeaderSize);
   output.reserve(size);
@@ -71,5 +69,11 @@ Bytes XrayFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
   }
   return output;
 }
+
+}  // namespace
+
+// The Silesia file `x-ray`: an X-ray of a hand, digitized with a film scanner. A header of 240
+// bytes is followed by the pixels, row by row: 12 bits each, stored in two bytes.
+const FileFormat kFormat{matches, encode, decode};
 
 }  // namespace silpack::xray

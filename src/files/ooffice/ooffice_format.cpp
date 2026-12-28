@@ -1,27 +1,35 @@
-#include "files/ooffice/ooffice_format.h"
+#include "files/all_formats.h"
 
 #include "core/symbols/symbol_coder.h"
 #include "files/ooffice/pe_image.h"
 #include "files/ooffice/program_coder.h"
 
 namespace silpack::ooffice {
+namespace {
 
-bool OofficeFormat::matches(ByteView input) const {
+bool matches(ByteView input) {
   return input.size() >= PeImage::kHeaderSize &&
          PeImage::parse(input.first(PeImage::kHeaderSize), input.size()).has_value();
 }
 
-void OofficeFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
+void encode(ByteView input, ArithmeticEncoder& encoder) {
   SymbolEncoder symbols(encoder);
   Bytes image(input.begin(), input.end());
   ProgramCoder(symbols, image).encode();
 }
 
-Bytes OofficeFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder symbols(decoder);
   Bytes image(size);
   ProgramCoder(symbols, image).decode();
   return image;
 }
+
+}  // namespace
+
+// The file "ooffice": a library of OpenOffice.org for Windows, compiled for 32-bit x86.
+// Nearly all of it is machine code, which is coded as a series of instructions. The numbers and
+// texts around the code are coded byte by byte.
+const FileFormat kFormat{matches, encode, decode};
 
 }  // namespace silpack::ooffice

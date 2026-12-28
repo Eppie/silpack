@@ -108,13 +108,16 @@ treatment.
 
 | Path in `src/core/` | Role |
 |---|---|
-| `codec` | `compress()` and `decompress()` |
-| `coding/` | The arithmetic coder, and the `Predictor` interface it relies on |
+| `codec` | File recognition, archive headers and dispatch through `FileFormat` |
+| `coding/` | Arithmetic coding and byte streams with optional training examples |
 | `input/` | What is known about the input so far: `History` for any file, `WordState` for text, `TarState` for tars. Also splits tars into files |
 | `contexts/` | The contexts, which decide what counts as "the same situation" |
 | `model/` | Learns from the contexts, and blends their predictions. Most of the time goes here |
 | `symbols/` | An alternative to predicting bytes: codes small numbers, each with contexts chosen by the caller |
-| `file_format.h`, `file_model.h` | The interfaces that a file-specific half implements |
+| `file_model.h` | Per-stream model extensions and the factory that builds one from the predictor’s history |
+| `text/` | Code, markup and PDF text state shared by Mozilla and Samba |
+| `deflate/` | Raw DEFLATE blocks and match finding shared by the ZIP, PNG and zlib readers |
+| `x86/` | Instruction decoding |
 
 A context boils everything known about the input down to one number. Positions with the same
 number share statistics. Every file gets the contexts in `shared_contexts`. Those in
@@ -143,18 +146,23 @@ the order of additions the same. This reduces memory traffic during training.
 
 ### Adding a file
 
-1. Make a folder `src/files/<name>/` with the namespace `silpack::<name>`.
-2. Derive from `FileFormat`: recognize the file, and rearrange it if that helps.
-3. Derive from `FileModel`: add contexts and mixer aspects. Everything has a default, so
-   this can start empty.
-4. Add the format to the end of the list in `src/files/all_formats.cpp`.
+1. Create `src/files/<name>/<name>_format.cpp` in namespace `silpack::<name>`. Add its
+   source to `silpack_files` in CMake.
+2. Implement `matches`, `encode` and `decode` as private functions in that file. Define
+   `const FileFormat kFormat{matches, encode, decode};` outside its anonymous namespace.
+3. Declare the entry in `src/files/all_formats.h` and append it to the array in
+   `src/files/all_formats.cpp`. The first matching entry wins. Its position is the archive ID.
+4. Add a small round-trip fixture in `tests/` and register the corpus input in CMake.
 
-If the input resembles something that the decompressor knows by then, return that from
-`example()` of `FileFormat`. The model learns from it before the first byte.
+For byte streams, pass the same model factory and optional example to `encodeBytes`
+and `decodeBytes`. The predictor creates a new `FileModel` for each stream, then learns
+the example before processing the first bit. The example must be available to both
+sides. See `xml_format.cpp` for a reversible byte transform.
 
-Some files are smaller when only their contents are stored, such as names and numbers, and the
-bytes are worked out from those. For these, override `encode()` and `decode()` of `FileFormat`
-instead of steps 2 and 3, and code the contents with a `SymbolCoder`. All but `xml` do this. `samba` does both.
+For structured data, use `SymbolCoder` so both directions visit fields in the same order.
+A format can combine these approaches. Samba, for example, codes its tables as symbols
+and uses a separate byte predictor for text. Keep common algorithms in `src/core/` and
+choose format-specific options at the call site.
 
 ### `xml`
 

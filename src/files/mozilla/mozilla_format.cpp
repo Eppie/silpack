@@ -1,4 +1,4 @@
-#include "files/mozilla/mozilla_format.h"
+#include "files/all_formats.h"
 
 #include <algorithm>
 #include <array>
@@ -10,6 +10,7 @@
 #include <utility>
 #include <vector>
 
+#include "core/coding/byte_stream.h"
 #include "core/model/blended_predictor.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/binary_model.h"
@@ -37,21 +38,6 @@ class SmallModel final : public FileModel {
   int tableBits() const override { return 18; }
 };
 
-// Things of one kind, one after the other, and something else that resembles them.
-template <typename Model>
-class Stream final : public FileFormat {
- public:
-  explicit Stream(ByteView example) : example_(example) {}
-
-  std::unique_ptr<FileModel> makeModel(const History& history) const override {
-    return std::make_unique<Model>(history);
-  }
-  Bytes example() const override { return {example_.begin(), example_.end()}; }
-
- private:
-  ByteView example_;
-};
-
 // Everything is coded in parts, which can all be coded at the same time. This order is also the
 // order in the output.
 enum Part : std::size_t {
@@ -76,12 +62,12 @@ enum Part : std::size_t {
   kParts
 };
 
-std::unique_ptr<FileFormat> formatOf(Part part, ByteView example) {
+ModelFactory modelFor(Part part) {
   switch (part) {
-    case kNamePart: return std::make_unique<Stream<NameModel>>(example);
+    case kNamePart: return makeModel<NameModel>;
     case kConstantPart:
-    case kDataPart: return std::make_unique<Stream<BinaryModel>>(example);
-    default: return std::make_unique<Stream<SmallModel>>(example);
+    case kDataPart: return makeModel<BinaryModel>;
+    default: return makeModel<SmallModel>;
   }
 }
 
@@ -132,31 +118,26 @@ void putOther(ByteView stream, const std::vector<File*>& files) {
 }
 
 // The manifest tells us where each file ends, and whether to expect code or markup.
-class TextStream final : public FileFormat {
- public:
-  explicit TextStream(Package& package) : files_(package.filesOf(Kind::kText)) {}
+ModelFactory textModel(const std::vector<File*>& files) {
+  return [&files](const History& history) { return std::make_unique<TextModel>(history, files); };
+}
 
-  std::unique_ptr<FileModel> makeModel(const History& history) const override {
-    return std::make_unique<TextModel>(history, files_);
-  }
-  Bytes compress() const {
-    Bytes output;
-    ArithmeticEncoder encoder(output);
-    encode(join(files_), encoder);
-    encoder.finish();
-    return output;
-  }
-  void decompress(ByteView input) const {
-    std::size_t size = 0;
-    for (const File* file : files_) size += file->contents.size();
-    ArithmeticDecoder decoder(input);
-    Bytes text = decode(decoder, size);
-    split(text, files_);
-  }
+Bytes encodeText(Package& package) {
+  const auto files = package.filesOf(Kind::kText);
+  Bytes output;
+  ArithmeticEncoder encoder(output);
+  encodeBytes(join(files), encoder, textModel(files));
+  encoder.finish();
+  return output;
+}
 
- private:
-  std::vector<File*> files_;
-};
+void decodeText(Package& package, ByteView input) {
+  const auto files = package.filesOf(Kind::kText);
+  std::size_t size = 0;
+  for (const File* file : files) size += file->contents.size();
+  ArithmeticDecoder decoder(input);
+  split(decodeBytes(decoder, size, textModel(files)), files);
+}
 
 constexpr int kSizeBits = 32;
 
@@ -164,7 +145,7 @@ Bytes encodeStream(const Bytes& bytes, Part part, ByteView example = {}) {
   Bytes output;
   ArithmeticEncoder encoder(output);
   SymbolEncoder(encoder).codeEvenly(static_cast<std::uint32_t>(bytes.size()), kSizeBits);
-  formatOf(part, example)->encode(bytes, encoder);
+  encodeBytes(bytes, encoder, modelFor(part), example);
   encoder.finish();
   return output;
 }
@@ -172,7 +153,7 @@ Bytes encodeStream(const Bytes& bytes, Part part, ByteView example = {}) {
 Bytes decodeStream(ByteView input, Part part, ByteView example = {}) {
   ArithmeticDecoder decoder(input);
   const std::size_t size = SymbolDecoder(decoder).codeEvenly(0, kSizeBits);
-  return formatOf(part, example)->decode(decoder, size);
+  return decodeBytes(decoder, size, modelFor(part), example);
 }
 
 /// Runs a stage of ObjectCoder.
@@ -251,7 +232,7 @@ Bytes constantExamples(Package& package, const std::vector<CharsetTable>& tables
 
 Bytes encodePart(Package& package, Part part) {
   switch (part) {
-    case kTextPart: return TextStream(package).compress();
+    case kTextPart: return encodeText(package);
     case kOtherPart: return encodeStream(takeOther(package.filesOf(Kind::kOther)), part);
     case kOutlinePart:
     case kPixelPart: return encodePictures(package, part);
@@ -298,31 +279,17 @@ Bytes encodePart(Package& package, Part part) {
   }
 }
 
-/// Adds something that is compressed already.
-void appendPart(ByteView part, SymbolEncoder& output) {
-  output.codeEvenly(static_cast<std::uint32_t>(part.size()), kSizeBits);
-  for (const std::uint8_t byte : part) output.codeEvenly(byte, 8);
-}
-
-Bytes readPart(SymbolDecoder& input) {
-  Bytes part(input.codeEvenly(0, kSizeBits));
-  for (std::uint8_t& byte : part) byte = static_cast<std::uint8_t>(input.codeEvenly(0, 8));
-  return part;
-}
-
-}  // namespace
-
-bool MozillaFormat::matches(ByteView input) const {
+bool matches(ByteView input) {
   constexpr std::string_view kFirstName = "mozilla/";
   return input.size() > kFirstName.size() && std::equal(kFirstName.begin(), kFirstName.end(), input.begin());
 }
 
 // First comes one bit that says whether the input could be taken apart.
-void MozillaFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
+void encode(ByteView input, ArithmeticEncoder& encoder) {
   SymbolEncoder symbols(encoder);
   std::optional<Package> package = unpack(input);
   symbols.codeEvenly(package.has_value(), 1);
-  if (!package) return FileFormat::encode(input, encoder);
+  if (!package) return encodeBytes(input, encoder);
 
   std::array<std::future<Bytes>, kParts> parts;
   for (std::size_t i = 0; i < kParts; ++i) {
@@ -331,17 +298,17 @@ void MozillaFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   }
   for (auto& part : parts) part.wait();
   ManifestCoder(symbols).code(*package);
-  for (auto& part : parts) appendPart(part.get(), symbols);
+  for (auto& part : parts) symbols.writeStream(part.get());
 }
 
-Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder symbols(decoder);
-  if (symbols.codeEvenly(0, 1) == 0) return FileFormat::decode(decoder, size);
+  if (symbols.codeEvenly(0, 1) == 0) return decodeBytes(decoder, size);
 
   Package package;
   ManifestCoder(symbols).code(package);
   std::array<Bytes, kParts> parts;
-  for (Bytes& part : parts) part = readPart(symbols);
+  for (Bytes& part : parts) part = symbols.readStream();
 
   // What does not depend on each other is decoded at the same time.
   const auto start = [](auto task) { return std::async(std::launch::async, task); };
@@ -366,7 +333,7 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
   // the data is still being decoded. Share the compact form read-only.
   const auto compact =
       start([&] {
-        TextStream(package).decompress(parts[kTextPart]);
+        decodeText(package, parts[kTextPart]);
         return decodeStream(parts[kConstantPart], kConstantPart, constantExamples(package, dataTables));
       }).share();
   auto rest = start([&] {
@@ -388,22 +355,11 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
     auto completed = std::move(signals);
     ArithmeticDecoder names(parts[kNamePart]);
     std::size_t left = SymbolDecoder(names).codeEvenly(0, kSizeBits);
-    BlendedPredictor predictor(Stream<NameModel>{methods});
-    for (std::uint8_t byte : methods) {
-      for (int i = 7; i >= 0; --i) predictor.update((byte >> i) & 1);
-    }
+    BlendedPredictor predictor(makeModel<NameModel>, methods);
     const auto read = [&](std::span<std::uint8_t> section) {
       if (left < section.size()) throw std::runtime_error("missing Mozilla symbol names");
       left -= section.size();
-      for (std::uint8_t& byte : section) {
-        int value = 0;
-        for (int i = 0; i < 8; ++i) {
-          const int bit = names.decode(predictor.p1());
-          predictor.update(bit);
-          value = value * 2 + bit;
-        }
-        byte = static_cast<std::uint8_t>(value);
-      }
+      decodeInto(names, predictor, section);
     };
     decodeStage(parts[kSymbolPart], [&](SymbolCoder& coder) { objects.codeSymbols(coder, read, completed); });
     if (left != 0) throw std::runtime_error("extra Mozilla symbol names");
@@ -424,5 +380,10 @@ Bytes MozillaFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const 
   others.get();
   return pack(package);
 }
+
+}  // namespace
+
+// The Silesia file `mozilla`: a tar of the web browser Mozilla 1.0 for Tru64 UNIX.
+const FileFormat kFormat{matches, encode, decode};
 
 }  // namespace silpack::mozilla

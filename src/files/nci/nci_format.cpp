@@ -1,4 +1,4 @@
-#include "files/nci/nci_format.h"
+#include "files/all_formats.h"
 
 #include <optional>
 #include <string>
@@ -68,11 +68,9 @@ class RecordCoder {
   SymbolModel other_{{.bits = 8, .contexts = 4}};
 };
 
-}  // namespace
+bool matches(ByteView input) { return readRecord(firstRecord(asText(input))).has_value(); }
 
-bool NciFormat::matches(ByteView input) const { return readRecord(firstRecord(asText(input))).has_value(); }
-
-void NciFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
+void encode(ByteView input, ArithmeticEncoder& encoder) {
   SymbolEncoder symbols(encoder);
   RecordCoder records(symbols);
   for (std::string_view text = asText(input); !text.empty();) {
@@ -82,7 +80,7 @@ void NciFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   }
 }
 
-Bytes NciFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder symbols(decoder);
   RecordCoder records(symbols);
   Bytes output;
@@ -94,5 +92,11 @@ Bytes NciFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
   output.resize(size);
   return output;
 }
+
+}  // namespace
+
+// The Silesia file `nci`: 8,964 molecules from the database of the National Cancer
+// Institute. Codes each one as a molecule. Text that is not a molecule is coded as text.
+const FileFormat kFormat{matches, encode, decode};
 
 }  // namespace silpack::nci

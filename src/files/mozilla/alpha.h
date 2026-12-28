@@ -49,6 +49,11 @@ constexpr bool isFloat(std::uint32_t operation) {
   return operation >= kFirstFloat && operation <= kLastFloat;
 }
 
+// For memory operations, code the base before the data register.
+constexpr bool baseFirst(std::uint32_t operation) {
+  return operation < kFirstBranch && !isInteger(operation) && !isFloat(operation) && operation != kJump;
+}
+
 constexpr std::uint32_t field(std::uint32_t word, int low, int bits) {
   return word >> low & ((1u << bits) - 1);
 }

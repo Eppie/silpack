@@ -2,6 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <functional>
+#include <memory>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -86,5 +88,14 @@ class FileModel {
  protected:
   const History& history_;
 };
+
+// A predictor creates its model once, after its own history exists. Streams with
+// extra state (e.g. a list of text sections) can supply a capturing lambda.
+using ModelFactory = std::function<std::unique_ptr<FileModel>(const History&)>;
+
+template <typename Model>
+std::unique_ptr<FileModel> makeModel(const History& history) {
+  return std::make_unique<Model>(history);
+}
 
 }  // namespace silpack

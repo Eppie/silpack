@@ -1,9 +1,10 @@
-#include "files/dickens/dickens_format.h"
+#include "files/all_formats.h"
 
 #include <algorithm>
 #include <cstdint>
 #include <memory>
 
+#include "core/coding/byte_stream.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/dickens/english_model.h"
 #include "files/dickens/line_wrap.h"
@@ -11,13 +12,6 @@
 
 namespace silpack::dickens {
 namespace {
-
-class TextFormat final : public FileFormat {
- public:
-  std::unique_ptr<FileModel> makeModel(const History& history) const override {
-    return std::make_unique<EnglishModel>(history);
-  }
-};
 
 Bytes withoutCarriageReturns(ByteView input) {
   Bytes text;
@@ -36,9 +30,7 @@ Bytes withCarriageReturns(ByteView text) {
   return input;
 }
 
-}  // namespace
-
-bool DickensFormat::matches(ByteView input) const {
+bool matches(ByteView input) {
   if (std::find(input.begin(), input.end(), '\n') == input.end()) return false;
   for (std::size_t i = 0; i < input.size(); ++i) {
     const bool lineEnd = i + 1 < input.size() && input[i + 1] == '\n';
@@ -47,21 +39,27 @@ bool DickensFormat::matches(ByteView input) const {
   return input.front() != '\n';
 }
 
-void DickensFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
+void encode(ByteView input, ArithmeticEncoder& encoder) {
   const Bytes text = withoutCarriageReturns(input);
   const Bytes unwrapped = unwrap(text);
   const Bytes coded = encodeWords(unwrapped);
   SymbolEncoder symbols(encoder);
   symbols.codeEvenly(static_cast<std::uint32_t>(coded.size()), 32);
-  TextFormat().encode(coded, encoder);
+  encodeBytes(coded, encoder, makeModel<EnglishModel>);
   WrapCoder(symbols).code(unwrapped, text);
 }
 
-Bytes DickensFormat::decode(ArithmeticDecoder& decoder, std::size_t /*size*/) const {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
   SymbolDecoder symbols(decoder);
   const std::size_t size = symbols.codeEvenly(0, 32);
-  const Bytes unwrapped = decodeWords(TextFormat().decode(decoder, size));
+  const Bytes unwrapped = decodeWords(decodeBytes(decoder, size, makeModel<EnglishModel>));
   return withCarriageReturns(WrapCoder(symbols).code(unwrapped, {}));
 }
+
+}  // namespace
+
+// The Silesia file `dickens`: novels by Charles Dickens, as plain text from Project Gutenberg,
+// with lines wrapped to a width and ended by CR LF. Any text with CR LF line ends works.
+const FileFormat kFormat{matches, encode, decode};
 
 }  // namespace silpack::dickens

@@ -1,4 +1,4 @@
-#include "files/sao/sao_format.h"
+#include "files/all_formats.h"
 
 #include <optional>
 #include <span>
@@ -51,14 +51,12 @@ class CatalogCoder {
   SymbolModel isRegular_{{.bits = 1, .contexts = 1}};
 };
 
-}  // namespace
-
-bool SaoFormat::matches(ByteView input) const {
+bool matches(ByteView input) {
   return input.size() >= kHeaderSize + kStarSize && (input.size() - kHeaderSize) % kStarSize == 0 &&
          input[kSizeField] == kStarSize && readStar(input.subspan(kHeaderSize, kStarSize));
 }
 
-void SaoFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
+void encode(ByteView input, ArithmeticEncoder& encoder) {
   SymbolEncoder symbols(encoder);
   CatalogCoder catalog(symbols);
   Bytes header(input.begin(), input.begin() + kHeaderSize);
@@ -68,7 +66,7 @@ void SaoFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   }
 }
 
-Bytes SaoFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder symbols(decoder);
   CatalogCoder catalog(symbols);
   Bytes output(kHeaderSize);
@@ -77,5 +75,11 @@ Bytes SaoFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
   while (output.size() < size) catalog.decodeStar(output);
   return output;
 }
+
+}  // namespace
+
+// The Silesia file `sao`: 258,997 stars from the catalog of the Smithsonian Astrophysical
+// Observatory. A header of 28 bytes is followed by 28 bytes per star.
+const FileFormat kFormat{matches, encode, decode};
 
 }  // namespace silpack::sao

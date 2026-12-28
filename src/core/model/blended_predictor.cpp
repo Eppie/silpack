@@ -48,8 +48,8 @@ std::size_t inputCount(std::size_t contexts, std::size_t matches, std::size_t fo
 
 }  // namespace
 
-BlendedPredictor::BlendedPredictor(const FileFormat& format)
-    : model_(format.makeModel(history_)),
+BlendedPredictor::BlendedPredictor(const ModelFactory& create, ByteView example)
+    : model_(create(history_)),
       rates_(model_->learningRates()),
       contexts_(allContexts()),
       contextPredictors_(makePredictors(contexts_, *model_)),
@@ -68,6 +68,9 @@ BlendedPredictor::BlendedPredictor(const FileFormat& format)
       lastMixer_(Mixer::kLanes, 256, 1.0f / static_cast<float>(1 + refiners_.size())) {
   beginByte();
   predict();
+  for (const auto byte : example) {
+    for (int shift = 7; shift >= 0; --shift) update((byte >> shift) & 1);
+  }
 }
 
 std::vector<Context> BlendedPredictor::allContexts() const {

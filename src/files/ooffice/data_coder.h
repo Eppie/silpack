@@ -49,8 +49,7 @@ class DataCoder {
     void skip(std::uint8_t byte);
 
    private:
-    DataFormat format_;
-    BlendedPredictor predictor_{format_};
+    BlendedPredictor predictor_{makeDataModel};
   };
 
   // A function in the order of the addresses.

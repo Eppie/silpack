@@ -6,6 +6,7 @@
 #include <initializer_list>
 #include <span>
 
+#include "core/bytes.h"
 #include "core/coding/arithmetic_coder.h"
 #include "core/symbols/symbol_model.h"
 
@@ -90,6 +91,12 @@ class SymbolEncoder final : public SymbolCoder {
  public:
   explicit SymbolEncoder(ArithmeticEncoder& encoder) : encoder_(encoder) {}
 
+  /// Store an already compressed stream with a 32-bit length prefix.
+  void writeStream(ByteView bytes) {
+    codeEvenly(static_cast<std::uint32_t>(bytes.size()), 32);
+    for (const auto byte : bytes) codeEvenly(byte, 8);
+  }
+
   int codeBit(int bit, Probability p1) override {
     encoder_.encode(bit, p1);
     return bit;
@@ -102,6 +109,12 @@ class SymbolEncoder final : public SymbolCoder {
 class SymbolDecoder final : public SymbolCoder {
  public:
   explicit SymbolDecoder(ArithmeticDecoder& decoder) : decoder_(decoder) {}
+
+  Bytes readStream() {
+    Bytes bytes(codeEvenly(0, 32));
+    for (auto& byte : bytes) byte = static_cast<std::uint8_t>(codeEvenly(0, 8));
+    return bytes;
+  }
 
   int codeBit(int /*bit*/, Probability p1) override { return decoder_.decode(p1); }
 

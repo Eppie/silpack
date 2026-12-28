@@ -7,7 +7,6 @@
 #include <span>
 #include <vector>
 
-#include "core/file_format.h"
 #include "core/file_model.h"
 #include "core/hash.h"
 #include "files/webster/entry_contexts.h"
@@ -74,13 +73,6 @@ class HeadingModel final : public FileModel {
   EntryState state_;
   HeadwordForecast heads_;
   Forecast<SpellingForecast> letters_{80};
-};
-
-class HeadingFormat final : public FileFormat {
- public:
-  std::unique_ptr<FileModel> makeModel(const History& h) const override {
-    return std::make_unique<HeadingModel>(h);
-  }
 };
 
 }  // namespace silpack::webster

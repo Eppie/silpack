@@ -1,4 +1,4 @@
-#include "files/webster/webster_format.h"
+#include "files/all_formats.h"
 
 #include <algorithm>
 #include <atomic>
@@ -77,7 +77,7 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input) {
     start.inside = coder.codeEvenly(start.inside, 1) != 0;
   }
   if (!length) return result;
-  BlendedPredictor predictor{HeadingFormat{}};
+  BlendedPredictor predictor{makeModel<HeadingModel>};
   bool begin = true;
   for (auto& byte : result.spelling) {
     if (begin) {
@@ -102,9 +102,8 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input) {
 template <bool encode>
 class Sections {
  public:
-  Sections(const WebsterFormat& format, Bytes& text, std::vector<Bytes>& coded, const Headings& headings)
-      : format_(format),
-        text_(text),
+  Sections(Bytes& text, std::vector<Bytes>& coded, const Headings& headings)
+      : text_(text),
         coded_(coded),
         headings_(headings),
         lexicon_(headings.spelling),
@@ -164,7 +163,7 @@ class Sections {
 
   void section(std::size_t i) {
     Coder coder(coded_[i]);
-    models_[i] = std::make_unique<BlendedPredictor>(format_);
+    models_[i] = std::make_unique<BlendedPredictor>(makeModel<DictionaryModel>);
     auto& predictor = *models_[i];
     predictors_[i] = &predictor;
     auto& dictionary = static_cast<DictionaryModel&>(predictor.model());
@@ -259,7 +258,6 @@ class Sections {
     if constexpr (encode) coder.finish();
   }
 
-  const WebsterFormat& format_;
   Bytes& text_;
   std::vector<Bytes>& coded_;
   const Headings& headings_;
@@ -275,18 +273,14 @@ class Sections {
   std::vector<std::unique_ptr<BlendedPredictor>> models_;
 };
 
-}  // namespace
-
-bool WebsterFormat::matches(ByteView input) const {
+bool matches(ByteView input) {
   constexpr std::string_view kTitle = "1913 Webster Unabridged Dictionary";
   const std::string_view start(reinterpret_cast<const char*>(input.data()),
                                std::min<std::size_t>(input.size(), 200));
   return start.find(kTitle) != std::string_view::npos && input.size() < (std::uint64_t{1} << (kSizeBits - 1));
 }
 
-Bytes condense(ByteView input) { return removeSyllableMarks(shortenMarkup(joinLines(input))); }
-
-void WebsterFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
+void encode(ByteView input, ArithmeticEncoder& encoder) {
   const Bytes joined = joinLines(input);
   const Bytes marked = shortenMarkup(joined);
   Bytes text = removeSyllableMarks(marked);
@@ -294,30 +288,25 @@ void WebsterFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   coder.codeEvenly(static_cast<std::uint32_t>(text.size()), kSizeBits);
   std::vector<Bytes> sections(partsFor(text.size()));
   const auto headings = codeHeadings(coder, text.size(), text);
-  Sections<true>(*this, text, sections, headings).run();
-  for (const auto& section : sections) {
-    coder.codeEvenly(static_cast<std::uint32_t>(section.size()), kSizeBits);
-    for (auto byte : section) coder.codeEvenly(byte, 8);
-  }
+  Sections<true>(text, sections, headings).run();
+  for (const auto& section : sections) coder.writeStream(section);
   codeSyllableMarks(coder, text, marked);
   codeLineBreaks(coder, joined, input);
 }
 
-Bytes WebsterFormat::decode(ArithmeticDecoder& decoder, std::size_t) const {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t) {
   SymbolDecoder coder(decoder);
   Bytes text(coder.codeEvenly(0, kSizeBits));
   std::vector<Bytes> sections(partsFor(text.size()));
   const auto headings = codeHeadings(coder, text.size(), {});
-  for (auto& section : sections) {
-    section.resize(coder.codeEvenly(0, kSizeBits));
-    for (auto& byte : section) byte = static_cast<std::uint8_t>(coder.codeEvenly(0, 8));
-  }
-  Sections<false>(*this, text, sections, headings).run();
+  for (auto& section : sections) section = coder.readStream();
+  Sections<false>(text, sections, headings).run();
   return codeLineBreaks(coder, expandMarkup(codeSyllableMarks(coder, text, {})), {});
 }
 
-std::unique_ptr<FileModel> WebsterFormat::makeModel(const History& history) const {
-  return std::make_unique<DictionaryModel>(history);
-}
+}  // namespace
+
+// The Silesia file `webster`: Webster's Unabridged Dictionary of 1913, from Project Gutenberg.
+const FileFormat kFormat{matches, encode, decode};
 
 }  // namespace silpack::webster

@@ -9,7 +9,6 @@
 
 #include "core/coding/predictor.h"
 #include "core/contexts/context.h"
-#include "core/file_format.h"
 #include "core/file_model.h"
 #include "core/input/history.h"
 #include "core/model/aspect.h"
@@ -31,7 +30,8 @@ namespace silpack {
 // The contexts and mixers are the ones that every file gets, plus those of the FileModel.
 class BlendedPredictor final : public Predictor {
  public:
-  explicit BlendedPredictor(const FileFormat& format);
+  /// The example is learned once before the first coded bit.
+  explicit BlendedPredictor(const ModelFactory& create, ByteView example = {});
   BlendedPredictor(const BlendedPredictor&) = delete;
   BlendedPredictor& operator=(const BlendedPredictor&) = delete;
 

@@ -1,4 +1,4 @@
-#include "files/osdb/osdb_format.h"
+#include "files/all_formats.h"
 
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
@@ -18,21 +18,25 @@ void codeRecipe(SymbolCoder& coder, Recipe& recipe) {
   }
 }
 
-}  // namespace
+bool matches(ByteView input) { return findRecipe(input).has_value(); }
 
-bool OsdbFormat::matches(ByteView input) const { return findRecipe(input).has_value(); }
-
-void OsdbFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
+void encode(ByteView input, ArithmeticEncoder& encoder) {
   SymbolEncoder symbols(encoder);
   Recipe recipe = findRecipe(input).value();
   codeRecipe(symbols, recipe);
 }
 
-Bytes OsdbFormat::decode(ArithmeticDecoder& decoder, std::size_t /*size*/) const {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
   SymbolDecoder symbols(decoder);
   Recipe recipe;
   codeRecipe(symbols, recipe);
   return makeTable(recipe);
 }
+
+}  // namespace
+
+// The Silesia file `osdb`: a table of a database benchmark, in the format of MySQL. It can be made
+// again from scratch, so only the recipe is coded. See test_table.h.
+const FileFormat kFormat{matches, encode, decode};
 
 }  // namespace silpack::osdb

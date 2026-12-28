@@ -1,4 +1,4 @@
-#include "files/mr/mr_format.h"
+#include "files/all_formats.h"
 
 #include <algorithm>
 #include <bit>
@@ -6,6 +6,7 @@
 #include <span>
 #include <vector>
 
+#include "core/coding/byte_stream.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mr/dicom.h"
 #include "files/mr/slice_coder.h"
@@ -31,18 +32,16 @@ void codePixels(SymbolCoder& coder, const ImageLayout& layout, Pixels& pixels) {
   }
 }
 
-}  // namespace
-
-bool MrFormat::matches(ByteView input) const {
+bool matches(ByteView input) {
   const std::optional<ImageLayout> layout = readHeader(input);
   return layout && layout->start < std::size_t{1} << kSizeBits;
 }
 
-void MrFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
+void encode(ByteView input, ArithmeticEncoder& encoder) {
   const ImageLayout layout = *readHeader(input);
   SymbolEncoder coder(encoder);
   coder.codeEvenly(static_cast<std::uint32_t>(layout.start), kSizeBits);
-  FileFormat::encode(input.first(layout.start), encoder);
+  encodeBytes(input.first(layout.start), encoder);
 
   const ByteView images = input.subspan(layout.start);
   Pixels pixels(images.size() / 2);
@@ -53,9 +52,9 @@ void MrFormat::encode(ByteView input, ArithmeticEncoder& encoder) const {
   if (images.size() % 2 == 1) coder.codeEvenly(images.back(), 8);
 }
 
-Bytes MrFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder coder(decoder);
-  Bytes output = FileFormat::decode(decoder, coder.codeEvenly(0, kSizeBits));
+  Bytes output = decodeBytes(decoder, coder.codeEvenly(0, kSizeBits));
   const ImageLayout layout = *readHeader(output);
 
   Pixels pixels((size - layout.start) / 2);
@@ -68,5 +67,11 @@ Bytes MrFormat::decode(ArithmeticDecoder& decoder, std::size_t size) const {
   if (output.size() < size) output.push_back(static_cast<std::uint8_t>(coder.codeEvenly(0, 8)));
   return output;
 }
+
+}  // namespace
+
+// The Silesia file `mr`: magnetic resonance images of a head, in the DICOM format. A header
+// describes the scan. The 19 slices follow, with 512 x 512 pixels of 16 bits each.
+const FileFormat kFormat{matches, encode, decode};
 
 }  // namespace silpack::mr

@@ -123,7 +123,7 @@ class DataModel final : public FileModel {
 
 }  // namespace
 
-std::unique_ptr<FileModel> DataFormat::makeModel(const History& history) const {
+std::unique_ptr<FileModel> makeDataModel(const History& history) {
   return std::make_unique<DataModel>(history);
 }
 
