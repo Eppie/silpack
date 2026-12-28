@@ -90,7 +90,7 @@ struct Codes {
   // code until all twelve bits are in use.
   int width(std::size_t phrases) const {
     const auto known = firstNew + (phrases ? phrases - 1 : 0);
-    return std::min(std::bit_width(known), 12);
+    return std::min(static_cast<int>(std::bit_width(known)), 12);
   }
 
   std::uint32_t clear, end, firstNew;
