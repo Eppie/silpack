@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "core/model/float4.h"
-#include "core/model/worker_pool.h"
+#include "core/parallel.h"
 
 namespace silpack::mr {
 namespace {

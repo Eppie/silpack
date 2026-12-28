@@ -97,6 +97,7 @@ bool runChecks(bool fast) {
   tests::testModels(suite);
   tests::testExecutables(suite);
   tests::testText(suite);
+  tests::testParallel(suite);
   tests::testFormats(suite);
   if (!fast) {
     tests::roundTripText(suite);

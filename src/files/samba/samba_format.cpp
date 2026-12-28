@@ -1,15 +1,14 @@
 #include "files/all_formats.h"
 
 #include <algorithm>
-#include <atomic>
 #include <functional>
-#include <future>
 #include <memory>
 #include <thread>
 #include <utility>
 #include <vector>
 
 #include "core/coding/byte_stream.h"
+#include "core/parallel.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/samba/code_page_coder.h"
@@ -139,25 +138,21 @@ void findScreenshots(Package& package) {
   for (Gif& gif : package.gifs) {
     for (GifPicture& picture : gif.pictures) pictures.push_back(&picture);
   }
-  std::atomic<std::size_t> next = 0;
-  std::vector<std::future<void>> running;
   // Inversion overlaps the longer text stream. Five workers are enough to
   // finish it in that time on a many-core machine.
   const auto workers = std::clamp(std::thread::hardware_concurrency() / 2, 1u, 5u);
-  for (unsigned i = 0; i < workers; ++i) {
-    running.push_back(std::async(std::launch::async, [&] {
-      for (std::size_t j; (j = next++) < pictures.size();) {
-        GifPicture& picture = *pictures[j];
+  parallelFor(
+      pictures.size(),
+      [&](std::size_t i) {
+        GifPicture& picture = *pictures[i];
         Bytes shades;
         for (const std::uint8_t color : picture.pixels) {
           const std::size_t red = std::size_t{color} * 3;
           shades.push_back(red < picture.colors.size() ? picture.colors[red] : 0);
         }
         picture.screenshot = findScreenshot(shades, picture.width, picture.height);
-      }
-    }));
-  }
-  for (std::future<void>& worker : running) worker.get();
+      },
+      workers);
 }
 
 void codeGifs(StreamCoder& coder, Package& package) {
@@ -191,15 +186,6 @@ const std::vector<PartCoder>& partCoders() {
   return kPartCoders;
 }
 
-template <typename CodeStream>
-void forEachPart(const CodeStream& codeStream) {
-  std::vector<std::future<void>> running;
-  for (std::size_t i = 0; i < partCoders().size(); ++i) {
-    running.push_back(std::async(std::launch::async, [&codeStream, i] { codeStream(i); }));
-  }
-  for (std::future<void>& part : running) part.get();
-}
-
 void codeStreams(SymbolCoder& coder, std::vector<Bytes>& streams) {
   SizeCoder sizes(coder);
   for (Bytes& stream : streams) sizes.codeLength(stream, 0);
@@ -216,7 +202,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   codeStart(coder, package);
 
   std::vector<Bytes> streams(partCoders().size());
-  forEachPart([&](std::size_t i) {
+  parallelFor(streams.size(), [&](std::size_t i) {
     ArithmeticEncoder partEncoder(streams[i]);
     StreamEncoder part(partEncoder);
     if (partCoders()[i].prepare) partCoders()[i].prepare(package);
@@ -235,7 +221,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
 
   std::vector<Bytes> streams(partCoders().size());
   codeStreams(coder.symbols(), streams);
-  forEachPart([&](std::size_t i) {
+  parallelFor(streams.size(), [&](std::size_t i) {
     ArithmeticDecoder partDecoder(streams[i]);
     StreamDecoder part(partDecoder);
     partCoders()[i].code(part, package);

@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "core/model/dense_layer.h"
-#include "core/model/worker_pool.h"
+#include "core/parallel.h"
 
 namespace silpack {
 

@@ -138,6 +138,7 @@ void SliceCoder::code(std::span<std::uint16_t> slice) {
       }
     }
   }
+  network_.finishPractice();
   ++slice_;
 }
 

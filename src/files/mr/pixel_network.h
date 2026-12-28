@@ -8,7 +8,7 @@
 #include <vector>
 
 #include "core/model/neural_net.h"
-#include "core/model/worker_pool.h"
+#include "core/parallel.h"
 #include "files/mr/logistic_mixture.h"
 #include "files/mr/scanner.h"
 #include "files/mr/slice.h"
@@ -38,6 +38,8 @@ class PixelNetwork {
   /// Practices on the pixels so far, in the background. What it learns from that counts from the
   /// next row on.
   void beginRow();
+  /// Also wait at the end of a slice, where there might not be a next row.
+  void finishPractice();
 
   /// The distribution of the pixel in column `x` of row `y`.
   LogisticMixture expect(std::size_t y, std::size_t x, std::span<const Forecast> forecasts,
@@ -69,7 +71,7 @@ class PixelNetwork {
     float unit = 1.0f;
   };
 
-  void practice(std::size_t examples);
+  void practice(std::span<const Example> examples, std::span<const Forecast> forecasts);
   View describe(const Example& example, const Forecast* forecasts, float* inputs) const;
 
   std::size_t width_;

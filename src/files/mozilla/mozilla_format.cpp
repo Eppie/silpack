@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <future>
 #include <memory>
 #include <optional>
 #include <stdexcept>
@@ -12,6 +11,7 @@
 
 #include "core/coding/byte_stream.h"
 #include "core/model/blended_predictor.h"
+#include "core/parallel.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/binary_model.h"
 #include "files/mozilla/charset_tables.h"
@@ -292,14 +292,10 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
     return true;
   }
 
-  std::array<std::future<Bytes>, kParts> parts;
-  for (std::size_t i = 0; i < kParts; ++i) {
-    parts[i] =
-        std::async(std::launch::async, [&package, i] { return encodePart(*package, static_cast<Part>(i)); });
-  }
-  for (auto& part : parts) part.wait();
+  std::array<Bytes, kParts> parts;
+  parallelFor(kParts, [&](std::size_t i) { parts[i] = encodePart(*package, static_cast<Part>(i)); });
   ManifestCoder(symbols).code(*package);
-  for (auto& part : parts) symbols.writeStream(part.get());
+  for (const auto& part : parts) symbols.writeStream(part);
   return true;
 }
 
@@ -313,10 +309,9 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   for (Bytes& part : parts) part = symbols.readStream();
 
   // What does not depend on each other is decoded at the same time.
-  const auto start = [](auto task) { return std::async(std::launch::async, task); };
-  auto pictures = start([&] { decodePictures(package, parts[kOutlinePart], parts[kPixelPart]); });
+  auto pictures = startTask([&] { decodePictures(package, parts[kOutlinePart], parts[kPixelPart]); });
   auto others =
-      start([&] { putOther(decodeStream(parts[kOtherPart], kOtherPart), package.filesOf(Kind::kOther)); });
+      startTask([&] { putOther(decodeStream(parts[kOtherPart], kOtherPart), package.filesOf(Kind::kOther)); });
 
   const auto interfaceFiles = package.filesOf(Kind::kInterfaces);
   std::vector<TypeLibrary> libraries(interfaceFiles.size());
@@ -334,11 +329,11 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   // removed. The pointers need the complete constants, but can run while
   // the data is still being decoded. Share the compact form read-only.
   const auto compact =
-      start([&] {
+      startTask([&] {
         decodeText(package, parts[kTextPart]);
         return decodeStream(parts[kConstantPart], kConstantPart, constantExamples(package, dataTables));
       }).share();
-  auto rest = start([&] {
+  auto rest = startTask([&] {
     Bytes data = decodeStream(parts[kDataPart], kDataPart, compact.get());
     restoreData(data);
     putCharsetTables(data, dataTables);
@@ -349,12 +344,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   ObjectCoder objects(objectFiles);
   // Both stages walk the same list of libraries. Start decoding the first library's
   // instructions while the symbol decoder continues with later libraries.
-  std::vector<std::promise<void>> ready(objectFiles.size());
-  std::vector<std::future<void>> tables;
-  for (auto& signal : ready) tables.push_back(signal.get_future());
-  auto namesAndSymbols = std::async(std::launch::async, [&, signals = std::move(ready)]() mutable {
-    // Destroy pending promises even on error, so the code decoder never waits indefinitely.
-    auto completed = std::move(signals);
+  const auto namesAndSymbols = [&](auto& completed) {
     ArithmeticDecoder names(parts[kNamePart]);
     std::size_t left = SymbolDecoder(names).codeEvenly(0, kSizeBits);
     BlendedPredictor predictor(makeModel<NameModel>, methods);
@@ -365,9 +355,10 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
     };
     decodeStage(parts[kSymbolPart], [&](SymbolCoder& coder) { objects.codeSymbols(coder, read, completed); });
     if (left != 0) throw std::runtime_error("extra Mozilla symbol names");
+  };
+  pipeline(objectFiles.size(), namesAndSymbols, [&](auto& tables) {
+    decodeStage(parts[kCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder, tables); });
   });
-  decodeStage(parts[kCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder, tables); });
-  namesAndSymbols.get();
   Bytes constants = compact.get();
   putCharsetTables(constants, constantTables);
   objects.putConstants(constants);

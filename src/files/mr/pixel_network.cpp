@@ -98,14 +98,23 @@ void PixelNetwork::learn(float value) {
   *targetError_ = value - view_.center;
 }
 
-void PixelNetwork::beginRow() {
+void PixelNetwork::finishPractice() {
   if (practice_.valid()) practice_.get();
-  net_.publish();
-  const std::size_t examples = examples_.size();
-  if (examples >= kMinExamples) practice_ = std::async(std::launch::async, [=, this] { practice(examples); });
 }
 
-void PixelNetwork::practice(std::size_t count) {
+void PixelNetwork::beginRow() {
+  finishPractice();
+  net_.publish();
+  if (examples_.size() < kMinExamples) return;
+  // Only read the completed rows. The coding thread keeps appending to
+  // the reserved storage, so leave the vectors themselves to that thread.
+  const std::span<const Example> examples = examples_;
+  const std::span<const Forecast> forecasts = forecasts_;
+  practice_ = startTask([this, examples, forecasts] { practice(examples, forecasts); });
+}
+
+void PixelNetwork::practice(std::span<const Example> examples, std::span<const Forecast> forecasts) {
+  const std::size_t count = examples.size();
   const float rate = std::max(kRate / std::sqrt(1.0f + static_cast<float>(count) / kRateFade), kMinRate);
   for (std::size_t batch = 0; batch < kBatchesPerRow; ++batch) {
     workers_.run(kShards, [&](std::size_t s) {
@@ -116,9 +125,8 @@ void PixelNetwork::practice(std::size_t count) {
         const std::uint64_t pick = hashOf({random_ + batch, s, i});
         const std::size_t range = i % 2 == 0 ? count : std::min(count, kRecent);
         const std::size_t e = count - 1 - (pick >> 32) * range / (std::uint64_t{1} << 32);
-        views[i] =
-            describe(examples_[e], &forecasts_[e * forecastCount_], &shard.inputs()[i * net_.inputs()]);
-        values[i] = *examples_[e].pixel;
+        views[i] = describe(examples[e], &forecasts[e * forecastCount_], &shard.inputs()[i * net_.inputs()]);
+        values[i] = *examples[e].pixel;
       }
       net_.run(shard);
       for (std::size_t i = 0; i < kShardSize; ++i) {

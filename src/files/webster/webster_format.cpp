@@ -4,8 +4,6 @@
 #include <atomic>
 #include <barrier>
 #include <cstdint>
-#include <exception>
-#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string_view>
@@ -13,6 +11,7 @@
 #include <vector>
 
 #include "core/model/blended_predictor.h"
+#include "core/parallel.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/webster/dictionary_model.h"
 #include "files/webster/heading_model.h"
@@ -117,33 +116,19 @@ class Sections {
         models_(count_) {}
 
   void run() {
-    std::vector<std::future<void>> jobs;
-    jobs.reserve(count_);
-    std::promise<void> ready;
-    auto start = ready.get_future().share();
-    try {
-      for (std::size_t i = 0; i < count_; ++i) {
-        jobs.emplace_back(std::async(std::launch::async, [this, i, start] {
-          start.get();
-          try {
-            section(i);
-            gate_.arrive_and_drop();
-          } catch (...) {
-            failed_.store(true);
-            // Only the leader publishes the decoded prefix. If it fails,
-            // wake any workers that are waiting for input.
-            if (!i) publishPrefix(prefix_);
-            gate_.arrive_and_drop();
-            throw;
-          }
-        }));
+    runTogether(count_, [this](std::size_t i) {
+      try {
+        section(i);
+      } catch (...) {
+        failed_.store(true);
+        // Only the leader publishes the decoded prefix. Wake its readers
+        // as well as any workers waiting at the next block boundary.
+        if (!i) publishPrefix(prefix_);
+        gate_.arrive_and_drop();
+        throw;
       }
-    } catch (...) {
-      ready.set_exception(std::current_exception());
-      throw;
-    }
-    ready.set_value();
-    for (auto& job : jobs) job.get();
+      gate_.arrive_and_drop();
+    });
   }
 
  private:

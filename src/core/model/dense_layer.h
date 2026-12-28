@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "core/model/worker_pool.h"
+#include "core/parallel.h"
 
 namespace silpack {
 

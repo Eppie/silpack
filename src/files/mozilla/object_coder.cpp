@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <atomic>
 #include <future>
 #include <optional>
 #include <string_view>
@@ -10,6 +9,7 @@
 #include <utility>
 
 #include "core/hash.h"
+#include "core/parallel.h"
 #include "files/mozilla/alpha.h"
 #include "files/mozilla/guessed_number.h"
 #include "files/mozilla/jump_hints.h"
@@ -502,23 +502,19 @@ void ObjectCoder::codeInstructions(SymbolCoder& coder, std::span<std::future<voi
 std::vector<LinkOrder> ObjectCoder::findOrders() const {
   constexpr std::size_t kThreads = 3;
   std::vector<LinkOrder> orders(objects_.size());
-  std::atomic<std::size_t> next = 0;
-  std::vector<std::future<void>> threads;
-  for (std::size_t t = 0; t < kThreads; ++t) {
-    threads.push_back(std::async(std::launch::async, [&] {
-      for (std::size_t i = next++; i < objects_.size(); i = next++) {
+  parallelFor(
+      objects_.size(),
+      [&](std::size_t i) {
         orders[i].records = objects_[i].library.readRelocations(objects_[i].contents);
-        if (!isSorted(orders[i].records)) continue;
+        if (!isSorted(orders[i].records)) return;
         const auto& sections = objects_[i].library.layout.sections();
         const auto number = [&](std::string_view name) {
           const auto found = std::ranges::find(sections, name, &Section::name);
           return found == sections.end() ? 0u : static_cast<uint32_t>(found - sections.begin()) + 1;
         };
         orders[i] = findLinkOrder(orders[i].records, {number(".xdata"), number(".sdata")});
-      }
-    }));
-  }
-  for (auto& thread : threads) thread.get();
+      },
+      kThreads);
   return orders;
 }
 

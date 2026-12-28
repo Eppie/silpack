@@ -8,7 +8,7 @@
 #include "core/hash.h"
 #include "core/model/activation.h"
 #include "core/model/logistic.h"
-#include "core/model/worker_pool.h"
+#include "core/parallel.h"
 #include "files/mr/simulated_scan.h"
 #include "files/mr/slice.h"
 
