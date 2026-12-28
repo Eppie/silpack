@@ -21,7 +21,8 @@ class Team {
   Team& operator=(const Team&) = delete;
 
   std::size_t size() const { return members_.size(); }
-  /// How many processors there are for each busy thread. This changes as they come and go.
+  /// How many processors the calling thread can use: its own, and its share of those that no thread
+  /// is busy on. Only threads with a team get a share. This changes as they come and go.
   static std::size_t processorsForEach();
 
   /// How many shares work of that size gets at the moment, at least 1.

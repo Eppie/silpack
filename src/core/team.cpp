@@ -17,7 +17,9 @@ constexpr std::size_t kMaxTeam = 4;
 
 const std::size_t kProcessors = fastProcessors();
 std::atomic<std::size_t> busyThreads{0};
+std::atomic<std::size_t> busyLeaders{0};  // those of them that have a team
 thread_local bool isBusy = false;
+thread_local bool isLeader = false;
 
 void relax() {
 #if defined(__x86_64__) || defined(__i386__)
@@ -50,20 +52,29 @@ Busy::Busy() : counts_(!isBusy) {
   if (!counts_) return;
   isBusy = true;
   busyThreads.fetch_add(1, std::memory_order_relaxed);
+  if (isLeader) busyLeaders.fetch_add(1, std::memory_order_relaxed);
 }
 
 Busy::~Busy() {
   if (!counts_) return;
   isBusy = false;
   busyThreads.fetch_sub(1, std::memory_order_relaxed);
+  if (isLeader) busyLeaders.fetch_sub(1, std::memory_order_relaxed);
 }
 
 std::size_t Team::processorsForEach() {
-  return kProcessors / std::max<std::size_t>(busyThreads.load(std::memory_order_relaxed), 1);
+  const std::size_t self = isBusy ? 0 : 1;  // is not in the counts yet
+  const std::size_t busy = busyThreads.load(std::memory_order_relaxed) + self;
+  const std::size_t leaders = std::max<std::size_t>(busyLeaders.load(std::memory_order_relaxed) + self, 1);
+  return 1 + (kProcessors > busy ? kProcessors - busy : 0) / leaders;
 }
 
 Team& myTeam() {
   thread_local Team team(std::min(kProcessors, kMaxTeam));
+  if (!isLeader) {
+    isLeader = true;
+    if (isBusy) busyLeaders.fetch_add(1, std::memory_order_relaxed);
+  }
   return team;
 }
 
