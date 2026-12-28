@@ -25,6 +25,7 @@ add_library(silpack_core
   src/core/contexts/tar_contexts.cpp
   src/core/contexts/text_contexts.cpp
   src/core/deflate/deflate.cpp
+  src/core/gif/gif.cpp
   src/core/input/english_words.cpp
   src/core/input/history.cpp
   src/core/input/letter_match.cpp
@@ -213,6 +214,7 @@ add_executable(silpack_tests
   tests/executables.cpp
   tests/text.cpp
   tests/parallel.cpp
+  tests/gif.cpp
   tests/formats.cpp
 )
 target_link_libraries(silpack_tests PRIVATE silpack_files)

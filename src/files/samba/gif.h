@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/bytes.h"
+#include "core/gif/gif.h"
 #include "files/samba/screenshot.h"
 
 // GIF files store their pixels compressed, by a method called LZW: a table of phrases
@@ -15,11 +16,7 @@
 // where they did not are noted.
 namespace silpack::samba {
 
-// A place where the program that made the file did not use the longest phrase.
-struct LzwException {
-  std::uint32_t step = 0;    // how many codes came before, not counting the first
-  std::uint32_t length = 0;  // of the phrase, in pixels; 0 means that the table was cleared
-};
+using LzwException = gif::LzwException;
 
 // The packed pixels come in blocks. This is one of an unusual size.
 struct OddBlock {
@@ -33,10 +30,10 @@ struct GifPicture {
   std::size_t height = 0;
   Bytes colors;  // red, green and blue of each entry of its palette
   int pixelBits = 0;
-  Bytes pixels;  // positions in the palette, row by row
+  Bytes pixels;                          // positions in the palette, row by row
   std::optional<Screenshot> screenshot;  // what it was made from, if we know that
 
-  std::uint32_t spareBytes = 0;  // zeros at the end of the packed pixels
+  std::uint32_t spareBytes = 0;   // zeros at the end of the packed pixels
   std::uint32_t blockSize = 255;  // of all blocks but the odd ones and the last
   std::vector<OddBlock> oddBlocks;
   std::vector<LzwException> exceptions;

@@ -20,6 +20,7 @@ void testModels(Suite& suite);
 void testExecutables(Suite& suite);
 void testText(Suite& suite);
 void testParallel(Suite& suite);
+void testGif(Suite& suite);
 void testFormats(Suite& suite);
 
 // Small fixtures that exercise the complete compressor and decompressor.

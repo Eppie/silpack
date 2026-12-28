@@ -98,6 +98,7 @@ bool runChecks(bool fast) {
   tests::testExecutables(suite);
   tests::testText(suite);
   tests::testParallel(suite);
+  tests::testGif(suite);
   tests::testFormats(suite);
   if (!fast) {
     tests::roundTripText(suite);
