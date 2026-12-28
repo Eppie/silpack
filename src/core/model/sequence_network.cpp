@@ -66,7 +66,7 @@ constexpr std::size_t kRows = 8;
 
 /// Roughly how many nanoseconds so many multiplications and additions take, or training weights.
 constexpr std::size_t timeOf(std::size_t products) { return products / 40; }
-constexpr std::size_t kWorthAnAssistant = 50000;
+constexpr std::size_t kWorthAnAssistant = 5000;
 constexpr std::size_t timeToTrain(std::size_t weights) { return weights / 3; }
 
 /// Add weighted rows of a matrix to y, loading and storing y only once per batch.
@@ -369,6 +369,9 @@ void SequenceNetwork::collectGradients() {
     });
     stepsLeft -= count;
   }
+  std::sort(tokensToTrain_.begin(), tokensToTrain_.end());
+  const auto last = std::unique(tokensToTrain_.begin(), tokensToTrain_.end());
+  tokensToTrain_.erase(last, tokensToTrain_.end());
 }
 
 void SequenceNetwork::applyGradients() {
@@ -379,9 +382,6 @@ void SequenceNetwork::applyGradients() {
     train(fromCells_, some.begin, some.end - some.begin);
   });
   train(constant_, 0, constant_.values.size());
-  std::sort(tokensToTrain_.begin(), tokensToTrain_.end());
-  const auto last = std::unique(tokensToTrain_.begin(), tokensToTrain_.end());
-  tokensToTrain_.erase(last, tokensToTrain_.end());
   myTeam().run(timeToTrain(tokensToTrain_.size() * 3 * cells_), [&](std::size_t share, std::size_t shares) {
     const Range some = shareOf(tokensToTrain_.size(), share, shares);
     for (std::size_t i = some.begin; i < some.end; ++i) {

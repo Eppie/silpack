@@ -44,6 +44,16 @@ class Team {
     finish(shares);
   }
 
+  /// Has the second member call work() while the calling thread goes on. The team can do nothing else
+  /// until await(), and the work has to stay where it is until then.
+  template <typename Work>
+  void entrust(const Work& work) {
+    start(2, [](const void* w, std::size_t, std::size_t) { (*static_cast<const Work*>(w))(); }, &work);
+  }
+  /// Returns when what was entrusted last is done. If the member has not begun yet, the calling
+  /// thread does it. Any thread may call this.
+  void await() { finish(2); }
+
  private:
   using Call = void (*)(const void* work, std::size_t share, std::size_t shares);
 
