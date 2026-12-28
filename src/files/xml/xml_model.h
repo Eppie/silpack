@@ -6,6 +6,7 @@
 #include <span>
 #include <vector>
 
+#include "core/assistant.h"
 #include "core/file_model.h"
 #include "core/input/english_words.h"
 #include "core/input/letter_match.h"
@@ -60,11 +61,13 @@ class XmlModel final : public FileModel {
   // Only the prose, including the brackets at each end of a stretch of text.
   // The next letter often comes from a different edition of the same document.
   void readText(std::uint8_t byte);
+  void readWord(std::uint8_t byte);
 
   // In coded order the two prose groups are the specifications and the plays.
   bool proseFile() const { return fileKind() == 1 || fileKind() == 2; }
   ReviewNetwork<3> spelling_{{.tokens = 4608, .cells = 144, .horizon = 96, .outputRate = 0.04f}, 2};
   PrefixNetwork words_{{.tokens = 32768, .cells = 160, .horizon = 64, .outputRate = 0.04f}};
+  Assistant assistant_;
   std::array<float, 256> empty_{};
   void recall();
   silpack::ValueHistory continuations_;

@@ -115,8 +115,7 @@ EnglishModel::EnglishModel(const History& history)
 void EnglishModel::next(std::uint8_t byte) {
   words_.next(true, byte);
   english_.next(byte);
-  wordForecast_.next(byte);
-  bytes_.next(byte);
+  assistant_.together([&] { bytes_.next(byte); }, [&] { wordForecast_.next(byte); });
   if (active_) recall_.update(byte);
   // At the start of a word, adjust the class forecast with actual continuations.
   active_ = byte == ' ' || byte == kCapital;

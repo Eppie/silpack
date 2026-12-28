@@ -49,16 +49,27 @@ std::vector<Context> TextModel::contexts() const {
 void TextModel::next(std::uint8_t byte) {
   words_.next(true, byte);
   readWord(byte);
+  // Three networks read the text, each in its own way.
+  const auto withWords = [&] {
+    advance(byte, words_,
+            hashOf({static_cast<std::uint8_t>(words_.punctuation()),
+                    std::min<std::size_t>(words_.letters().size(), 15), dialogue_}));
+  };
   // Repeated short passages teach this second byte model the spelling
   // of inflected words without the word hints of the first model.
-  review_.learn(byte);
-  const std::array<std::uint32_t, 1> tokens{byte};
-  review_.advance(tokens);
+  const auto withRepeats = [&] {
+    review_.learn(byte);
+    const std::array<std::uint32_t, 1> tokens{byte};
+    review_.advance(tokens);
+  };
+  const auto spelling = [&] { spellings_.next(byte, prefix_, hints_); };
+  assistants_[0].together(withWords, [&] { assistants_[1].together(withRepeats, spelling); });
+
+  const auto p = spellings_.chances();
+  const auto best = std::max_element(p.begin(), p.end());
+  favorite_ = static_cast<std::size_t>(best - p.begin());
+  certainty_ = std::min<std::size_t>(7, static_cast<std::size_t>(*best * 8));
   recall(byte);
-  const WordState& words = words_;
-  advance(byte, words,
-          hashOf({static_cast<std::uint8_t>(words.punctuation()),
-                  std::min<std::size_t>(words.letters().size(), 15), dialogue_}));
 }
 
 // Compare the spelling forecast with actual continuations of similar
@@ -91,11 +102,12 @@ void TextModel::recall(std::uint8_t byte) {
 }
 
 void TextModel::readWord(std::uint8_t byte) {
+  hints_.clear();
   const auto lower = static_cast<std::uint8_t>(byte | 0x20);
   if ((lower >= 'a' && lower <= 'z') || byte >= 128) {
     recent_.letter(lower, byte != lower);
     forms_.letter(lower);
-    spellings_.next(byte, forms_.current(), {});
+    prefix_ = forms_.current();
   } else {
     recent_.separator(forms_.letters(), forms_.current(), dialogue_);
     if (byte == '{') dialogue_ = !dialogue_;  // the font's long dash
@@ -108,24 +120,19 @@ void TextModel::readWord(std::uint8_t byte) {
       if (letters.size() > 1) ending_ += 256u * static_cast<std::uint8_t>(letters[letters.size() - 2]);
     }
     forms_.separator(byte);
-    std::array<std::uint32_t, 6> hints{};
-    std::size_t n = 0;
-    hints[n++] = byte;
+    prefix_ = 0;
+    hints_.push_back(byte);
     if (word) {
       ++sinceSpeech_;
-      hints[n++] = kTail + static_cast<std::uint32_t>(hashOf({ending_}) >> 53);
-      hints[n++] = kWord + static_cast<std::uint32_t>(forms_.previous(1) >> 50);
-      hints[n++] = kEnding + static_cast<std::uint32_t>(forms_.ending(1) >> 52);
-      if (forms_.lengthOf(1) > 5) hints[n++] = kStem + static_cast<std::uint32_t>(forms_.stem(1) >> 51);
+      hints_.push_back(kTail + static_cast<std::uint32_t>(hashOf({ending_}) >> 53));
+      hints_.push_back(kWord + static_cast<std::uint32_t>(forms_.previous(1) >> 50));
+      hints_.push_back(kEnding + static_cast<std::uint32_t>(forms_.ending(1) >> 52));
+      if (forms_.lengthOf(1) > 5) hints_.push_back(kStem + static_cast<std::uint32_t>(forms_.stem(1) >> 51));
     }
     if (byte == '{' || byte == '\n') sinceSpeech_ = 0;
-    hints[n++] = kStyle + 8u * dialogue_ + static_cast<std::uint32_t>(std::min<std::size_t>(sinceSpeech_, 7));
-    spellings_.next(byte, 0, std::span(hints).first(n));
+    hints_.push_back(kStyle + 8u * dialogue_ +
+                     static_cast<std::uint32_t>(std::min<std::size_t>(sinceSpeech_, 7)));
   }
-  const auto p = spellings_.chances();
-  const auto best = std::max_element(p.begin(), p.end());
-  favorite_ = static_cast<std::size_t>(best - p.begin());
-  certainty_ = std::min<std::size_t>(7, static_cast<std::size_t>(*best * 8));
 }
 
 std::vector<Context> TextModel::refinerContexts() const {

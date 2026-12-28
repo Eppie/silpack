@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "core/assistant.h"
 #include "core/file_model.h"
 #include "core/input/word_state.h"
 #include "core/model/byte_network.h"
@@ -46,6 +47,7 @@ class EnglishModel final : public FileModel {
   EnglishState english_;
   WordForecast wordForecast_;
   ByteNetwork bytes_;
+  Assistant assistant_;
   ValueHistory recall_;
   std::array<float, 256> none_{};
   bool active_ = false;

@@ -140,14 +140,19 @@ void XmlModel::recall() {
 }
 
 void XmlModel::readText(std::uint8_t byte) {
-  if (proseFile()) {
-    spelling_.learn(byte);
-    const std::array<std::uint32_t, 3> tokens = {
-        byte, 256u + static_cast<std::uint32_t>(elementClass()),
-        512u + static_cast<std::uint32_t>(document_.words().previous(1) >> 52)};
-    spelling_.advance(tokens);
-  }
   match_.next(byte);
+  if (!proseFile()) return readWord(byte);
+  const std::array<std::uint32_t, 3> tokens = {
+      byte, 256u + static_cast<std::uint32_t>(elementClass()),
+      512u + static_cast<std::uint32_t>(document_.words().previous(1) >> 52)};
+  const auto readByte = [&] {
+    spelling_.learn(byte);
+    spelling_.advance(tokens);
+  };
+  assistant_.together(readByte, [&] { readWord(byte); });
+}
+
+void XmlModel::readWord(std::uint8_t byte) {
   const auto lower = static_cast<std::uint8_t>(byte | 32);
   if (lower >= 'a' && lower <= 'z') {
     forms_.letter(lower);

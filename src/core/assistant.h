@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <functional>
 
 #include "core/team.h"
@@ -21,7 +22,30 @@ class Assistant {
   /// Returns when the last job is done. Any thread may call this.
   void wait() { team_.await(); }
 
+  /// Does two things at the same time if there are processors to spare: theirs() on the assistant's
+  /// thread, which must not throw, and mine() on this one. Neither may depend on the other.
+  template <typename Theirs, typename Mine>
+  void together(const Theirs& theirs, const Mine& mine) {
+    if (Team::processorsForEach() < kEnoughProcessors) {
+      theirs();
+      mine();
+      return;
+    }
+    const auto job = [&theirs] {
+      const Busy busy;
+      theirs();
+    };
+    const struct Waiting {
+      Team& team;
+      ~Waiting() { team.await(); }
+    } waiting{team_};
+    team_.entrust(job);
+    mine();
+  }
+
  private:
+  static constexpr std::size_t kEnoughProcessors = 3;
+
   std::function<void()> job_;
   Team team_{2};  // last, so that its thread is gone before the job is
 };

@@ -1,11 +1,13 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <cstdint>
 #include <span>
 #include <string_view>
 #include <vector>
 
+#include "core/assistant.h"
 #include "core/input/english_words.h"
 #include "core/input/word_state.h"
 #include "core/model/prefix_network.h"
@@ -42,6 +44,7 @@ class TextModel final : public TextForecast {
   std::uint64_t currentUnit() const override { return words_.current(); }
 
  private:
+  /// Finds out what to tell the network that forecasts spellings.
   void readWord(std::uint8_t byte);
 
   static constexpr std::uint32_t kWord = 256;
@@ -59,6 +62,9 @@ class TextModel final : public TextForecast {
   EnglishWords forms_;
   RecentWords recent_;
   PrefixNetwork spellings_{{.tokens = kTokens, .cells = 224, .horizon = 64, .outputRate = 0.04f}};
+  std::vector<std::uint32_t> hints_;
+  std::uint64_t prefix_ = 0;
+  std::array<Assistant, 2> assistants_;
   std::uint32_t ending_ = 0;
   std::uint32_t penultimateEnding_ = 0;
   bool dialogue_ = false;
