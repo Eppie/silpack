@@ -5,7 +5,6 @@
 
 #include "core/symbols/guided_model.h"
 #include "core/symbols/symbol_coder.h"
-#include "files/sao/coordinate.h"
 #include "files/sao/star.h"
 
 namespace silpack::sao {

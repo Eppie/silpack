@@ -16,7 +16,8 @@ namespace {
 Bytes withoutCarriageReturns(ByteView input) {
   Bytes text;
   text.reserve(input.size());
-  std::copy_if(input.begin(), input.end(), std::back_inserter(text), [](std::uint8_t c) { return c != '\r'; });
+  std::copy_if(input.begin(), input.end(), std::back_inserter(text),
+               [](std::uint8_t c) { return c != '\r'; });
   return text;
 }
 

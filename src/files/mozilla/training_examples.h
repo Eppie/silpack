@@ -11,4 +11,8 @@ namespace silpack::mozilla {
 /// programs have classes with the same methods, so NameModel can learn from this.
 Bytes namesOfMethods(const std::vector<TypeLibrary>& libraries);
 
+/// Every different string in quotes and every different word of a text, each followed by a zero.
+/// Programs have many of them among their constants.
+Bytes listWords(ByteView text);
+
 }  // namespace silpack::mozilla

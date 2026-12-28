@@ -3,6 +3,7 @@
 #include "core/model/blended_predictor.h"
 
 namespace silpack {
+
 void encodeBytes(ByteView bytes, ArithmeticEncoder& encoder, const ModelFactory& create, ByteView example) {
   BlendedPredictor predictor(create, example);
   for (const std::uint8_t byte : bytes) {
@@ -14,7 +15,8 @@ void encodeBytes(ByteView bytes, ArithmeticEncoder& encoder, const ModelFactory&
   }
 }
 
-Bytes decodeBytes(ArithmeticDecoder& decoder, std::size_t size, const ModelFactory& create, ByteView example) {
+Bytes decodeBytes(ArithmeticDecoder& decoder, std::size_t size, const ModelFactory& create,
+                  ByteView example) {
   BlendedPredictor predictor(create, example);
   Bytes data(size);
   decodeInto(decoder, predictor, data);

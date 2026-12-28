@@ -54,7 +54,9 @@ class StreamDecoder final : public StreamCoder {
  public:
   explicit StreamDecoder(ArithmeticDecoder& decoder) : decoder_(decoder), symbols_(decoder) {}
   SymbolCoder& symbols() override { return symbols_; }
-  void codeText(Bytes& text, const ModelFactory& model) override { text = decodeBytes(decoder_, text.size(), model); }
+  void codeText(Bytes& text, const ModelFactory& model) override {
+    text = decodeBytes(decoder_, text.size(), model);
+  }
 
  private:
   ArithmeticDecoder& decoder_;
@@ -180,7 +182,9 @@ struct PartCoder {
 };
 const std::vector<PartCoder>& partCoders() {
   static const std::vector<PartCoder> kPartCoders = {
-      {[](StreamCoder& coder, Package& package) { coder.codeText(package.text, textModel(package.sections)); }},
+      {[](StreamCoder& coder, Package& package) {
+        coder.codeText(package.text, textModel(package.sections));
+      }},
       {codeTables},
       {codeGifs, findScreenshots},
   };

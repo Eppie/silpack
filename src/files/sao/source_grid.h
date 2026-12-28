@@ -5,7 +5,6 @@
 #include <vector>
 
 #include "core/symbols/guided_model.h"
-#include "files/sao/coordinate.h"
 #include "files/sao/star.h"
 
 namespace silpack::sao {

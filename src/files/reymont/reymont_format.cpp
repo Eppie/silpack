@@ -38,7 +38,8 @@ std::string_view asText(ByteView bytes) {
   return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
 }
 
-void encodePart(ByteView bytes, ArithmeticEncoder& encoder, const ModelFactory& model = makeModel<FileModel>) {
+void encodePart(ByteView bytes, ArithmeticEncoder& encoder,
+                const ModelFactory& model = makeModel<FileModel>) {
   SymbolEncoder(encoder).codeEvenly(static_cast<std::uint32_t>(bytes.size()), 32);
   encodeBytes(bytes, encoder, model);
 }

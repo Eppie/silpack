@@ -1,10 +1,10 @@
 #include "files/dickens/english_model.h"
 
 #include <algorithm>
+#include <array>
 
 #include "core/contexts/text_contexts.h"
 #include "core/hash.h"
-#include "files/dickens/english_contexts.h"
 #include "files/dickens/word_codes.h"
 
 namespace silpack::dickens {
@@ -20,6 +20,90 @@ std::size_t kindOf(std::uint8_t c) {
 }
 
 constexpr std::size_t kWordBuckets = 1024;
+
+using Hash = std::optional<std::uint64_t>;
+using std::uint64_t;
+using English = ContextOf<EnglishState>;
+
+constexpr bool kIgnoreCase = true;
+
+uint64_t sentencePosition(const EnglishState& s) { return std::min<uint64_t>(s.wordsInSentence(), 4); }
+
+constexpr std::array kContexts = {
+    English{"word, follower of 1 word",
+            [](const EnglishState& s) -> Hash { return hashOf({s.current(), s.followerOfOne(), 1}); },
+            kIgnoreCase},
+    English{"word, follower of 2 words",
+            [](const EnglishState& s) -> Hash { return hashOf({s.current(), s.followerOfTwo(), 2}); },
+            kIgnoreCase},
+    English{"word, word before, gap",
+            [](const EnglishState& s) -> Hash { return hashOf({s.current(), s.word(1), s.gap(), 3}); },
+            kIgnoreCase},
+    English{"word, sentence, quotes",
+            [](const EnglishState& s) -> Hash {
+              return hashOf({s.current(), sentencePosition(s), s.quotes(), 4});
+            },
+            kIgnoreCase},
+    English{"word, 6 words before",
+            [](const EnglishState& s) -> Hash {
+              uint64_t hash = s.current();
+              for (std::size_t age = 1; age <= 6; ++age) hash = hashOf({hash, s.word(age)});
+              return hash;
+            },
+            kIgnoreCase},
+    English{"word, capitals",
+            [](const EnglishState& s) -> Hash { return hashOf({s.current(), s.capitals() & 3, s.gap(), 6}); },
+            kIgnoreCase},
+    English{"word, 2nd to 4th before",
+            [](const EnglishState& s) -> Hash {
+              return hashOf({s.current(), s.word(2), s.word(3), s.word(4), 7});
+            },
+            kIgnoreCase},
+    English{"last byte, quotes, sentence",
+            [](const EnglishState& s) -> Hash {
+              return hashOf({s.lastByte(), s.quotes(), sentencePosition(s), s.letters(), 8});
+            }},
+
+    // The classes of words, as encodeWords() codes them.
+    English{"word, 2 classes",
+            [](const EnglishState& s) -> Hash {
+              return hashOf({s.current(), s.wordClass(1), s.wordClass(2), 9});
+            }},
+    English{"word, 3 classes",
+            [](const EnglishState& s) -> Hash {
+              return hashOf({s.current(), s.wordClass(1), s.wordClass(2), s.wordClass(3), 10});
+            }},
+    English{
+        "word, class, 2nd word before",
+        [](const EnglishState& s) -> Hash { return hashOf({s.current(), s.wordClass(1), s.word(2), 11}); }},
+    English{"word, word before, 2 classes before that",
+            [](const EnglishState& s) -> Hash {
+              return hashOf({s.current(), s.word(1), s.wordClass(2), s.wordClass(3), 12});
+            }},
+    English{"word, 5 classes",
+            [](const EnglishState& s) -> Hash {
+              uint64_t hash = s.current();
+              for (std::size_t age = 1; age <= 5; ++age) hash = hashOf({hash, s.wordClass(age)});
+              return hashOf({hash, 13});
+            }},
+
+    // Spelling of a new word, whatever its class.
+    English{"spelling so far",
+            [](const EnglishState& s) -> Hash {
+              if (s.spelled() == 0) return std::nullopt;
+              return hashOf({s.spelling(), 14});
+            }},
+    English{"last 2 letters, length",
+            [](const EnglishState& s) -> Hash {
+              if (s.spelled() == 0) return std::nullopt;
+              return hashOf({s.lastLetters() & 0xFFFF, std::min<uint64_t>(s.spelled(), 8), 15});
+            }},
+    English{"last 3 letters, class",
+            [](const EnglishState& s) -> Hash {
+              if (s.spelled() == 0) return std::nullopt;
+              return hashOf({s.lastLetters(), s.currentClass(), 16});
+            }},
+};
 
 }  // namespace
 
@@ -67,10 +151,11 @@ void EnglishModel::next(std::uint8_t byte) {
 std::vector<Context> EnglishModel::contexts() const {
   std::vector<Context> contexts;
   bindContexts(textContexts(), words_, contexts);
-  bindContexts(englishContexts(), english_, contexts);
+  bindContexts<EnglishState>(kContexts, english_, contexts);
   // What the word network expects, for the contexts to learn how right it is.
   const WordForecast& forecast = wordForecast_;
-  contexts.push_back({"favorite of the forecast", [&] { return hashOf({forecast.favorite(), forecast.sureness(), 17}); }});
+  contexts.push_back(
+      {"favorite of the forecast", [&] { return hashOf({forecast.favorite(), forecast.sureness(), 17}); }});
   contexts.push_back({"favorite of the forecast, class before", [&] {
                         return hashOf({forecast.favorite(), forecast.sureness(), english_.wordClass(1), 18});
                       }});
@@ -97,11 +182,12 @@ std::vector<Context> EnglishModel::refinerContexts() const {
       {"favorite of the forecast", [&] { return hashOf({forecast.favorite(), forecast.sureness()}); }},
   };
   refiners.push_back({"favorite of the byte network", [&] {
-    const std::span<const float> chances = bytes_.chances();
-    const auto best = std::max_element(chances.begin(), chances.end());
-    const auto sureness = std::min(static_cast<std::uint64_t>(*best * 8.0f), std::uint64_t{7});
-    return hashOf({static_cast<std::uint64_t>(best - chances.begin()), sureness});
-  }});
+                        const std::span<const float> chances = bytes_.chances();
+                        const auto best = std::max_element(chances.begin(), chances.end());
+                        const auto sureness =
+                            std::min(static_cast<std::uint64_t>(*best * 8.0f), std::uint64_t{7});
+                        return hashOf({static_cast<std::uint64_t>(best - chances.begin()), sureness});
+                      }});
   return refiners;
 }
 
@@ -117,7 +203,8 @@ std::vector<Aspect> EnglishModel::aspects() const {
          return (english_.quotes() * 5 + std::min<std::size_t>(english_.wordsInSentence(), 4)) * 2 +
                 (english_.capitals() & 1);
        }},
-      {"word before", kWordBuckets, [this] { return static_cast<std::size_t>(english_.word(1) % kWordBuckets); }},
+      {"word before", kWordBuckets,
+       [this] { return static_cast<std::size_t>(english_.word(1) % kWordBuckets); }},
   };
 }
 
@@ -126,7 +213,8 @@ std::vector<Aspect> EnglishModel::mainAspects() const {
       {"letters, last byte", kSituations, [this] { return situation(); }},
       {"word so far", 4096, [this] { return static_cast<std::size_t>(english_.current() >> 52); },
        Aspect::Detail::kNone},
-      {"sureness of the word forecast", 8, [this] { return wordForecast_.sureness(); }, Aspect::Detail::kBitsSoFar},
+      {"sureness of the word forecast", 8, [this] { return wordForecast_.sureness(); },
+       Aspect::Detail::kBitsSoFar},
       {"class before", 128, [this] { return static_cast<std::size_t>(english_.wordClass(1) & 127); }},
   };
 }

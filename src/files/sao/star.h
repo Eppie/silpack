@@ -9,6 +9,8 @@
 
 namespace silpack::sao {
 
+enum class Coordinate { kRightAscension, kDeclination };
+
 /// A small number whose zero has a sign. The file has zeros of both kinds.
 struct SignedNumber {
   std::int32_t value = 0;
@@ -24,13 +26,13 @@ struct Star {
   std::int64_t rightAscension = 0;  // in 0.001 s, from 0 to 24 h
   std::int64_t declination = 0;     // in 0.01", from -90 to 90 degrees
   std::array<std::uint8_t, 2> spectrum{};
-  std::int32_t magnitude = 0;       // in 0.01
-  SignedNumber motionRa;            // in 0.0001 s per year
-  SignedNumber motionDec;           // in 0.001" per year
+  std::int32_t magnitude = 0;  // in 0.01
+  SignedNumber motionRa;       // in 0.0001 s per year
+  SignedNumber motionDec;      // in 0.001" per year
 };
 
-inline constexpr std::int64_t kFullCircle = 24 * 3600 * 1000;   // in units of right ascension
-inline constexpr std::int64_t kRightAngle = 90 * 3600 * 100;    // in units of declination
+inline constexpr std::int64_t kFullCircle = 24 * 3600 * 1000;  // in units of right ascension
+inline constexpr std::int64_t kRightAngle = 90 * 3600 * 100;   // in units of declination
 inline constexpr std::int32_t kMaxMotion = 8191;
 
 inline constexpr std::size_t kStarSize = 28;  // bytes

@@ -67,7 +67,6 @@ add_library(silpack_files
   src/files/all_formats.cpp
   src/files/dickens/dickens_format.cpp
   src/files/dickens/english_model.cpp
-  src/files/dickens/english_contexts.cpp
   src/files/dickens/english_state.cpp
   src/files/dickens/line_wrap.cpp
   src/files/dickens/word_classes.cpp
@@ -81,7 +80,6 @@ add_library(silpack_files
   src/files/mozilla/identifier_forecast.cpp
   src/files/mozilla/instruction_forecast.cpp
   src/files/mozilla/interface_coder.cpp
-  src/files/mozilla/interface_names.cpp
   src/files/mozilla/jump_hints.cpp
   src/files/mozilla/library.cpp
   src/files/mozilla/link_order.cpp
@@ -97,8 +95,8 @@ add_library(silpack_files
   src/files/mozilla/register_forecast.cpp
   src/files/mozilla/relocation_coder.cpp
   src/files/mozilla/text_model.cpp
+  src/files/mozilla/training_examples.cpp
   src/files/mozilla/type_library.cpp
-  src/files/mozilla/word_list.cpp
   src/files/mozilla/zip.cpp
   src/files/mr/dicom.cpp
   src/files/mr/error_shape.cpp
@@ -178,7 +176,6 @@ add_library(silpack_files
   src/files/webster/lexical_forecast.cpp
   src/files/webster/line_wrapping.cpp
   src/files/webster/markup_codes.cpp
-  src/files/webster/spelling_guide.cpp
   src/files/webster/syllable_marks.cpp
   src/files/webster/topic_forecast.cpp
   src/files/webster/webster_format.cpp
@@ -196,10 +193,7 @@ add_library(silpack_files
   src/files/xray/xray_format.cpp
   src/files/xml/data_contexts.cpp
   src/files/xml/member_order.cpp
-  src/files/xml/player_record.cpp
   src/files/xml/tpc_data.cpp
-  src/files/xml/tpc_state.cpp
-  src/files/xml/value_history.cpp
   src/files/xml/word_contexts.cpp
   src/files/xml/xml_contexts.cpp
   src/files/xml/xml_document.cpp

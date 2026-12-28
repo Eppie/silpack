@@ -17,7 +17,6 @@
 #include "files/mozilla/charset_tables.h"
 #include "files/mozilla/gif.h"
 #include "files/mozilla/interface_coder.h"
-#include "files/mozilla/interface_names.h"
 #include "files/mozilla/manifest_coder.h"
 #include "files/mozilla/name_model.h"
 #include "files/mozilla/object_coder.h"
@@ -25,8 +24,8 @@
 #include "files/mozilla/picture_coder.h"
 #include "files/mozilla/png.h"
 #include "files/mozilla/text_model.h"
+#include "files/mozilla/training_examples.h"
 #include "files/mozilla/type_library.h"
-#include "files/mozilla/word_list.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -264,9 +263,7 @@ Bytes encodePart(Package& package, Part part) {
     case kNamePart:
       return encodeStream(objects.takeNames(), part, namesOfMethods(readTypeLibraries(package)));
     case kConstantPart: return encodeStream(constants, part, constantExamples(package, dataTables));
-    case kDataPart:
-      prepareData(data);
-      return encodeStream(data, part, constants);
+    case kDataPart: prepareData(data); return encodeStream(data, part, constants);
     case kCharsetPart:
       return encodeStage([&](SymbolCoder& symbols) {
         CharsetCoder coder(symbols);
