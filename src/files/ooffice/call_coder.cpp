@@ -1,6 +1,7 @@
 #include "files/ooffice/call_coder.h"
 
 #include <algorithm>
+#include <stdexcept>
 
 #include "core/hash.h"
 
@@ -172,6 +173,7 @@ std::uint32_t CallCoder::codeReference(std::uint32_t reference, Manner manner) {
 CallCoder::Id CallCoder::codeChoice(FieldModel& model, CandidateScorer& scorer, const std::vector<Id>& ids,
                                     Id id, uint64_t kind, std::uint32_t& last) {
   // Count from the end, where most are.
+  if (ids.empty()) throw std::runtime_error("missing PE function candidates");
   const auto size = static_cast<std::uint32_t>(ids.size());
   const auto place = static_cast<std::uint32_t>(std::find(ids.begin(), ids.end(), id) - ids.begin());
   const std::uint32_t rank = size - 1 - std::min(place, size - 1), lastRank = size - std::min(last, size);
@@ -184,7 +186,8 @@ CallCoder::Id CallCoder::codeChoice(FieldModel& model, CandidateScorer& scorer, 
                                         .guesses = {},
                                         .sets = {static_cast<std::size_t>(i)}});
   }
-  last = size - 1 - std::min(result, size - 1);
+  if (result >= size) throw std::runtime_error("invalid PE function rank");
+  last = size - 1 - result;
   return ids[last];
 }
 

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include "core/bytes.h"
@@ -33,6 +34,12 @@ struct PeImage {
 
   /// All of this must be found in this many bytes at the start of the file.
   static constexpr std::uint32_t kHeaderSize = 0x1000;
+
+  // A program includes at least one byte of code, and the model uses
+  // 32-bit offsets for the end of each section and file.
+  static bool validFileSize(std::size_t size) {
+    return size > kHeaderSize && std::in_range<std::uint32_t>(size);
+  }
 
   /// `header` is the first kHeaderSize bytes. Empty if this is something else or too unusual.
   static std::optional<PeImage> parse(ByteView header, std::size_t fileSize);

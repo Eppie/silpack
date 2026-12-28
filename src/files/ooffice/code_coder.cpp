@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <stdexcept>
 
 #include "core/hash.h"
 
@@ -306,7 +307,7 @@ CallCoder::Target CodeCoder::targetAt(std::uint32_t address, CallCoder::Manner m
   using Use = FunctionTable::Use;
   if (!facts_) return {.address = address};
   const bool isImport =
-      address + 2 <= image_.size() && image_[address] == 0xFF && image_[address + 1] == kAbsolute;
+      address <= image_.size() - 2 && image_[address] == 0xFF && image_[address + 1] == kAbsolute;
   const Use use = manner == CallCoder::Manner::kAddress ? Use::kAddress : Use::kCall;
   return {.address = address,
           .startsLater = address > position_ && facts_->listing.functions.contains(address),
@@ -470,7 +471,7 @@ std::uint32_t CodeCoder::measureTable() const {
   std::uint32_t end = section_.end;
   if (!tables_.empty()) end = std::min(end, tables_.begin()->first);
   std::uint32_t size = 0;
-  for (std::uint32_t at = position_; at + 4 <= end && size < kLargestTable; at += 4, ++size) {
+  for (std::uint32_t at = position_; end - at >= 4 && size < kLargestTable; at += 4, ++size) {
     const std::uint32_t target = readWord(image_, at) - layout_.base;
     if (target < state_.functionStart || target >= section_.end ||
         target - state_.functionStart > kLargestCase)
@@ -511,6 +512,7 @@ void CodeCoder::codeTable(const Table& table) {
   } else {
     const std::uint32_t size = tableCoder_.codeSize(measureTable(), table.expectedSize);
     if (size == 0) return;
+    if (size > (section_.end - position_) / 4) throw std::runtime_error("invalid PE jump table size");
     list(Kind::kTable);
     if (coder_.isDryRun()) listing_.tables[position_] = {size, isAtEnd};
     for (std::uint32_t i = 0; i < size; ++i, position_ += 4) {

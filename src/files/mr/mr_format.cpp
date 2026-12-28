@@ -2,8 +2,8 @@
 
 #include <algorithm>
 #include <bit>
-#include <optional>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 #include "core/coding/byte_stream.h"
@@ -20,11 +20,7 @@ constexpr int kSizeBits = 20;  // of the size of the header
 constexpr int kBitsBits = 5;   // of the number of bits that a pixel needs
 
 /// Codes the pixels after a header, in either direction.
-void codePixels(SymbolCoder& coder, const ImageLayout& layout, Pixels& pixels) {
-  const std::uint16_t highest =
-      pixels.empty() ? std::uint16_t{0} : *std::max_element(pixels.begin(), pixels.end());
-  const auto bits =
-      static_cast<int>(coder.codeEvenly(static_cast<std::uint32_t>(std::bit_width(highest)), kBitsBits));
+void codePixels(SymbolCoder& coder, const ImageLayout& layout, Pixels& pixels, int bits) {
   SliceCoder slices(coder, layout, pixels.size(), std::max(bits, 1));
   const std::size_t sliceSize = layout.width * layout.height;
   for (std::size_t at = 0; at < pixels.size(); at += sliceSize) {
@@ -45,18 +41,28 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   for (std::size_t i = 0; i < pixels.size(); ++i) {
     pixels[i] = static_cast<std::uint16_t>(images[2 * i] | images[2 * i + 1] << 8);
   }
-  codePixels(coder, layout, pixels);
+  const std::uint16_t highest =
+      pixels.empty() ? std::uint16_t{0} : *std::max_element(pixels.begin(), pixels.end());
+  const auto bits = static_cast<std::uint32_t>(std::bit_width(highest));
+  coder.codeEvenly(bits, kBitsBits);
+  codePixels(coder, layout, pixels, static_cast<int>(bits));
   if (images.size() % 2 == 1) coder.codeEvenly(images.back(), 8);
   return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder coder(decoder);
-  Bytes output = decodeBytes(decoder, coder.codeEvenly(0, kSizeBits));
-  const ImageLayout layout = *readHeader(output);
+  const auto headerSize = coder.codeEvenly(0, kSizeBits);
+  if (headerSize < ImageLayout::kMinHeaderSize || headerSize > size)
+    throw std::runtime_error("invalid MR header size");
+  Bytes output = decodeBytes(decoder, headerSize);
+  const auto layout = readHeader(output);
+  if (!layout || layout->start != headerSize) throw std::runtime_error("invalid MR header");
 
-  Pixels pixels((size - layout.start) / 2);
-  codePixels(coder, layout, pixels);
+  const auto bits = static_cast<int>(coder.codeEvenly(0, kBitsBits));
+  if (bits > 16) throw std::runtime_error("invalid MR pixel depth");
+  Pixels pixels((size - headerSize) / 2);
+  codePixels(coder, *layout, pixels, bits);
   output.reserve(size);
   for (const std::uint16_t pixel : pixels) {
     output.push_back(static_cast<std::uint8_t>(pixel & 0xFF));

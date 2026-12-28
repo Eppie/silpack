@@ -63,7 +63,7 @@ void DataCoder::codeAllButPointers(std::uint32_t start, std::uint32_t end, Symbo
   ImportOrdinals imports;
   const std::uint32_t placeholder = layout_.base + PeImage::kHeaderSize;
   std::uint32_t position = start;
-  for (; position + 4 <= end; position += 4) {
+  for (; end - position >= 4; position += 4) {
     if (codeIsPointer(position)) {
       pointers_.push_back(position);
       writeWord(outline_, position, placeholder);
@@ -116,8 +116,9 @@ void DataCoder::codePointers(const FunctionTable& functions,
     const std::uint32_t end = section.start <= layout_.relocationsStart
                                   ? std::min(section.end, layout_.relocationsStart)
                                   : section.end;
-    for (std::uint32_t at = section.start + 4; at + 4 <= end; at += 4) {
-      if (outline_[at - 1] == 0 && readWord(outline_, at) != 0) things_.push_back(at);
+    for (std::size_t at = std::size_t{section.start} + 4; at + 4 <= end; at += 4) {
+      if (outline_[at - 1] == 0 && readWord(outline_, at) != 0)
+        things_.push_back(static_cast<std::uint32_t>(at));
     }
   }
   std::sort(things_.begin(), things_.end());
@@ -138,7 +139,7 @@ void DataCoder::codePointer(std::uint32_t position) {
                                       [](const Place& p, std::uint32_t a) { return p.address < a; });
   const bool isPlace = found != places_.end() && found->address == old;
   const uint64_t word = wordBefore(position, 1),
-                 next = position + 8 <= outline_.size() ? readWord(outline_, position + 4) : 0;
+                 next = outline_.size() - position >= 8 ? readWord(outline_, position + 4) : 0;
   const bool isFunction =
       coder_.code(isFunction_, isPlace,
                   {.contexts = {hashOf({functionHistory_ & 0xFF, gap_}),
@@ -152,7 +153,8 @@ void DataCoder::codePointer(std::uint32_t position) {
   std::uint32_t address = 0;
   if (isFunction) {
     const std::uint32_t number = codeFunction(position, static_cast<std::uint32_t>(found - places_.begin()));
-    address = places_[std::min<std::size_t>(number, places_.size() - 1)].address;
+    if (number >= places_.size()) throw std::runtime_error("invalid PE function pointer");
+    address = places_[number].address;
   } else {
     address = codeAddress(position, old);
   }
@@ -257,6 +259,8 @@ void DataCoder::describeAddresses(std::uint32_t position) {
       const uint64_t step = hashOf({origin, static_cast<uint64_t>(i - middle)}),
                      isMentioned = tables_.contains(thing + layout_.base);
       const uint64_t distance = signedDistance((std::int64_t{thing} - center) / 4, 40);
+      // A code reference may point into zero-filled virtual memory.
+      const uint64_t firstByte = thing < outline_.size() ? outline_[thing] : 0;
       candidates_.push_back(thing + layout_.base);
       features_.insert(features_.end(), {
                                             hashOf({step, gap_}),
@@ -265,7 +269,7 @@ void DataCoder::describeAddresses(std::uint32_t position) {
                                             hashOf({origin, distance, gap_}),
                                             hashOf({step, word}),
                                             hashOf({step, isMentioned, functionHistory_ & 1}),
-                                            hashOf({step, readWord(outline_, thing) & 0xFF, gap_}),
+                                            hashOf({step, firstByte, gap_}),
                                         });
     }
   };

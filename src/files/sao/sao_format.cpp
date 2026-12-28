@@ -2,6 +2,7 @@
 
 #include <optional>
 #include <span>
+#include <stdexcept>
 
 #include "core/symbols/symbol_coder.h"
 #include "files/sao/star.h"
@@ -12,6 +13,10 @@ namespace {
 
 constexpr std::size_t kHeaderSize = 28;
 constexpr std::size_t kSizeField = 24;  // where the header says how many bytes a star has
+
+bool validSize(std::size_t size) {
+  return size >= kHeaderSize + kStarSize && (size - kHeaderSize) % kStarSize == 0;
+}
 
 // Codes the parts of the file, in either direction.
 class CatalogCoder {
@@ -51,9 +56,7 @@ class CatalogCoder {
 };
 
 bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
-  if (input.size() < kHeaderSize + kStarSize || (input.size() - kHeaderSize) % kStarSize != 0 ||
-      input[kSizeField] != kStarSize)
-    return false;
+  if (!validSize(input.size()) || input[kSizeField] != kStarSize) return false;
   const auto first = input.subspan(kHeaderSize, kStarSize);
   const auto star = readStar(first);
   if (!star) return false;
@@ -70,11 +73,13 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
+  if (!validSize(size)) throw std::runtime_error("invalid SAO catalog size");
   SymbolDecoder symbols(decoder);
   CatalogCoder catalog(symbols);
   Bytes output(kHeaderSize);
-  output.reserve(size);
   catalog.codeBytes(output);
+  if (output[kSizeField] != kStarSize) throw std::runtime_error("invalid SAO record size");
+  output.reserve(size);
   while (output.size() < size) catalog.decodeStar(output);
   return output;
 }

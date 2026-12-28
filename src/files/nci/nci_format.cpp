@@ -1,11 +1,11 @@
 #include "files/all_formats.h"
 
 #include <optional>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "core/hash.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/nci/molecule.h"
@@ -29,28 +29,35 @@ class RecordCoder {
  public:
   explicit RecordCoder(SymbolCoder& coder) : coder_(coder), molecules_(coder) {}
 
-  /// The last record of the file may lack its final newline. It is coded as if it was
-  /// there: decode() then returns one character too many.
+  /// A final molecule without its newline is coded as if the newline was there.
   void encode(std::string_view record, std::optional<Molecule> molecule) {
     if (!molecule) molecule = readRecord(std::string(record) + '\n');
     coder_.code(isMolecule_, molecule.has_value(), {0});
     if (molecule) {
-      molecules_.code(*molecule);
+      molecules_.code(*molecule, record.size());
     } else {
-      codeOther(std::string(record));
+      codeOther(std::string(record), record.size());
     }
   }
 
-  std::string decode() {
-    if (!coder_.code(isMolecule_, 0, {0})) return codeOther({});
+  std::string decode(std::size_t remaining) {
+    if (!coder_.code(isMolecule_, 0, {0})) return codeOther({}, remaining);
     Molecule molecule;
-    molecules_.code(molecule);
-    return writeRecord(molecule);
+    molecules_.code(molecule, remaining);
+    auto record = writeRecord(molecule);
+    if (record.size() > remaining) {
+      if (record.size() - remaining != 1 || record.back() != '\n')
+        throw std::runtime_error("NCI molecule exceeds output size");
+      record.pop_back();
+    }
+    return record;
   }
 
  private:
-  std::string codeOther(std::string text) {
-    text.resize(static_cast<std::size_t>(size_.code(coder_, static_cast<std::int64_t>(text.size()))));
+  std::string codeOther(std::string text, std::size_t remaining) {
+    const auto length = size_.codeBounded(coder_, text.size(), remaining);
+    if (length == 0) throw std::runtime_error("empty NCI record");
+    text.resize(length);
     std::uint64_t last = 0;
     for (char& c : text) {
       const auto byte = static_cast<std::uint8_t>(c);
@@ -89,12 +96,11 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder symbols(decoder);
   RecordCoder records(symbols);
   Bytes output;
-  output.reserve(size);
+  output.reserve(decoder.checkedSize(size));
   while (output.size() < size) {
-    const std::string record = records.decode();
+    const std::string record = records.decode(size - output.size());
     output.insert(output.end(), record.begin(), record.end());
   }
-  output.resize(size);
   return output;
 }
 

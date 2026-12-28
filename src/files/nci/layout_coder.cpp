@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 #include <optional>
+#include <stdexcept>
 
 #include "core/hash.h"
 
@@ -216,6 +217,7 @@ Point LayoutCoder::codeShape(ShapeSet& set, Placement& placement, Clues& clues, 
   const int high = field(set.idHigh, 0, id >> 6, 0, clues.id);
   id = high << 6 | field(set.idLow, 1, id & 63, u(high) + 1, clues.id);
 
+  if (z(id) >= set.shapes.size()) throw std::runtime_error("invalid NCI shape reference");
   Shape shape = set.shapes[z(id)];
   if (id == 0) {
     shape.along = static_cast<double>(set.along.code(coder_, roundToInt(actualAlong), clues.id[0]));

@@ -4,6 +4,7 @@
 #include <bit>
 #include <chrono>
 #include <numeric>
+#include <stdexcept>
 #include <string>
 #include <string_view>
 #include <unordered_map>
@@ -16,7 +17,6 @@ enum Column : std::size_t { kKey, kInt, kSigned, kFloat, kDouble, kDate, kCode, 
 
 constexpr std::size_t kCodeLength = 10;
 constexpr std::size_t kNameLength = 20;
-constexpr std::size_t kMaxAddress = 80;
 constexpr std::int64_t kBillion = 1'000'000'000;
 
 // The two bytes in front of each row. Zeros are left out and marked by a bit.
@@ -88,7 +88,7 @@ std::string dateText(std::int64_t days) {
 }
 
 std::string fullAddress(std::size_t n) {
-  return n == 0 ? "SILICON VALLEY" : randomText(20 * n + 12, kMaxAddress, ' ');
+  return n == 0 ? std::string(kFirstAddress) : randomText(20 * n + 12, kMaxAddress, ' ');
 }
 
 // The values of one column before they were shuffled, as they are written to the file. Where there
@@ -257,7 +257,9 @@ std::optional<Recipe> findRecipe(ByteView input) {
   return recipe;
 }
 
-Bytes makeTable(const Recipe& recipe) {
+Bytes makeTable(const Recipe& recipe, std::size_t limit) {
+  // Even an empty row needs a block header and two flag bytes, padded to four bytes.
+  if (limit / 8 < kRows) throw std::runtime_error("declared OSDB table too short");
   std::vector<Values> values;
   std::array<std::vector<std::uint32_t>, kColumns> ranks;
   for (std::size_t column = 0; column < kColumns; ++column) {
@@ -275,6 +277,9 @@ Bytes makeTable(const Recipe& recipe) {
     const bool addressIsShort = values[kAddress].at(ranks[kAddress][i]).size() != kMaxAddress;
 
     const std::size_t size = row.size() + 2;
+    const auto blockSize = (size + 3 + 3) / 4 * 4;
+    if (blockSize > limit - table.size()) throw std::runtime_error("OSDB row exceeds output size");
+    const auto end = table.size() + blockSize;
     const auto sizeHigh = static_cast<std::uint8_t>(size >> 8);
     const auto sizeLow = static_cast<std::uint8_t>(size);
     if ((size + 3) % 4 == 0) {
@@ -285,7 +290,7 @@ Bytes makeTable(const Recipe& recipe) {
     table.push_back(static_cast<std::uint8_t>(kFlags | (keyIsZero ? kKeyIsZero : 0) | (intIsZero ? kIntIsZero : 0)));
     table.push_back(addressIsShort ? kAddressIsShort : 0);
     table.insert(table.end(), row.begin(), row.end());
-    table.resize((table.size() + 3) / 4 * 4);
+    table.resize(end);
   }
   return table;
 }

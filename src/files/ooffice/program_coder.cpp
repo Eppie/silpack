@@ -2,7 +2,10 @@
 
 #include <algorithm>
 #include <iterator>
+#include <limits>
 #include <optional>
+#include <stdexcept>
+#include <utility>
 
 #include "files/ooffice/code_listing.h"
 #include "files/ooffice/relocations.h"
@@ -42,9 +45,10 @@ void ProgramCoder::code(const PeImage* parsed) {
   codeInstructions(fields, layout, data, places, isEncoding);
   if (!omitsRelocations) return;
   std::sort(places.begin(), places.end());
-  places = codeExceptions(places, relocations.value_or(Places{}));
+  places = codeExceptions(places, relocations.value_or(Places{}), tableSize);
   const Bytes table = writeRelocations(places);
-  std::copy_n(table.begin(), std::min<std::size_t>(table.size(), tableSize), image_.begin() + tableStart);
+  if (table.size() != tableSize) throw std::runtime_error("invalid PE relocation table size");
+  std::copy(table.begin(), table.end(), image_.begin() + tableStart);
 }
 
 void ProgramCoder::codeInstructions(FieldCoder& fields, const PeImage& layout, DataCoder& data,
@@ -70,22 +74,30 @@ void ProgramCoder::codeInstructions(FieldCoder& fields, const PeImage& layout, D
   finish(&facts);
 }
 
-ProgramCoder::Places ProgramCoder::codeExceptions(const Places& found, const Places& real) {
+ProgramCoder::Places ProgramCoder::codeExceptions(const Places& found, const Places& real,
+                                                  std::size_t tableSize) {
   Places missing, wrong, result, corrected;
   std::set_difference(real.begin(), real.end(), found.begin(), found.end(), std::back_inserter(missing));
   std::set_difference(found.begin(), found.end(), real.begin(), real.end(), std::back_inserter(wrong));
-  codePlaces(missing);
-  codePlaces(wrong);
+  // Each relocation occupies at least two bytes. Only a place found
+  // in the reconstructed program can be removed.
+  codePlaces(missing, tableSize / 2);
+  codePlaces(wrong, found.size());
   std::set_difference(found.begin(), found.end(), wrong.begin(), wrong.end(), std::back_inserter(result));
+  if (result.size() > tableSize / 2 - missing.size()) throw std::runtime_error("too many PE relocations");
   std::merge(result.begin(), result.end(), missing.begin(), missing.end(), std::back_inserter(corrected));
   return corrected;
 }
 
-void ProgramCoder::codePlaces(Places& places) {
-  places.resize(static_cast<std::size_t>(numbers_.code(coder_, static_cast<std::int64_t>(places.size()), 1)));
+void ProgramCoder::codePlaces(Places& places, std::size_t maxCount) {
+  const auto count = numbers_.code(coder_, static_cast<std::int64_t>(places.size()), 1);
+  if (count < 0 || std::cmp_greater(count, maxCount)) throw std::runtime_error("invalid PE relocation count");
+  places.resize(static_cast<std::size_t>(count));
   std::int64_t last = 0, step = 0;
   for (std::uint32_t& place : places) {
     step = numbers_.code(coder_, place - last, 2, static_cast<std::uint64_t>(step));
+    if (step < 0 || step > std::numeric_limits<std::uint32_t>::max() - last)
+      throw std::runtime_error("invalid PE relocation offset");
     last += step;
     place = static_cast<std::uint32_t>(last);
   }

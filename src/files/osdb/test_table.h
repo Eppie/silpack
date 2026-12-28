@@ -3,7 +3,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
+#include <limits>
 #include <optional>
+#include <string_view>
 
 #include "core/bytes.h"
 
@@ -12,6 +14,8 @@ namespace silpack::osdb {
 inline constexpr std::size_t kRows = 100000;
 inline constexpr std::size_t kColumns = 9;
 inline constexpr std::size_t kTexts = 100;  // how many different names there are, and addresses
+inline constexpr std::size_t kMaxAddress = 80;
+inline constexpr std::string_view kFirstAddress = "SILICON VALLEY";
 
 // The table `hundred` of the Open Source Database Benchmark, as a MySQL data file.
 //
@@ -28,6 +32,6 @@ struct Recipe {
 /// Works out the recipe of a table, or nothing if the input is not exactly such a table.
 std::optional<Recipe> findRecipe(ByteView input);
 
-Bytes makeTable(const Recipe& recipe);
+Bytes makeTable(const Recipe& recipe, std::size_t limit = std::numeric_limits<std::size_t>::max());
 
 }  // namespace silpack::osdb

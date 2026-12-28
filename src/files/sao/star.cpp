@@ -67,6 +67,7 @@ std::optional<SignedNumber> toSignedUnits(float value, double unitsPerRadian) {
 }  // namespace
 
 std::optional<Star> readStar(ByteView bytes) {
+  if (bytes.size() < kStarSize) return {};
   const auto ra = toUnits(read<double>(bytes, 0) * (kFullCircle / (2 * kPi)), kFullCircle);
   const auto dec = toUnits(read<double>(bytes, 8) * (kRightAngle * 2 / kPi), kRightAngle);
   const auto raMotion = toSignedUnits(read<float>(bytes, 20), kSecondsPerRadian * 1e4);

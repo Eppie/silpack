@@ -1,7 +1,6 @@
 #include "files/ooffice/address_book.h"
 
 #include <algorithm>
-#include <iterator>
 #include <utility>
 
 #include "core/hash.h"
@@ -19,8 +18,10 @@ AddressBook::AddressBook(const PeImage& layout, ByteView outline) : layout_(layo
   const auto add = [&](std::uint32_t start, std::uint32_t end, bool isStored) {
     if (start >= end) return;
     Region region{.start = start, .end = end, .isStored = isStored, .last = start};
-    for (std::uint32_t at = start; at + 4 <= end; at += 4) {
-      if (startsSomething(region, at)) region.things.push_back(at);
+    if (isStored) {
+      for (std::uint32_t at = start; end - at >= 4; at += 4) {
+        if (startsSomething(region, at)) region.things.push_back(at);
+      }
     }
     regions_.push_back(std::move(region));
   };
@@ -32,14 +33,14 @@ AddressBook::AddressBook(const PeImage& layout, ByteView outline) : layout_(layo
     // The zeros at the end of the section belong to what is not stored.
     std::uint32_t end = section.end;
     while (end > section.start && outline[end - 1] == 0) --end;
-    end = std::min((end + 3) / 4 * 4, section.end);
+    end += std::min((4 - end % 4) % 4, section.end - end);
     add(layout.importsStart == section.start ? imports : section.start, end, true);
     add(end, i + 1 < layout.sections.size() ? layout.sections[i + 1].address : layout.size, false);
   }
 }
 
 bool AddressBook::startsSomething(const Region& region, std::uint32_t address) const {
-  if (!region.isStored || region.end == layout_.importsEnd) return true;
+  if (region.end == layout_.importsEnd) return true;
   return address == region.start || (outline_[address - 1] == 0 && readWord(outline_, address) != 0) ||
          layout_.isAddress(readWord(outline_, address - 4));
 }
@@ -59,15 +60,31 @@ void AddressBook::addAround(std::uint32_t number, std::uint32_t last, bool isSam
                      .isMentioned = mentioned_.contains(address + layout_.base)});
   };
   const auto isNew = [&](std::uint32_t address) { return !mentioned_.contains(address + layout_.base); };
-  const auto middle = std::upper_bound(region.things.begin(), region.things.end(), last);
+  // Unstored regions can be much larger than the file. Every complete
+  // word in them is a candidate, so find nearby addresses arithmetically.
+  const std::size_t count = region.isStored ? region.things.size() : (region.end - region.start) / 4;
+  const auto addressAt = [&](std::size_t index) {
+    return region.isStored ? region.things[index] : region.start + 4 * static_cast<std::uint32_t>(index);
+  };
+  std::size_t middle = 0;
+  if (region.isStored) {
+    const auto next = std::upper_bound(region.things.begin(), region.things.end(), last);
+    middle = static_cast<std::size_t>(next - region.things.begin());
+  } else if (last >= region.start) {
+    middle = std::min<std::size_t>(count, (last - region.start) / 4 + 1);
+  }
+
   std::int32_t step = 0;
-  for (auto at = middle; at != region.things.end() && *at - last < kFarthest && step < kStepsAhead; ++at) {
-    if (isNew(*at)) add(*at, ++step);
+  for (std::size_t i = middle; i < count && step < kStepsAhead; ++i) {
+    const auto address = addressAt(i);
+    if (address - last >= kFarthest) break;
+    if (isNew(address)) add(address, ++step);
   }
   step = 0;
-  for (auto at = middle;
-       at != region.things.begin() && last - *std::prev(at) < kFarthest && step > -kStepsBack; --at) {
-    if (isNew(*std::prev(at))) add(*std::prev(at), --step);
+  for (std::size_t i = middle; i > 0 && step > -kStepsBack; --i) {
+    const auto address = addressAt(i - 1);
+    if (last - address >= kFarthest) break;
+    if (isNew(address)) add(address, --step);
   }
 }
 

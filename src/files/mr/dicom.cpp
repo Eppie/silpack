@@ -79,6 +79,7 @@ struct Geometry {
 
 // The header is a series of elements. Each has a tag of two numbers, a size, and a value.
 std::optional<ImageLayout> readHeader(ByteView input) {
+  if (input.size() < ImageLayout::kMinHeaderSize) return std::nullopt;
   ImageLayout layout;
   Geometry geometry;
   std::size_t bitsPerPixel = 0;
@@ -89,10 +90,11 @@ std::optional<ImageLayout> readHeader(ByteView input) {
     at += 8;
     if (tag == kPixels) {
       layout.start = at;
-      layout.placement = geometry.placement(layout.width, layout.height);
       const bool isSuitable = bitsPerPixel == 16 && layout.width >= kMinSide && layout.width <= kMaxSide &&
                               layout.height >= kMinSide && layout.height <= kMaxSide;
-      return isSuitable ? std::optional(layout) : std::nullopt;
+      if (!isSuitable) return std::nullopt;
+      layout.placement = geometry.placement(layout.width, layout.height);
+      return layout;
     }
     if (size > input.size() - at) return std::nullopt;
     if (size == 2) {

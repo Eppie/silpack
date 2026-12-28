@@ -2,7 +2,9 @@
 
 #include <array>
 #include <cstdint>
+#include <optional>
 #include <span>
+#include <stdexcept>
 
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
@@ -35,35 +37,44 @@ void codeHeader(SymbolCoder& coder, std::span<std::uint8_t> header) {
   }
 }
 
-bool matches(ByteView input) {
-  if (input.size() <= kHeaderSize) return false;
+bool validSize(std::size_t size) {
+  return size > kHeaderSize && (size - kHeaderSize) % kPixelSize == 0;
+}
+
+std::optional<std::size_t> imageWidth(ByteView header, std::size_t size) {
   for (std::size_t i = 0; i < kSignature.size(); ++i) {
-    if (input[i] != kSignature[i]) return false;
+    if (header[i] != kSignature[i]) return std::nullopt;
   }
-  const std::size_t pixels = readField(input, kWidthField) * readField(input, kHeightField);
-  if (input.size() != kHeaderSize + pixels * kPixelSize) return false;
-  for (std::size_t i = kHeaderSize; i < input.size(); i += kPixelSize) {
-    if (readPixel(input, i) >> PixelCoder::kPixelBits != 0) return false;
-  }
-  return true;
+  const std::size_t bytes = size - kHeaderSize;
+  const std::size_t width = readField(header, kWidthField), height = readField(header, kHeightField);
+  if (width * height != bytes / kPixelSize) return std::nullopt;
+  return width;
 }
 
 bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
-  if (!matches(input)) return false;
+  if (!validSize(input.size())) return false;
+  const auto width = imageWidth(input, input.size());
+  if (!width) return false;
+  for (std::size_t i = kHeaderSize; i < input.size(); i += kPixelSize) {
+    if (readPixel(input, i) >> PixelCoder::kPixelBits != 0) return false;
+  }
   SymbolEncoder symbols(encoder);
   Bytes header(input.begin(), input.begin() + kHeaderSize);
   codeHeader(symbols, header);
-  ImageCoder image(symbols, readField(header, kWidthField));
+  ImageCoder image(symbols, *width);
   for (std::size_t i = kHeaderSize; i < input.size(); i += kPixelSize) image.code(readPixel(input, i));
   return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
+  if (!validSize(size)) throw std::runtime_error("invalid X-ray image size");
   SymbolDecoder symbols(decoder);
   Bytes output(kHeaderSize);
-  output.reserve(size);
   codeHeader(symbols, output);
-  ImageCoder image(symbols, readField(output, kWidthField));
+  const auto width = imageWidth(output, size);
+  if (!width) throw std::runtime_error("invalid X-ray header or image size");
+  output.reserve(size);
+  ImageCoder image(symbols, *width);
   while (output.size() < size) {
     const int pixel = image.code(0);
     output.push_back(static_cast<std::uint8_t>(pixel));

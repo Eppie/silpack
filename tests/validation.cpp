@@ -11,13 +11,17 @@
 #include "core/input/tar.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/all_formats.h"
 #include "files/dickens/word_codes.h"
 #include "files/mozilla/gif.h"
 #include "files/mozilla/manifest_coder.h"
+#include "files/ooffice/pe_image.h"
+#include "files/osdb/test_table.h"
 #include "files/reymont/layout_coder.h"
 #include "files/samba/frame_coder.h"
 #include "files/samba/header_list.h"
 #include "files/samba/package.h"
+#include "files/sao/star.h"
 #include "files/webster/markup_codes.h"
 #include "files/xml/member_order.h"
 #include "symbols.h"
@@ -144,6 +148,35 @@ bool imageFrames() {
   return true;
 }
 
+bool formatLengths() {
+  const auto invalid = [](const FileFormat& format, std::size_t size, ByteView payload) {
+    return rejects([&] {
+      ArithmeticDecoder decoder(payload);
+      format.decode(decoder, size);
+    });
+  };
+  const auto header = encodeSymbols([](SymbolEncoder& encoder) { encoder.codeEvenly(1024, 20); });
+  const auto text = encodeSymbols([](SymbolEncoder& encoder) { encoder.codeEvenly(3, 32); });
+  const auto address = encodeSymbols([](SymbolEncoder& encoder) {
+    for (std::size_t i = 0; i < osdb::kColumns; ++i) encoder.codeEvenly(1, 31);
+    NumberModel().code(encoder, -1);
+  });
+  for (int length : {0, 2}) {
+    const auto payload = encodeSymbols([=](SymbolEncoder& encoder) {
+      SymbolModel molecule({.bits = 1, .contexts = 1});
+      encoder.code(molecule, 0, {0});
+      NumberModel().code(encoder, length);
+    });
+    if (!invalid(nci::kFormat, 1, payload)) return false;
+  }
+  if (sao::readStar(Bytes(sao::kStarSize - 1))) return false;
+  if constexpr (sizeof(std::size_t) > 4)
+    if (ooffice::PeImage::validFileSize(std::uint64_t{1} << 32)) return false;
+  return invalid(mr::kFormat, 512, header) && invalid(sao::kFormat, 57, header) &&
+         invalid(ooffice::kFormat, 4095, header) && invalid(xray::kFormat, 239, header) &&
+         invalid(webster::kFormat, 1, text) && invalid(osdb::kFormat, 1, address);
+}
+
 bool textLayout() {
   const auto payload = encodeSymbols([](SymbolEncoder& encoder) { encoder.codeEvenly(42, 32); });
   return rejects([&] {
@@ -174,6 +207,7 @@ void testValidation(Suite& suite) {
   suite.check(manifestSizes(), "Mozilla manifest sizes and expansion limit");
   suite.check(tarMembers(), "Samba and XML tar members, names and content sizes");
   suite.check(imageFrames(), "truncated Mozilla and Samba image frames");
+  suite.check(formatLengths(), "invalid headers, record lengths and address deltas");
   suite.check(textLayout(), "Reymont block count and truncated Webster markup");
   suite.check(wordCodes(), "invalid Dickens references, escapes and expansion");
   suite.check(literalStreams(), "embedded stream length and remaining input");

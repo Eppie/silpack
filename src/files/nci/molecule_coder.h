@@ -26,7 +26,7 @@ class MoleculeCoder {
   explicit MoleculeCoder(SymbolCoder& coder) : coder_(coder), smiles_(coder), layout_(coder) {}
 
   /// Compressing: codes `molecule`. Decompressing: fills it in.
-  void code(Molecule& molecule);
+  void code(Molecule& molecule, std::size_t maxRecordBytes);
 
  private:
   void codeCatalogNumbers(Molecule& molecule);
@@ -50,6 +50,7 @@ class MoleculeCoder {
   int codeSmall(SymbolModel& model, int value, std::initializer_list<std::uint64_t> contexts);
 
   SymbolCoder& coder_;
+  std::size_t remaining_ = 0;  // budget for variable-length fields in the current record
   Molecule previous_;
 
   NumberModel number_;

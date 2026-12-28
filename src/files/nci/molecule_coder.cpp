@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 
 #include "core/hash.h"
@@ -10,6 +11,9 @@ namespace silpack::nci {
 namespace {
 
 std::uint64_t u(int value) { return static_cast<std::uint64_t>(value); }
+
+// V2000 atom, bond and property entry counts each occupy three decimal digits.
+constexpr std::size_t kMaxCount = 999;
 
 // A CAS registry number ends with a weighted check digit. Separate the last
 // two digits of the serial number and restore the hyphens.
@@ -85,7 +89,8 @@ int MoleculeCoder::codeSmall(SymbolModel& model, int value, std::initializer_lis
   return static_cast<int>(coder_.code(model, static_cast<std::uint32_t>(value), contexts));
 }
 
-void MoleculeCoder::code(Molecule& molecule) {
+void MoleculeCoder::code(Molecule& molecule, std::size_t maxRecordBytes) {
+  remaining_ = maxRecordBytes;
   codeCatalogNumbers(molecule);
   std::optional<Skeleton> skeleton;
   if (codeSmall(regular_, isRegular(molecule), {0})) {
@@ -147,7 +152,9 @@ Skeleton MoleculeCoder::codeSkeleton(Molecule& molecule) {
   }
 
   Skeleton skeleton;
-  const int size = static_cast<int>(count_.code(coder_, heavyAtoms, 1));
+  const auto count = count_.codeBounded(coder_, static_cast<std::size_t>(heavyAtoms), kMaxHeavyAtoms, 1);
+  if (count == 0) throw std::runtime_error("empty NCI skeleton");
+  const int size = static_cast<int>(count);
   for (int i = 0; i < size; ++i) codeAtom(skeleton, whole, i, size - i);
 
   codeBondList(skeleton, bonds);
@@ -263,6 +270,7 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
                hashOf({place, full, u(left)}), hashOf({remaining, place, shortChain}),
                hashOf({kind(i - 1), kind(i - 2), kind(i - 3), kind(i - 4), kind(i - 5), place}),
                hashOf({ring5, ring6, place})});
+    if (back < 1 || back > before) throw std::runtime_error("invalid NCI link distance");
     link.atom = before - back;
     before = link.atom;
     ++count;
@@ -283,6 +291,7 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
              hashOf({back, full, u(left)}), hashOf({back, shortChain, remaining}),
              hashOf({remaining, kind(parent), back}), hashOf({u(left), kind(parent), kind(other)}),
              hashOf({elementOf(parent), kind(i - 1), kind(i - 2), remaining})});
+  if (atom.element <= kHydrogen || atom.element >= kElements) throw std::runtime_error("invalid NCI heavy atom");
   skeleton.addAtom(atom);
   for (auto& link : links) {
     const std::uint64_t ends = hashOf({kind(link.atom), kind(i)});
@@ -314,6 +323,7 @@ void MoleculeCoder::codeBondList(const Skeleton& skeleton, std::vector<Bond>& bo
       if (neighbor.atom < i) left.push_back({neighbor.atom, i, neighbor.order});
     }
   }
+  if (left.size() > kMaxHeavyBonds) throw std::runtime_error("too many NCI skeleton bonds");
   bonds.resize(left.size());
   int rank = 0;
   int flipped = 0;
@@ -324,6 +334,7 @@ void MoleculeCoder::codeBondList(const Skeleton& skeleton, std::vector<Bond>& bo
     rank = codeSmall(
         bondRank_, static_cast<int>(found - left.begin()),
         {u(rank), hashOf({u(rank), closesRing}), hashOf({u(rank), u(static_cast<int>(left.size()))})});
+    if (std::cmp_greater_equal(rank, left.size())) throw std::runtime_error("invalid NCI bond rank");
     const auto chosen = left.begin() + rank;
     flipped = codeSmall(
         bondFlipped_, bond.from > bond.to,
@@ -349,6 +360,8 @@ void MoleculeCoder::codeHydrogens(const Skeleton& skeleton, const std::vector<in
                       {kind, hashOf({kind, u(skeleton.degree(i)), u(atom.parity)}), u(atom.element)});
     for (int k = 0; k < count; ++k) molecule.bonds.push_back({i, skeleton.size() + total++, 1});
   }
+  if (molecule.bonds.size() > kMaxCount || std::cmp_greater(skeleton.size() + total, kMaxCount))
+    throw std::runtime_error("too many NCI hydrogens");
   molecule.atoms.resize(static_cast<std::size_t>(skeleton.size() + total));
   for (int i = skeleton.size(); i < skeleton.size() + total; ++i) {
     molecule.atoms[static_cast<std::size_t>(i)].element = kHydrogen;
@@ -365,6 +378,9 @@ bool MoleculeCoder::codeFragments(Molecule& molecule) {
     if (i == pieces.size()) pieces.emplace_back();
     auto& piece = pieces[i++];
     codeSkeleton(piece);
+    if (piece.atoms.size() > kMaxCount - molecule.atoms.size() ||
+        piece.bonds.size() > kMaxCount - molecule.bonds.size())
+      throw std::runtime_error("oversized NCI fragment list");
     const int offset = static_cast<int>(molecule.atoms.size());
     molecule.atoms.insert(molecule.atoms.end(), piece.atoms.begin(), piece.atoms.end());
     for (const auto& bond : piece.bonds)
@@ -374,8 +390,7 @@ bool MoleculeCoder::codeFragments(Molecule& molecule) {
 }
 
 void MoleculeCoder::codeAtoms(Molecule& molecule) {
-  molecule.atoms.resize(
-      static_cast<std::size_t>(count_.code(coder_, static_cast<int>(molecule.atoms.size()), 1)));
+  molecule.atoms.resize(count_.codeBounded(coder_, molecule.atoms.size(), kMaxCount, 1));
   Atom one;
   Atom two;  // the atoms before this one
   int dx = 0;
@@ -385,6 +400,7 @@ void MoleculeCoder::codeAtoms(Molecule& molecule) {
         codeSmall(element_, atom.element,
                   {u(one.element), hashOf({u(one.element), u(two.element)}),
                    hashOf({u(one.element), u(dx), u(dy)}), hashOf({u(one.element), u(one.x), u(one.y)})});
+    if (atom.element == 0 || atom.element >= kElements) throw std::runtime_error("invalid NCI element");
     atom.charge =
         codeSmall(charge_, atom.charge, {u(atom.element), hashOf({u(atom.element), u(one.element)})});
     atom.parity =
@@ -400,17 +416,22 @@ void MoleculeCoder::codeAtoms(Molecule& molecule) {
 }
 
 void MoleculeCoder::codeBonds(Molecule& molecule) {
-  molecule.bonds.resize(static_cast<std::size_t>(
-      count_.code(coder_, static_cast<int>(molecule.bonds.size()), 2, molecule.atoms.size())));
+  molecule.bonds.resize(count_.codeBounded(coder_, molecule.bonds.size(), kMaxCount, 2, molecule.atoms.size()));
+  const int atoms = static_cast<int>(molecule.atoms.size());
   const auto element = [&](int i) { return u(molecule.atoms[static_cast<std::size_t>(i)].element); };
   Bond one;
   int step = 0;
   int back = 0;
   for (Bond& bond : molecule.bonds) {
-    step = static_cast<int>(bondTo_.code(coder_, bond.to - one.to, u(step), hashOf({u(step), u(back)})));
+    const auto change = bondTo_.code(coder_, bond.to - one.to, u(step), hashOf({u(step), u(back)}));
+    if (change < -one.to || change >= atoms - one.to) throw std::runtime_error("invalid NCI bond target");
+    step = static_cast<int>(change);
     bond.to = one.to + step;
-    back = static_cast<int>(bondFrom_.code(coder_, bond.to - bond.from, hashOf({u(step), element(bond.to)}),
-                                           hashOf({u(step), u(back)})));
+    const auto distance = bondFrom_.code(coder_, bond.to - bond.from, hashOf({u(step), element(bond.to)}),
+                                         hashOf({u(step), u(back)}));
+    if (distance <= bond.to - atoms || distance > bond.to || distance == 0)
+      throw std::runtime_error("invalid NCI bond source");
+    back = static_cast<int>(distance);
     bond.from = bond.to - back;
     const std::uint64_t kinds = hashOf({element(bond.from), element(bond.to)});
     bond.order = codeSmall(order_, bond.order,
@@ -441,12 +462,17 @@ void MoleculeCoder::codeProperties(Molecule& molecule) {
   const auto codeInt = [&](int value, std::uint64_t what, std::uint64_t context) {
     return static_cast<int>(property_.code(coder_, value, what, context));
   };
-  molecule.properties.resize(
-      static_cast<std::size_t>(codeInt(static_cast<int>(molecule.properties.size()), 0, 0)));
+  // A property line uses ten bytes for the label, count and newline, then two
+  // four-column numbers for each entry.
+  constexpr std::size_t kLineBytes = 10;
+  constexpr std::size_t kEntryBytes = 8;
+  molecule.properties.resize(property_.codeBounded(coder_, molecule.properties.size(), remaining_ / kLineBytes));
+  remaining_ -= molecule.properties.size() * kLineBytes;
   for (PropertyLine& line : molecule.properties) {
     line.kind = static_cast<PropertyLine::Kind>(codeInt(static_cast<int>(line.kind), 1, 0));
-    line.entries.resize(static_cast<std::size_t>(
-        codeInt(static_cast<int>(line.entries.size()), 2, u(static_cast<int>(line.kind)))));
+    const auto limit = std::min(kMaxCount, remaining_ / kEntryBytes);
+    line.entries.resize(property_.codeBounded(coder_, line.entries.size(), limit, 2, u(static_cast<int>(line.kind))));
+    remaining_ -= line.entries.size() * kEntryBytes;
     int before = 0;
     for (auto& entry : line.entries) {
       entry.atom = before + codeInt(entry.atom - before, 3, 0);
@@ -486,6 +512,8 @@ void MoleculeCoder::codeText(std::string& text, SymbolModel& model) {
             : coder_.code(model, static_cast<std::uint8_t>(c),
                           {contexts[0], contexts[1], contexts[2], contexts[3], contexts[4], contexts[5]}));
     if (next == kEnd) break;
+    if (remaining_ == 0) throw std::runtime_error("NCI text exceeds record size");
+    --remaining_;
     result += next;
   }
   text = result;

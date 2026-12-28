@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <stdexcept>
+#include <utility>
 
 #include "core/hash.h"
 #include "core/model/logistic.h"
@@ -47,10 +49,15 @@ void StarCoder::code(Star& star) {
   star.rightAscension -= digits[0];
   star.declination -= digits[1];
   codePosition(star);
+  // The digit model indexes a fixed set of declination bands.
+  if (star.declination < -kRightAngle || star.declination > kRightAngle)
+    throw std::runtime_error("invalid SAO declination");
   codeMagnitude(star);
   codeSpectrum(star);
   codeMotion(star);
   codeLastDigits(star, digits);
+  if (star.declination > kRightAngle || star.rightAscension > kFullCircle)
+    throw std::runtime_error("invalid SAO position");
   std::move_backward(recent_.begin(), recent_.end() - 1, recent_.end());
   recent_[0] = star;
   known_ = std::min(known_ + 1, recent_.size());
@@ -121,7 +128,10 @@ std::uint32_t StarCoder::codeDegree(const Star& star) {
 
 void StarCoder::codePosition(Star& star) {
   const std::int64_t lastRa = recent_[0].rightAscension / 10;
-  star.rightAscension = (lastRa + codeStep(star.rightAscension / 10 - lastRa)) * 10;
+  const auto step = codeStep(star.rightAscension / 10 - lastRa);
+  if (step < -lastRa || step > kFullCircle / 10 - lastRa)
+    throw std::runtime_error("invalid SAO right ascension");
+  star.rightAscension = (lastRa + step) * 10;
 
   if (codeCompanion(star)) {
     degree_ = static_cast<std::uint64_t>(star.declination + kRightAngle) / kUnitsPerDegree;
@@ -238,9 +248,10 @@ void StarCoder::codeMagnitude(Star& star) {
   const auto value = isUsual ? static_cast<std::uint32_t>(star.magnitude / 10) : kOtherMagnitude;
   const auto code = coder_.code(magnitude_, (value + kShift) & 255u, {zone_, degree_, 0});
   const auto tenths = (code - kShift) & 255u;
-  star.magnitude = tenths == kOtherMagnitude
-                       ? static_cast<std::int32_t>(otherMagnitude_.code(coder_, star.magnitude))
-                       : static_cast<std::int32_t>(tenths) * 10;
+  const auto magnitude = tenths == kOtherMagnitude ? otherMagnitude_.code(coder_, star.magnitude)
+                                                   : static_cast<std::int64_t>(tenths) * 10;
+  if (!std::in_range<std::int16_t>(magnitude)) throw std::runtime_error("invalid SAO magnitude");
+  star.magnitude = static_cast<std::int32_t>(magnitude);
 }
 
 void StarCoder::codeMotion(Star& star) {

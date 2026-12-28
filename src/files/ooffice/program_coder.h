@@ -1,5 +1,6 @@
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
 #include <span>
 #include <vector>
@@ -29,8 +30,8 @@ class ProgramCoder {
   void codeInstructions(FieldCoder& fields, const PeImage& layout, DataCoder& data, Places& places,
                         bool isEncoding);
   /// Corrects places of addresses that were `found`, given the `real` ones.
-  Places codeExceptions(const Places& found, const Places& real);
-  void codePlaces(Places& places);
+  Places codeExceptions(const Places& found, const Places& real, std::size_t tableSize);
+  void codePlaces(Places& places, std::size_t maxCount);
 
   SymbolCoder& coder_;
   std::span<std::uint8_t> image_;

@@ -31,7 +31,8 @@ void writeWord(std::span<std::uint8_t> bytes, std::size_t at, std::uint32_t word
 }
 
 std::optional<PeImage> PeImage::parse(ByteView header, std::size_t fileSize) {
-  if (header.size() < kHeaderSize || readHalf(header, 0) != kDosMagic) return std::nullopt;
+  if (!validFileSize(fileSize) || header.size() < kHeaderSize || readHalf(header, 0) != kDosMagic)
+    return std::nullopt;
   const std::size_t pe = readWord(header, kPeHeaderField);
   const std::size_t optional = pe + kCoffHeaderSize;
   if (pe >= kHeaderSize || optional + kMinOptionalHeaderSize > kHeaderSize) return std::nullopt;
@@ -42,12 +43,16 @@ std::optional<PeImage> PeImage::parse(ByteView header, std::size_t fileSize) {
   image.base = readWord(header, optional + 28);
   image.size = readWord(header, optional + 56);
   image.importsStart = readWord(header, optional + 192);
-  image.importsEnd = image.importsStart + readWord(header, optional + 196);
+  const std::uint32_t importsSize = readWord(header, optional + 196);
+  if (image.importsStart > image.size || importsSize > image.size - image.importsStart) return std::nullopt;
+  image.importsEnd = image.importsStart + importsSize;
   const std::uint32_t relocations = readWord(header, optional + 136);
   image.relocationsSize = readWord(header, optional + 140);
 
   const std::size_t sections = readHalf(header, pe + 6);
-  const std::size_t table = optional + readHalf(header, pe + 20);
+  const std::size_t optionalSize = readHalf(header, pe + 20);
+  if (optionalSize < kMinOptionalHeaderSize) return std::nullopt;
+  const std::size_t table = optional + optionalSize;
   if (table + sections * kSectionHeaderSize > kHeaderSize) return std::nullopt;
   std::uint32_t end = kHeaderSize;
   bool hasCode = false;
@@ -61,6 +66,7 @@ std::optional<PeImage> PeImage::parse(ByteView header, std::size_t fileSize) {
     if (size == 0) continue;
     if (section.start < end || section.start > fileSize || size > fileSize - section.start)
       return std::nullopt;
+    if (section.address >= image.size || size > image.size - section.address) return std::nullopt;
     section.end = end = section.start + size;
     if (section.isCode && section.address != section.start) return std::nullopt;
     hasCode |= section.isCode;

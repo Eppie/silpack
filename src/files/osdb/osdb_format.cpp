@@ -1,5 +1,7 @@
 #include "files/all_formats.h"
 
+#include <stdexcept>
+
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/osdb/test_table.h"
@@ -12,8 +14,12 @@ void codeRecipe(SymbolCoder& coder, Recipe& recipe) {
   // Most addresses are a little longer than the one before.
   NumberModel growth;
   std::int64_t last = 0;
-  for (std::uint8_t& length : recipe.addressLengths) {
-    last += growth.code(coder, length - last);
+  for (std::size_t i = 0; i < recipe.addressLengths.size(); ++i) {
+    auto& length = recipe.addressLengths[i];
+    const std::int64_t longest = i == 0 ? kFirstAddress.size() : kMaxAddress;
+    const auto delta = growth.code(coder, length - last);
+    if (delta < -last || delta > longest - last) throw std::runtime_error("invalid OSDB address length");
+    last += delta;
     length = static_cast<std::uint8_t>(last);
   }
 }
@@ -26,11 +32,11 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   return true;
 }
 
-Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder symbols(decoder);
   Recipe recipe;
   codeRecipe(symbols, recipe);
-  return makeTable(recipe);
+  return makeTable(recipe, size);
 }
 
 }  // namespace

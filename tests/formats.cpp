@@ -292,6 +292,13 @@ void testFormats(Suite& suite) {
 }
 
 void roundTripFormats(Suite& suite) {
+  // DICOM rows, columns, bits per pixel, then a partial row with an odd byte.
+  const Bytes scan{40, 0, 16, 0, 2, 0, 0, 0, 32, 0,
+                   40, 0, 17, 0, 2, 0, 0, 0, 32, 0,
+                   40, 0, 0, 1, 2, 0, 0, 0, 16, 0,
+                   224, 127, 16, 0, 5, 0, 0, 0, 0, 0, 255, 255, 13};
+  suite.roundTrip("partial MR row with a trailing byte", scan);
+
   Bytes records = molecules(3, "CO");
   suite.roundTrip("molecules", records);
   suite.roundTrip("fragments and exceptional charge records", disconnectedRecords());
@@ -306,7 +313,7 @@ void roundTripFormats(Suite& suite) {
   silpack::osdb::Recipe recipe;
   std::iota(recipe.states.begin(), recipe.states.end(), 12345u);
   std::iota(recipe.addressLengths.begin(), recipe.addressLengths.end(), std::uint8_t{14});
-  for (std::uint8_t& length : recipe.addressLengths) length = std::min<std::uint8_t>(length, 80);
+  for (std::uint8_t& length : recipe.addressLengths) length = std::min<std::uint8_t>(length, silpack::osdb::kMaxAddress);
   const Bytes table = silpack::osdb::makeTable(recipe);
   suite.roundTrip("database table", table);
   suite.roundTrip("part of a database table", Bytes(table.begin(), table.begin() + 100001));
