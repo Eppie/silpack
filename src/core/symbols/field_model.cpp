@@ -110,6 +110,7 @@ void FieldModel::begin(const Situation& situation, std::span<const float> foreca
   std::copy(situation.sets.begin(), situation.sets.end(), sets_.begin());
   sets_[sets_.size() - 2] = known;
   sets_[sets_.size() - 1] = pattern;
+  for (std::size_t i = 0; i < mixers_.size(); ++i) mixers_[i].prefetch(bitSlot(sets_[i]));
   predict();
 }
 
@@ -214,11 +215,15 @@ void FieldModel::update(int bit) {
   // ContextPredictor expects whole bytes: the symbol makes up the top bits.
   const auto byte = static_cast<std::uint8_t>(partial_ << (8 - options_.bits));
   const std::size_t time = contexts_.size() * ContextPredictor::kBitTime + 2 * mixTime() + correctionTime();
+  // Each thread trains the mixers whose results it is going to work out, since it has the weights.
+  const std::size_t mixShares = myTeam().sharesFor(mixTime());
   myTeam().run(time, [&](std::size_t share, std::size_t shares) {
-    const Range some = shareOf(mixers_.size(), share, shares);
+    const std::size_t users = std::min(mixShares, shares);
+    const Range some = share < users ? shareOf(mixers_.size(), share, users) : Range{0, 0};
     for (std::size_t i = some.begin; i < some.end; ++i) {
       const auto trained = static_cast<float>(mixers_[i].timesTrained());
       mixers_[i].update(inputs_, bit, kRate * (1.0f + kNewSetBoost / (1.0f + trained / kNewSetFade)));
+      if (!ends) mixers_[i].prefetch(bitSlot(sets_[i]));
     }
     const Range contexts = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
     for (std::size_t i = contexts.begin; i < contexts.end; ++i) contexts_[i].update(bit);

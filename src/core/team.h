@@ -24,12 +24,17 @@ class Team {
   /// How many processors there are for each busy thread. This changes as they come and go.
   static std::size_t processorsForEach();
 
+  /// How many shares work of that size gets at the moment, at least 1.
+  std::size_t sharesFor(std::size_t nanoseconds) const {
+    return std::max<std::size_t>(std::min({nanoseconds / kWorthwhile, size(), processorsForEach()}), 1);
+  }
+
   /// Calls work(share, shares) for each share, and returns when all are done. The work must not
   /// throw, and its result must not depend on the number of shares or on who does which.
   /// `nanoseconds` is roughly how long all of it takes one thread: small work gets fewer shares.
   template <typename Work>
   void run(std::size_t nanoseconds, const Work& work) {
-    const std::size_t shares = std::min({nanoseconds / kWorthwhile, size(), processorsForEach()});
+    const std::size_t shares = sharesFor(nanoseconds);
     if (shares <= 1) return work(std::size_t{0}, std::size_t{1});
     start(
         shares, [](const void* w, std::size_t i, std::size_t n) { (*static_cast<const Work*>(w))(i, n); },

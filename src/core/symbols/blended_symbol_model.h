@@ -70,6 +70,12 @@ class BlendedSymbolModel {
   void correct(const float* forecasts, float* inputs);
   void addHints(float* inputs);
   void updateOthers(int bit);
+  /// Which weights a mixer uses for the next bit.
+  std::size_t setOf(std::size_t mixer) const;
+  std::size_t mainSetOf(std::size_t mixer) const;
+  /// Asks for the memory that everything after the contexts needs for the next bit.
+  void prefetchOthers();
+  std::size_t refinerSlot(std::size_t refiner) const;
   /// Roughly how many nanoseconds one thread needs for the first mixers.
   std::size_t mixTime() const;
   std::size_t correctionTime() const;

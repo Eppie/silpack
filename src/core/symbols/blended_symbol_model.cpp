@@ -76,6 +76,7 @@ void BlendedSymbolModel::begin(std::span<const std::optional<std::uint64_t>> con
   }
   partial_ = 1;
   bitsSeen_ = 0;
+  std::copy(aspects.begin(), aspects.end(), aspectValues_.begin());
   const std::size_t time = contexts_.size() * ContextPredictor::kBitTime + correctionTime();
   myTeam().run(time, [&](std::size_t share, std::size_t shares) {
     const Range some = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
@@ -88,10 +89,11 @@ void BlendedSymbolModel::begin(std::span<const std::optional<std::uint64_t>> con
   known_ = 0;
   for (const ContextPredictor& context : contexts_) known_ += context.seenBefore();
   for (std::size_t i = 0; i < hints_.size(); ++i) hints_[i] = {hints[i].value, hints[i].group, nullptr};
-  std::copy(aspects.begin(), aspects.end(), aspectValues_.begin());
+  for (std::size_t i = 0; i < mixers_.size(); ++i) mixers_[i].prefetch(setOf(i));
   const std::uint64_t second = contexts_.size() > 1 ? contexts[1].value_or(0) : 0;
   refinerSituations_ = {hashOf({contexts[0].value_or(0)}), hashOf({second}),
                         aspects.empty() ? 0 : aspects[0]};
+  prefetchOthers();
   predict();
 }
 
@@ -148,27 +150,38 @@ void BlendedSymbolModel::predict() {
   }
 
   if (correction_) correct(forecastInputs, next);
-  const auto position = static_cast<std::size_t>(bitsSeen_);
-  const auto setOf = [&](std::size_t mixer) -> std::size_t {
-    if (mixer == 0) return partial_;
-    return (mixer == 1 ? known_ : aspectValues_[mixer - 2]) * 8 + position;
-  };
   myTeam().run(mixTime(), [&](std::size_t share, std::size_t shares) {
     const Range some = shareOf(mixers_.size(), share, shares);
     for (std::size_t i = some.begin; i < some.end; ++i) results_[i] = mixers_[i].mix(inputs_, setOf(i));
   });
   const float blend =
-      0.5f *
-      (mainMixers_[0].mix(results_, partial_) +
-       mainMixers_[1].mix(results_, aspectValues_.empty() ? position : aspectValues_[0] * 8 + position));
+      0.5f * (mainMixers_[0].mix(results_, mainSetOf(0)) + mainMixers_[1].mix(results_, mainSetOf(1)));
 
   opinions_[0] = blend;
   for (std::size_t i = 0; i < kRefiners; ++i) {
-    const std::size_t slot = hashOf({refinerSituations_[i], partial_}) >> (64 - kRefinerBits);
-    const float refined = refiners_[i].refine(blend, slot);
+    const float refined = refiners_[i].refine(blend, refinerSlot(i));
     opinions_[i + 1] = logit(std::clamp(refined, kMinProbability, 1.0f - kMinProbability));
   }
   p_ = std::clamp(logistic(lastMixer_.mix(opinions_, partial_)), kMinProbability, 1.0f - kMinProbability);
+}
+
+std::size_t BlendedSymbolModel::setOf(std::size_t mixer) const {
+  if (mixer == 0) return partial_;
+  return (mixer == 1 ? known_ : aspectValues_[mixer - 2]) * 8 + static_cast<std::size_t>(bitsSeen_);
+}
+
+std::size_t BlendedSymbolModel::mainSetOf(std::size_t mixer) const {
+  if (mixer == 0) return partial_;
+  return (aspectValues_.empty() ? 0 : aspectValues_[0] * 8) + static_cast<std::size_t>(bitsSeen_);
+}
+
+std::size_t BlendedSymbolModel::refinerSlot(std::size_t refiner) const {
+  return hashOf({refinerSituations_[refiner], partial_}) >> (64 - kRefinerBits);
+}
+
+void BlendedSymbolModel::prefetchOthers() {
+  for (std::size_t i = 0; i < kMainMixers; ++i) mainMixers_[i].prefetch(mainSetOf(i));
+  for (std::size_t i = 0; i < kRefiners; ++i) refiners_[i].prefetch(refinerSlot(i));
 }
 
 std::size_t BlendedSymbolModel::mixTime() const { return mixers_.size() * inputs_.size() / 40; }
@@ -183,14 +196,19 @@ void BlendedSymbolModel::update(int bit) {
   // ContextPredictor expects whole bytes: the symbol makes up the top bits.
   const auto byte = static_cast<std::uint8_t>(partial_ << (8 - bits_));
   const std::size_t time = contexts_.size() * ContextPredictor::kBitTime + 2 * mixTime() + correctionTime();
+  // Each thread trains the mixers whose results it is going to work out, since it has the weights.
+  const std::size_t mixShares = myTeam().sharesFor(mixTime());
   myTeam().run(time, [&](std::size_t share, std::size_t shares) {
+    if (share == 0 && !ends) prefetchOthers();
+    const std::size_t users = std::min(mixShares, shares);
+    const Range some = share < users ? shareOf(mixers_.size(), share, users) : Range{0, 0};
     // With extra forecasts, the mixers settle on smaller updates after enough training.
-    const Range some = shareOf(mixers_.size(), share, shares);
     for (std::size_t i = some.begin; i < some.end; ++i) {
       float rate = boostedRate(mixers_[i], kFirstRate);
       if (!forecasts_.empty())
         rate *= 0.2f + 0.8f / (1.0f + static_cast<float>(mixers_[i].timesTrained()) / 12000.0f);
       mixers_[i].update(inputs_, bit, rate);
+      if (!ends) mixers_[i].prefetch(setOf(i));
     }
     const Range contexts = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
     for (std::size_t i = contexts.begin; i < contexts.end; ++i) contexts_[i].update(bit);
