@@ -133,6 +133,7 @@ add_library(silpack_files
   src/files/nci/nci_format.cpp
   src/files/nci/skeleton.cpp
   src/files/nci/smiles_coder.cpp
+  src/files/nci/structure_hash.cpp
   src/files/ooffice/address_book.cpp
   src/files/ooffice/call_coder.cpp
   src/files/ooffice/call_memory.cpp

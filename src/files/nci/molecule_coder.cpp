@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "core/hash.h"
+#include "files/nci/structure_hash.h"
 
 namespace silpack::nci {
 namespace {
@@ -483,15 +484,14 @@ void MoleculeCoder::codeProperties(Molecule& molecule) {
 }
 
 void MoleculeCoder::codeHash(Molecule& molecule) {
-  // Repeated records can reuse the identifier. Otherwise store its 64 bits verbatim.
-  auto [entry, fresh] = seen_.try_emplace(molecule.smiles, 0);
-  if (!fresh && codeSmall(repeat_, entry->second == molecule.hash, {0})) {
-    molecule.hash = entry->second;
+  const std::uint64_t computed = structureHash(molecule);
+  if (codeSmall(computedHash_, molecule.hash == computed, {0})) {
+    molecule.hash = computed;
     return;
   }
   const auto high = coder_.codeEvenly(static_cast<std::uint32_t>(molecule.hash >> 32), 32);
   const auto low = coder_.codeEvenly(static_cast<std::uint32_t>(molecule.hash), 32);
-  entry->second = molecule.hash = (std::uint64_t{high} << 32) | low;
+  molecule.hash = (std::uint64_t{high} << 32) | low;
 }
 
 void MoleculeCoder::codeText(std::string& text, SymbolModel& model) {

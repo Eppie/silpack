@@ -433,8 +433,13 @@ codes only what cannot be worked out:
   When the bonds stay within those parts, each uses the same code as a complete molecule.
   Charge and radical property lines usually follow from the charge codes on the atoms.
   The original lines are stored explicitly when this rule fails.
+- **The structure hash** of each record looks like 64 random bits, but follows from the elements,
+  bonds and charges. `structureHash` gives every atom a number and mixes in those of its
+  neighbors, 32 times over, then combines all of them. If the atoms look too much alike, it
+  repeats this from each of the most common kind. This gives the right hash for all 8,964
+  molecules. Any other hash is stored as it is.
 - **Catalog entries** are stored as differences where possible. The decoder reconstructs
-  standard registry check digits and reuses identifiers that recur with the same SMILES.
+  standard registry check digits.
   To predict a registry serial, the model combines prefix counts with ranges of
   different sizes around the previous eight valid serials.
   Unrecognized values are stored explicitly.

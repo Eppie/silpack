@@ -16,6 +16,7 @@
 #include "files/mr/scanner.h"
 #include "files/mr/slice.h"
 #include "files/nci/molecule.h"
+#include "files/nci/structure_hash.h"
 #include "files/osdb/test_table.h"
 #include "files/samba/deflate.h"
 #include "files/sao/star.h"
@@ -96,6 +97,41 @@ bool scannerFade() {
     previous = strength;
   }
   return Scanner::strengthOfRow(0) < 0.5f;
+}
+
+/// Hashes of a chain, a ring where many atoms look the same, and two ions.
+bool structureHashes() {
+  using namespace silpack::nci;
+  struct Atom {
+    int element;
+    int hydrogens;
+    int charge = 0;  // the file's code
+  };
+  const auto hashOf = [](std::initializer_list<Atom> atoms, std::vector<Bond> bonds) {
+    Molecule molecule;
+    molecule.bonds = std::move(bonds);
+    for (const Atom& atom : atoms) molecule.atoms.push_back({.element = atom.element, .charge = atom.charge});
+    int parent = 0;
+    for (const Atom& atom : atoms) {
+      for (int i = 0; i < atom.hydrogens; ++i) {
+        molecule.bonds.push_back({parent, static_cast<int>(molecule.atoms.size()), 1});
+        molecule.atoms.push_back({.element = kHydrogen});
+      }
+      ++parent;
+    }
+    return structureHash(molecule);
+  };
+  constexpr int kCarbon = 6, kOxygen = 8, kSodium = 11, kPlus = 3, kMinus = 5;
+  const auto ether =
+      hashOf({{kCarbon, 3}, {kCarbon, 2}, {kOxygen, 0}, {kCarbon, 2}, {kCarbon, 2}, {kOxygen, 1}},
+             {{0, 1, 1}, {1, 2, 1}, {2, 3, 1}, {3, 4, 1}, {4, 5, 1}});
+  const auto benzene =
+      hashOf({{kCarbon, 1}, {kCarbon, 1}, {kCarbon, 1}, {kCarbon, 1}, {kCarbon, 1}, {kCarbon, 1}},
+             {{0, 1, 2}, {1, 2, 1}, {2, 3, 2}, {3, 4, 1}, {4, 5, 2}, {5, 0, 1}});
+  const auto acetate =
+      hashOf({{kCarbon, 3}, {kCarbon, 0}, {kOxygen, 0}, {kOxygen, 0, kMinus}, {kSodium, 0, kPlus}},
+             {{0, 1, 1}, {1, 2, 2}, {1, 3, 1}});
+  return ether == 0xbd654be59f5902ac && benzene == 0x86c36efc0487888c && acetate == 0x69445f47dab1815c;
 }
 
 /// An alcohol with the given number of hydrogens on its first atom, twice.
@@ -289,6 +325,7 @@ void testFormats(Suite& suite) {
   suite.check(paletteRoundTrip(), "duplicate colors in GIF palette");
   suite.check(scannerFade(), "MR scanner fade");
   suite.check(delayedNoise(), "MR delayed noise forecast");
+  suite.check(structureHashes(), "NCI structure hashes");
 }
 
 void roundTripFormats(Suite& suite) {
