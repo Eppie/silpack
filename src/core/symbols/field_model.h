@@ -10,6 +10,7 @@
 
 #include "core/coding/predictor.h"
 #include "core/memory.h"
+#include "core/model/chance_tree.h"
 #include "core/model/context_predictor.h"
 #include "core/model/learned_chance.h"
 #include "core/model/mixer.h"
@@ -110,6 +111,7 @@ class FieldModel {
   float p_ = 0.5f;
 
   std::span<const float> forecast_;
+  ChanceTree forecastTree_;
   std::vector<Guess> guesses_;
   std::vector<LearnedChance*> usedGuesses_;
   std::vector<std::size_t> sets_;

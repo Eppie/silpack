@@ -4,6 +4,7 @@
 #include <bit>
 #include <cmath>
 
+#include "core/model/activation.h"
 #include "core/model/logistic.h"
 
 namespace silpack {
@@ -55,6 +56,8 @@ void ValueHistory::begin(std::span<const std::uint64_t> clues, std::span<const f
   terms_.clear();
   for (std::size_t i = 0; i < forecast.size(); ++i) {
     chances_[i] = 0.8f * naturalLog(forecast[i] + 1e-7f);
+  }
+  for (std::size_t i = 0; i < forecast.size(); ++i) {
     confidence[i] = level(static_cast<std::uint32_t>(forecast[i] * 65536.0f));
   }
 
@@ -98,23 +101,13 @@ void ValueHistory::begin(std::span<const std::uint64_t> clues, std::span<const f
     add(votes + 2 * scale + age * kLevels + confidence[b], b);
     add(votes + scale + support[b] * kLevels + age, b);
   }
-  const float highest = *std::max_element(chances_.begin(), chances_.end());
-  float sum = 0;
-  for (float& p : chances_) {
-    p = exponential(std::max(p - highest, -32.0f));
-    sum += p;
-  }
-  for (float& p : chances_) p /= sum;
+  toChances(chances_, 32.0f);
+  tree_.set(chances_);
 }
 
-void ValueHistory::predict(float* inputs, std::uint32_t partial, int bitsLeft) const {
-  const std::size_t half = std::size_t{1} << (bitsLeft - 1);
-  const float* slice = chances_.data() + (partial * 2 * half - chances_.size());
-  float zeros = 1e-7f, ones = 1e-7f;
-  for (std::size_t i = 0; i < half; ++i) {
-    zeros += slice[i];
-    ones += slice[half + i];
-  }
+void ValueHistory::predict(float* inputs, std::uint32_t partial) const {
+  const float zeros = 1e-7f + tree_.startingWith(partial * 2);
+  const float ones = 1e-7f + tree_.startingWith(partial * 2 + 1);
   inputs[0] = naturalLog(ones / zeros);
   inputs[1] = (ones - zeros) / (ones + zeros);
 }

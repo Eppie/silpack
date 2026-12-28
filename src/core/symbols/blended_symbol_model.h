@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/coding/predictor.h"
+#include "core/model/chance_tree.h"
 #include "core/model/context_predictor.h"
 #include "core/model/learned_chance.h"
 #include "core/model/mixer.h"
@@ -87,6 +88,7 @@ class BlendedSymbolModel {
   AlignedVector<float> inputs_;
   AlignedVector<float> nextInputs_;  // those from the contexts are ready early
   std::span<const std::span<const float>> forecasts_;
+  std::vector<ChanceTree> forecastTrees_;
 
   std::vector<Mixer> mixers_;
   std::vector<std::size_t> aspectValues_;

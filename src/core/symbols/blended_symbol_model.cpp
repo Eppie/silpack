@@ -61,6 +61,10 @@ void BlendedSymbolModel::begin(std::span<const std::optional<std::uint64_t>> con
                                std::span<const std::span<const float>> forecasts,
                                std::span<const std::uint64_t> extra) {
   forecasts_ = forecasts;
+  forecastTrees_.resize(forecasts.size());
+  for (std::size_t i = 0; i < forecasts.size(); ++i) {
+    if (!forecasts[i].empty()) forecastTrees_[i].set(forecasts[i].first(std::size_t{1} << bits_));
+  }
   if (!corrections_.empty()) {
     clues_.clear();
     const auto add = [&](std::uint64_t clue) { clues_.push_back(hashOf({clues_.size(), clue})); };
@@ -134,20 +138,14 @@ void BlendedSymbolModel::predict() {
   next += hints_.size() * kHintInputs;
   *next++ = kBias;
   const float* forecastInputs = next;
-  for (const auto forecast : forecasts_) {
-    if (forecast.empty()) {
+  for (std::size_t i = 0; i < forecasts_.size(); ++i) {
+    if (forecasts_[i].empty()) {
       next[0] = next[1] = 0;
       next += 2;
       continue;
     }
-    // Restrict the forecast to the values with the right leading bits.
-    const std::size_t half = std::size_t{1} << (bits_ - bitsSeen_ - 1);
-    const std::size_t start = (partial_ - (std::size_t{1} << bitsSeen_)) * 2 * half;
-    float zeros = 1e-7f, ones = 1e-7f;
-    for (std::size_t i = start; i < start + half; ++i) {
-      zeros += forecast[i];
-      ones += forecast[i + half];
-    }
+    const float zeros = 1e-7f + forecastTrees_[i].startingWith(partial_ * 2);
+    const float ones = 1e-7f + forecastTrees_[i].startingWith(partial_ * 2 + 1);
     next[0] = naturalLog(ones / zeros);
     next[1] = (ones / (ones + zeros) - 0.5f) * 2.0f;
     next += 2;

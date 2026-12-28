@@ -70,6 +70,7 @@ void FieldModel::allocate(const Situation& situation) {
 
 void FieldModel::begin(const Situation& situation, std::span<const float> forecast) {
   forecast_ = forecast;
+  if (options_.usesForecast && !forecast.empty()) forecastTree_.set(forecast);
   if (mixers_.empty()) allocate(situation);
 
   const std::uint64_t* const contexts = situation.contexts.begin();
@@ -144,7 +145,7 @@ void FieldModel::predict() {
     if (options_.correctForecast) {
       correctForecast(next);
       if (!forecast_.empty())
-        values_.predict(next + kForecastInputs + 2, partial_, bitsLeft);
+        values_.predict(next + kForecastInputs + 2, partial_);
       else
         next[kForecastInputs + 2] = next[kForecastInputs + 3] = 0;
       next += kCorrectionInputs;
@@ -179,14 +180,8 @@ void FieldModel::predict() {
 void FieldModel::readForecast(float* inputs) const {
   inputs[0] = inputs[1] = 0.0f;
   if (forecast_.empty()) return;
-  // The values that agree with the bits so far: first those with a 0 next, then those with a 1.
-  const std::size_t half = std::size_t{1} << (options_.bits - bitsSeen_ - 1);
-  const float* const values = &forecast_[(partial_ - (std::size_t{1} << bitsSeen_)) * 2 * half];
-  float zeros = kMinForecast, ones = kMinForecast;
-  for (std::size_t i = 0; i < half; ++i) {
-    zeros += values[i];
-    ones += values[half + i];
-  }
+  const float zeros = kMinForecast + forecastTree_.startingWith(partial_ * 2);
+  const float ones = kMinForecast + forecastTree_.startingWith(partial_ * 2 + 1);
   inputs[0] = naturalLog(ones / zeros);
   inputs[1] = (ones / (ones + zeros) - 0.5f) * 2.0f;
 }

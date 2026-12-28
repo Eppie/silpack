@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/model/byte_network.h"
+#include "core/model/chance_tree.h"
 #include "core/model/context_predictor.h"
 #include "core/model/match_model.h"
 #include "core/model/mixer_layer.h"
@@ -155,6 +156,22 @@ bool replay() {
   return changed && diverged;
 }
 
+// Compare with sums over all values that begin with the same bits.
+bool chanceTree() {
+  std::vector<float> chances(32);
+  for (std::size_t i = 0; i < chances.size(); ++i) chances[i] = static_cast<float>(i * i % 7);
+  silpack::ChanceTree tree;
+  tree.set(chances);
+  for (int bits = 0; bits <= 5; ++bits) {
+    for (std::uint32_t start = 0; start < 1u << bits; ++start) {
+      float sum = 0;
+      for (std::size_t i = 0; i < chances.size(); ++i) sum += i >> (5 - bits) == start ? chances[i] : 0;
+      if (tree.startingWith(1u << bits | start) != sum) return false;
+    }
+  }
+  return true;
+}
+
 // Each alphabet takes a different number of bits. Exercise the last symbol
 // and all its prefixes, as well as replacement of a context's older values.
 bool fieldHistory() {
@@ -170,7 +187,7 @@ bool fieldHistory() {
       const auto value = i < 80 ? i % count : count - 1;
       std::uint32_t prefix = 1;
       for (int left = bits; left > 0; --left) {
-        history.predict(inputs, prefix, left);
+        history.predict(inputs, prefix);
         if (!(inputs[1] >= -1 && inputs[1] <= 1)) return false;
         if (i == 299 && !(inputs[1] > 0)) return false;
         prefix = 2 * prefix + ((value >> (left - 1)) & 1);
@@ -327,6 +344,7 @@ void testModels(Suite& suite) {
   suite.check(sharedCounters(), "shared counters with a pending byte");
   suite.check(partialGradientBatch(), "recurrent gradients across partial and complete batches");
   suite.check(replay(), "repeatable review of past training windows");
+  suite.check(chanceTree(), "sums of chances by leading bits");
   suite.check(fieldHistory(), "whole-value history at multiple field widths");
   suite.check(packedCounters(), "compact upper and lower nibble histories");
   suite.check(sharedMixers(), "shared mixer weights in different worker orders");
