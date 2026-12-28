@@ -24,6 +24,7 @@ endif()
 
 # What every file shares.
 add_library(silpack_core
+  src/core/assistant.cpp
   src/core/codec.cpp
   src/core/coding/arithmetic_coder.cpp
   src/core/coding/byte_stream.cpp

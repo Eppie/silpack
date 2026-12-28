@@ -66,6 +66,7 @@ constexpr std::size_t kRows = 8;
 
 /// Roughly how many nanoseconds so many multiplications and additions take, or training weights.
 constexpr std::size_t timeOf(std::size_t products) { return products / 40; }
+constexpr std::size_t kWorthAnAssistant = 50000;
 constexpr std::size_t timeToTrain(std::size_t weights) { return weights / 3; }
 
 /// Add weighted rows of a matrix to y, loading and storing y only once per batch.
@@ -112,6 +113,7 @@ SequenceNetwork::SequenceNetwork(const Options& options)
       constant_(3 * cells_),
       state_(cells_),
       steps_(options.horizon),
+      finishedSteps_(options.horizon),
       input_(3 * cells_),
       outputError_(cells_) {
   Scatter scatter;
@@ -120,9 +122,11 @@ SequenceNetwork::SequenceNetwork(const Options& options)
   for (float& weight : fromTokens_.values) weight = scatter.next() * kFirstTokenWeight;
   std::fill_n(constant_.values.begin(), cells_, kFirstUpdateBias);
   std::fill_n(constant_.values.begin() + static_cast<std::ptrdiff_t>(cells_), cells_, kFirstKeepBias);
-  for (Step& step : steps_) {
-    for (auto* part : {&step.before, &step.update, &step.keep, &step.kept, &step.content, &step.error}) {
-      part->resize(cells_);
+  for (auto* steps : {&steps_, &finishedSteps_}) {
+    for (Step& step : *steps) {
+      for (auto* part : {&step.before, &step.update, &step.keep, &step.kept, &step.content, &step.error}) {
+        part->resize(cells_);
+      }
     }
   }
 }
@@ -136,6 +140,7 @@ std::size_t SequenceNetwork::addOutput(std::size_t values) {
 void SequenceNetwork::synchronize(std::span<SequenceNetwork*> networks, std::size_t worker,
                                   std::size_t workers, std::size_t commonItems) {
   if (networks.size() < 2) return;
+  for (SequenceNetwork* network : networks) network->assistant_.wait();
   const float scale = 1.0f / static_cast<float>(networks.size());
   // Each worker handles disjoint ranges of weights in all networks. Use the same addition
   // order regardless of scheduling, and take differences so unchanged weights stay exact.
@@ -321,22 +326,39 @@ void SequenceNetwork::learnAmong(std::size_t chosen) {
 }
 
 void SequenceNetwork::learnFromSteps() {
+  // Learning takes longer than everything else, so another thread does it during the next steps.
+  // Its result is always used after as many steps, however long it takes.
+  if (hasGradients_) {
+    assistant_.wait();
+    applyGradients();
+  }
+  steps_.swap(finishedSteps_);
+  stepsMade_ = 0;
+  hasGradients_ = true;
+  if (timeOf(finishedSteps_.size() * 6 * cells_ * cells_) < kWorthAnAssistant)
+    collectGradients();
+  else
+    assistant_.start([this] { collectGradients(); });
+}
+
+void SequenceNetwork::collectGradients() {
   AlignedVector<float> error(cells_);
   // Propagating errors uses the weights, not their accumulated gradients.
   // Keep a few steps of input gradients and update the large recurrent
   // matrix in batches, still adding in reverse chronological order.
   const std::size_t stride = 3 * cells_;
   AlignedVector<float> inputs(kRows * stride);
-  while (stepsMade_ > 0) {
-    const auto count = std::min(kRows, stepsMade_);
+  std::size_t stepsLeft = finishedSteps_.size();
+  while (stepsLeft > 0) {
+    const auto count = std::min(kRows, stepsLeft);
     for (std::size_t s = 0; s < count; ++s)
-      goBack(steps_[stepsMade_ - 1 - s], error, inputs.data() + s * stride);
+      goBack(finishedSteps_[stepsLeft - 1 - s], error, inputs.data() + s * stride);
     myTeam().run(timeOf(count * 3 * cells_ * cells_), [&](std::size_t share, std::size_t shares) {
       const Range some = shareOf(cells_, share, shares);
       for (std::size_t i = some.begin; i < some.end; ++i) {
         std::array<float, kRows> before, kept;
         for (std::size_t s = 0; s < count; ++s) {
-          const Step& step = steps_[stepsMade_ - 1 - s];
+          const Step& step = finishedSteps_[stepsLeft - 1 - s];
           before[s] = step.before[i];
           kept[s] = step.kept[i];
         }
@@ -345,9 +367,11 @@ void SequenceNetwork::learnFromSteps() {
         addRows(std::span(kept).first(count), inputs.data() + 2 * cells_, stride, row + 2 * cells_, cells_);
       }
     });
-    stepsMade_ -= count;
+    stepsLeft -= count;
   }
+}
 
+void SequenceNetwork::applyGradients() {
   averagesFade_ *= kAveragesDecay;
   squaresFade_ *= kSquaresDecay;
   myTeam().run(timeToTrain(fromCells_.values.size()), [&](std::size_t share, std::size_t shares) {

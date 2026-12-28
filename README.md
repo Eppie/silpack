@@ -180,6 +180,7 @@ treatment.
 | `gif/` | GIF frames, data blocks and LZW shared by Mozilla and Samba |
 | `memory.h` | Aligned arrays, and large pages for large tables |
 | `progress.h` | Counts finished work, for the display of `-v` |
+| `assistant.h` | A thread that does a job while its owner goes on |
 | `parallel.h` | Worker pools, independent loops, synchronized teams and producer/consumer tasks |
 | `team.h` | Threads that split work of a few microseconds, such as one step of a model |
 | `x86/` | Instruction decoding |
@@ -244,6 +245,10 @@ updating the contexts of a `BlendedPredictor`. Give it an estimate of the time t
 thread needs, so that small steps are not split. The helper threads keep watching for the
 next step, so they occupy their cores. The result must not depend on how many threads there
 are, or other computers could not decode the archive.
+
+A `SequenceNetwork` leaves its training to an `Assistant`. The new weights come into use one
+training window later, however long the training takes, so this does not depend on the
+computer either.
 
 ### `xml`
 

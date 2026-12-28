@@ -10,6 +10,7 @@
 #include <thread>
 #include <vector>
 
+#include "core/assistant.h"
 #include "core/parallel.h"
 #include "core/team.h"
 
@@ -116,7 +117,8 @@ bool smallPieces() {
     std::vector<unsigned> seen(1000);
     for (unsigned round = 1; round <= 3000; ++round) {
       if (round % 1000 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
-      // As if it took longer and longer, so that more and more members take part.
+      // As if it took longer and longer, so that more and more members take
+      // part.
       team.run(round, [&](std::size_t share, std::size_t shares) {
         const auto [begin, end] = silpack::shareOf(seen.size(), share, shares, 16);
         for (std::size_t i = begin; i < end; ++i) ++seen[i];
@@ -128,12 +130,31 @@ bool smallPieces() {
   return true;
 }
 
+bool oneJobAtATime() {
+  unsigned done = 0;
+  {
+    silpack::Assistant assistant;
+    assistant.wait();  // there is nothing to wait for yet
+    for (unsigned i = 0; i < 100; ++i) {
+      assistant.start([&done] { ++done; });
+      assistant.wait();
+      if (done != i + 1) return false;
+    }
+    assistant.start([&done] {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+      ++done;
+    });
+  }
+  return done == 101;  // the last job is finished before the assistant goes away
+}
+
 }  // namespace
 
 void testParallel(Suite& suite) {
   suite.check(independentParts(), "serial and parallel indexed work");
   suite.check(reusablePool(), "worker exception order and reuse");
   suite.check(smallPieces(), "team that shares small pieces of work");
+  suite.check(oneJobAtATime(), "assistant finishes each job");
   suite.check(cooperatingSections(), "barrier after one section fails");
   suite.check(failedProducer(), "pipeline wakes consumer on producer failure");
   suite.check(backgroundTask(), "background task exception");

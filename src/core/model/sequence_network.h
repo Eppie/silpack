@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "core/assistant.h"
 #include "core/memory.h"
 #include "core/team.h"
 
@@ -94,6 +95,9 @@ class SequenceNetwork {
   };
 
   void learnFromSteps();
+  /// Finds out from the finished steps how the weights should change.
+  void collectGradients();
+  void applyGradients();
   /// Adds up the gradients of one step. `error` is that of the cells after the step, and
   /// becomes that of the cells before it.
   /// The input gradient is kept until the batch of rows is complete.
@@ -120,12 +124,16 @@ class SequenceNetwork {
   AlignedVector<float> state_;  // the cells
   std::vector<Step> steps_;
   std::size_t stepsMade_ = 0;  // since it last learned from them
+  std::vector<Step> finishedSteps_;
+  bool hasGradients_ = false;  // or will have them once the assistant is done
   AlignedVector<float> input_;
   AlignedVector<float> chances_;
   AlignedVector<float> outputError_;
   std::size_t lastOutput_ = 0;
   float averagesFade_ = 1.0f;
   float squaresFade_ = 1.0f;
+
+  Assistant assistant_;  // last, so that it is done before anything else goes away
 };
 
 }  // namespace silpack
