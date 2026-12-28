@@ -72,7 +72,7 @@ class WorkerPool {
   }
 
   void takeParts(std::unique_lock<std::mutex>& lock) {
-    const Peers peers(threads_.size() + 1);
+    const Busy busy;
     while (next_ < count_) {
       const std::size_t part = next_++;
       const auto& work = *work_;
@@ -122,7 +122,7 @@ inline void runTogether(std::size_t count, const WorkerPool::Work& work) {
 template <typename Task>
 [[nodiscard]] auto startTask(Task task) {
   return std::async(std::launch::async, [task = std::move(task)]() mutable {
-    const Peers peers(3);  // the caller, and usually another task
+    const Busy busy;
     return task();
   });
 }

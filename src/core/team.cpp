@@ -12,7 +12,11 @@ namespace {
 
 constexpr int kSpins = 20000;  // looks before letting others have the processor
 constexpr std::size_t kMaxTeam = 4;
-thread_local std::size_t peers = 1;
+
+// Two logical processors often share one core.
+const std::size_t kProcessors = std::max(std::thread::hardware_concurrency() / 2, 1u);
+std::atomic<std::size_t> busyThreads{0};
+thread_local bool isBusy = false;
 
 void relax() {
 #if defined(__x86_64__) || defined(__i386__)
@@ -24,20 +28,28 @@ void relax() {
 
 }  // namespace
 
-Peers::Peers(std::size_t threads) : before_(peers) { peers *= threads; }
-Peers::~Peers() { peers = before_; }
+Busy::Busy() : counts_(!isBusy) {
+  if (!counts_) return;
+  isBusy = true;
+  busyThreads.fetch_add(1, std::memory_order_relaxed);
+}
+
+Busy::~Busy() {
+  if (!counts_) return;
+  isBusy = false;
+  busyThreads.fetch_sub(1, std::memory_order_relaxed);
+}
+
+std::size_t Team::processorsForEach() {
+  return kProcessors / std::max<std::size_t>(busyThreads.load(std::memory_order_relaxed), 1);
+}
 
 Team& myTeam() {
-  // Two logical processors often share one core.
-  thread_local Team team(
-      std::clamp<std::size_t>(std::thread::hardware_concurrency() / 2 / peers, 1, kMaxTeam));
+  thread_local Team team(std::min(kProcessors, kMaxTeam));
   return team;
 }
 
-Team::Team(std::size_t size) : members_(std::clamp<std::size_t>(size, 1, (1u << kSharesBits) - 1)) {
-  for (std::size_t member = 1; member < members_.size(); ++member)
-    threads_.emplace_back([this, member] { serve(member); });
-}
+Team::Team(std::size_t size) : members_(std::clamp<std::size_t>(size, 1, (1u << kSharesBits) - 1)) {}
 
 Team::~Team() {
   announce(kStop);
@@ -54,6 +66,10 @@ void Team::announce(std::uint64_t shares) {
 }
 
 void Team::start(std::size_t shares, Call call, const void* work) {
+  if (threads_.empty()) {
+    for (std::size_t member = 1; member < members_.size(); ++member)
+      threads_.emplace_back([this, member] { serve(member); });
+  }
   call_ = call;
   work_ = work;
   announce(shares);

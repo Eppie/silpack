@@ -21,14 +21,16 @@ class Team {
   Team& operator=(const Team&) = delete;
 
   std::size_t size() const { return members_.size(); }
+  /// How many processors there are for each busy thread. This changes as they come and go.
+  static std::size_t processorsForEach();
 
   /// Calls work(share, shares) for each share, and returns when all are done. The work must not
   /// throw, and its result must not depend on the number of shares or on who does which.
   /// `nanoseconds` is roughly how long all of it takes one thread: small work gets fewer shares.
   template <typename Work>
   void run(std::size_t nanoseconds, const Work& work) {
-    const std::size_t shares = std::clamp<std::size_t>(nanoseconds / kWorthwhile, 1, size());
-    if (shares == 1) return work(std::size_t{0}, std::size_t{1});
+    const std::size_t shares = std::min({nanoseconds / kWorthwhile, size(), processorsForEach()});
+    if (shares <= 1) return work(std::size_t{0}, std::size_t{1});
     start(
         shares, [](const void* w, std::size_t i, std::size_t n) { (*static_cast<const Work*>(w))(i, n); },
         &work);
@@ -68,19 +70,20 @@ class Team {
   std::vector<std::thread> threads_;
 };
 
-/// The team of the calling thread, which is smaller where many threads share the computer.
+/// The team of the calling thread.
 Team& myTeam();
 
-/// While this exists, the calling thread is one of several that are all busy.
-class Peers {
+/// While this exists, the calling thread has work of its own to do. Teams leave the processors of
+/// such threads alone, so each gets more help as others finish.
+class Busy {
  public:
-  explicit Peers(std::size_t threads);
-  ~Peers();
-  Peers(const Peers&) = delete;
-  Peers& operator=(const Peers&) = delete;
+  Busy();
+  ~Busy();
+  Busy(const Busy&) = delete;
+  Busy& operator=(const Busy&) = delete;
 
  private:
-  std::size_t before_;
+  bool counts_;  // unless the thread was busy already
 };
 
 struct Range {
