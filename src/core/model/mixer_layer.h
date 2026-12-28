@@ -51,6 +51,11 @@ class MixerLayer {
   /// Only for some of the mixers. Different threads can do different ones.
   void mix(std::span<const float> inputs, const BitPosition& at, Range some);
 
+  /// Asks for the memory of the weights that mix() is going to use, for some of the mixers.
+  void prefetch(const BitPosition& at, Range some) const {
+    for (std::size_t i = some.begin; i < some.end; ++i) mixers_[i].prefetch(setOf(i, at));
+  }
+
   /// Trains the weights that the last mix() used. Weights that have had little training
   /// learn faster, by up to a factor of 1 + `newSetBoost`.
   void update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost = 0.0f,
@@ -63,6 +68,8 @@ class MixerLayer {
   std::span<const float> results() const { return results_; }
 
  private:
+  std::size_t setOf(std::size_t mixer, const BitPosition& at) const;
+
   std::vector<MixerLayer*> peers_;
   std::vector<std::vector<std::uint32_t>> previousCounts_;
   std::vector<Aspect> aspects_;

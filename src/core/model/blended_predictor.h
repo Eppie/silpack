@@ -59,7 +59,7 @@ class BlendedPredictor final : public Predictor {
   /// The match model for the longest repeats that expects something, or null if none does.
   const MatchModel* activeMatch() const;
   /// The value of BitPosition::matched for the next bit.
-  std::size_t matchedBit() const;
+  std::size_t matchedBit(std::uint32_t partialByte) const;
   std::array<std::size_t, kRefiners> refinerSituations() const;
 
   /// How many of the last-bytes contexts have occurred before.

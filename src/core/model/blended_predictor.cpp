@@ -180,25 +180,32 @@ void BlendedPredictor::update(int bit) {
   const MixerSlowing firstSlowing = {.late = rates_.firstSetLate, .halfway = rates_.firstSetHalfway};
   const std::uint32_t partialByte = at_.partialByte << 1 | static_cast<std::uint32_t>(bit);
   const bool byteEnds = at_.bitsSeen == 7;
-  myTeam().run(contexts_.size() * ContextPredictor::kBitTime + 2 * mixTime(), [&](std::size_t share,
-                                                                                  std::size_t shares) {
-    firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost, firstSlowing,
-                       shareOf(firstLayer_.size(), share, shares));
-    const Range some = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
-    for (std::size_t i = some.begin; i < some.end; ++i) contextPredictors_[i].update(bit);
-    if (byteEnds) {
-      const auto byte = static_cast<std::uint8_t>(partialByte);
-      for (std::size_t i = some.begin; i < some.end; ++i) contextPredictors_[i].endByte(byte);
-    } else {
-      ContextPredictor::prepareInputs(contextPredictors_, some, partialByte, nextInputs_.data());
-    }
-    if (share > 0) return;
-    secondLayer_.update(firstLayer_.results(), bit, rates_.second);
-    for (Refiner& refiner : refiners_) refiner.update(bit);
-    lastMixer_.update(opinions_, bit, kLastRate);
-    for (MatchModel& match : matches_) match.update(bit);
-    for (MatchModel& match : plainTextMatches_) match.update(bit);
-  });
+  const BitPosition next = {partialByte, at_.bitsSeen + 1, matchedBit(partialByte)};
+  // Each thread trains the mixers whose results it is going to work out, since it has the weights.
+  const std::size_t mixShares = myTeam().sharesFor(mixTime());
+  myTeam().run(contexts_.size() * ContextPredictor::kBitTime + 2 * mixTime(),
+               [&](std::size_t share, std::size_t shares) {
+                 const std::size_t users = std::min(mixShares, shares);
+                 if (share < users) {
+                   const Range mixers = shareOf(firstLayer_.size(), share, users);
+                   firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost, firstSlowing, mixers);
+                   if (!byteEnds) firstLayer_.prefetch(next, mixers);
+                 }
+                 const Range some = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
+                 for (std::size_t i = some.begin; i < some.end; ++i) contextPredictors_[i].update(bit);
+                 if (byteEnds) {
+                   const auto byte = static_cast<std::uint8_t>(partialByte);
+                   for (std::size_t i = some.begin; i < some.end; ++i) contextPredictors_[i].endByte(byte);
+                 } else {
+                   ContextPredictor::prepareInputs(contextPredictors_, some, partialByte, nextInputs_.data());
+                 }
+                 if (share > 0) return;
+                 secondLayer_.update(firstLayer_.results(), bit, rates_.second);
+                 for (Refiner& refiner : refiners_) refiner.update(bit);
+                 lastMixer_.update(opinions_, bit, kLastRate);
+                 for (MatchModel& match : matches_) match.update(bit);
+                 for (MatchModel& match : plainTextMatches_) match.update(bit);
+               });
 
   at_.partialByte = partialByte;
   if (++at_.bitsSeen == 8) {
@@ -243,9 +250,11 @@ void BlendedPredictor::predict() {
   };
   for (std::size_t i = 0; i < refiners_.size(); ++i) refiners_[i].prefetch(situationOf(i));
   gatherInputs();
-  at_.matched = matchedBit();
+  at_.matched = matchedBit(at_.partialByte);
   myTeam().run(mixTime(), [&](std::size_t share, std::size_t shares) {
-    firstLayer_.mix(inputs_, at_, shareOf(firstLayer_.size(), share, shares));
+    const Range some = shareOf(firstLayer_.size(), share, shares);
+    if (at_.bitsSeen == 0) firstLayer_.prefetch(at_, some);
+    firstLayer_.mix(inputs_, at_, some);
   });
   const auto firstResults = firstLayer_.results();
   const auto secondResults = secondLayer_.mix(firstResults, at_);
@@ -291,9 +300,9 @@ const MatchModel* BlendedPredictor::activeMatch() const {
   return found == matches_.rend() ? nullptr : &*found;
 }
 
-std::size_t BlendedPredictor::matchedBit() const {
+std::size_t BlendedPredictor::matchedBit(std::uint32_t partialByte) const {
   const MatchModel& match = matches_[1].expectedByte() ? matches_[1] : matches_[0];
-  const auto bit = match.expectedBit(at_.partialByte);
+  const auto bit = match.expectedBit(partialByte);
   return bit ? 1 + static_cast<std::size_t>(*bit) : 0;
 }
 

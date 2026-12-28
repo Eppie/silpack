@@ -97,14 +97,13 @@ void MixerLayer::beginByte() {
   for (std::size_t i = 0; i < aspects_.size(); ++i) values_[i] = aspects_[i].value();
 }
 
+std::size_t MixerLayer::setOf(std::size_t mixer, const BitPosition& at) const {
+  const auto detail = aspects_[mixer].detail;
+  return values_[mixer] * detailCount(detail) + detailValue(detail, at);
+}
+
 void MixerLayer::mix(std::span<const float> inputs, const BitPosition& at, Range some) {
-  const auto setOf = [&](std::size_t i) {
-    return values_[i] * detailCount(aspects_[i].detail) + detailValue(aspects_[i].detail, at);
-  };
-  if (inputs.size() >= 128) {
-    for (std::size_t i = some.begin; i < some.end; ++i) mixers_[i].prefetch(setOf(i));
-  }
-  for (std::size_t i = some.begin; i < some.end; ++i) results_[i] = mixers_[i].mix(inputs, setOf(i));
+  for (std::size_t i = some.begin; i < some.end; ++i) results_[i] = mixers_[i].mix(inputs, setOf(i, at));
 }
 
 void MixerLayer::update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost,
