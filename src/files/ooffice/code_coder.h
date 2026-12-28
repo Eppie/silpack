@@ -69,7 +69,7 @@ class CodeCoder {
   // Preserve the range above the image for instruction indexes. On unusually
   // large images, fall back to encoding all distances in bytes.
   bool countsInstructions() const { return !coder_.isDryRun() && image_.size() < JumpLabels::kForward; }
-  // The displacement byte of each forward branch is filled in when the target is reached.
+  // The displacement of each forward branch is filled in when the target is reached.
   void resolveBranches();
   /// Whether there is padding up to the next multiple of 16 where a function has ended.
   bool codeGap();

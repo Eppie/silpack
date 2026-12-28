@@ -11,7 +11,7 @@ namespace silpack::ooffice {
 
 // A forward jump can name the instruction it reaches before its byte
 // address is known. Only the encoder has the listing. Both sides fill in the
-// displacement byte when they reach that instruction.
+// displacement, of 1 or 4 bytes, when they reach that instruction.
 class ForwardBranches {
  public:
   static constexpr std::int32_t kByteDistance = 127;  // escape, followed by the original displacement

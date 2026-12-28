@@ -19,8 +19,10 @@ namespace silpack::dickens {
 inline constexpr std::uint8_t kCapital = 0x01;
 inline constexpr std::uint8_t kEscape = 0x02;
 inline constexpr std::uint8_t kCodeStart = 0x80;
-/// Codes 0x80 to 0xBE are learned groups. 0xBF introduces a word used only once.
-/// Higher codes each belong to one common word.
+/// Codes 0x80 to 0xBD are learned groups. 0xBE is for words used twice, and 0xBF introduces a
+/// word used only once. Higher codes each belong to one of the 64 most common words and kinds of
+/// punctuation. Those of punctuation are never written: six in the Silesia file, which leaves 58
+/// common words.
 inline constexpr std::size_t kClasses = 64;
 inline constexpr std::size_t kLiteralClass = kClasses - 1;
 /// Numbers below this take one byte, 0x80 and up; the others two, 0xC0 and up, then 0x80 and up.

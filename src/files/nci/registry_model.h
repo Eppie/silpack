@@ -23,7 +23,7 @@ class RegistryModel {
     for (int half = 1 << 26; half; half /= 2) {
       const int mid = low + half;
       // The leading bits are well sampled. Most longer prefixes are rare,
-      // so pull their estimates towards equal odds.
+      // so pull their estimates toward equal odds.
       const double prior = half >= (1 << 18) ? 0.5 : half < 64 ? 1.0 : 8.0;
       auto& counts = counts_[prefix];
       const double left = counts[0] + prior;

@@ -19,8 +19,9 @@
 namespace silpack::webster {
 
 // Look for spellings in alphabetical order after the previous headword.
-// Other strong candidates are cross-references, and related forms that
-// tend to come in succession, as in "dry", "dryer", "dryness".
+// Other strong candidates are related forms that tend to come in
+// succession, as in "dry", "dryer", "dryness". In a text with definitions,
+// so are cross-references. The stream of headwords has none.
 class HeadwordForecast {
  public:
   HeadwordForecast() { chances_.fill(1.0f / 256); }

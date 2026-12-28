@@ -250,7 +250,7 @@ bool linkerOrder() {
   });
 }
 
-// Even when the addresses go backwards and neither search finds their
+// Even when the addresses go backward and neither search finds their
 // order, applying the correction permutation must restore every entry.
 bool descendingAddresses() {
   using namespace silpack::mozilla;
