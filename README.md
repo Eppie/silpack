@@ -110,6 +110,10 @@ and check the result without creating archives, pass one or more inputs to the t
 build/silpack_tests ../xml ../nci
 ```
 
+To compress the corpus one file at a time and see the size and speed of each, run
+`./benchmark.sh`. It looks for the corpus in the parent directory or in `~/silesia`.
+Use `-c` for another directory, `-o` to keep the archives, and name files to run only those.
+
 To reproduce the total and check each decoded file against the original, run
 
 ```
