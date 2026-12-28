@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <initializer_list>
+#include <optional>
 #include <span>
 #include <string_view>
 #include <vector>
@@ -13,6 +14,7 @@
 #include "core/model/chance_tree.h"
 #include "core/model/context_predictor.h"
 #include "core/model/learned_chance.h"
+#include "core/model/logit_correction.h"
 #include "core/model/mixer.h"
 #include "core/model/refiner.h"
 #include "core/symbols/candidate_scorer.h"
@@ -83,13 +85,9 @@ class FieldModel {
   /// Writes the inputs that come from the forecast.
   void readForecast(float* inputs) const;
   void correctForecast(float* inputs);
-  struct Correction {
-    float weight = 0;
-    float squares = 0;
-  };
-  std::vector<Correction> corrections_;
+  std::size_t correctionTime() const;
+  std::optional<LogitCorrection> correction_;
   std::vector<std::uint64_t> clues_;
-  std::vector<Correction*> active_;
   ValueHistory values_;
   float corrected_ = 0.5f;
   std::size_t bitSlot(std::size_t set) const { return (set << options_.bits) + partial_; }

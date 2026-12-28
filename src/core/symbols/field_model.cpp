@@ -26,7 +26,9 @@ constexpr int kRefinerBits = 16;
 constexpr std::size_t kGuessInputs = 2;
 constexpr std::size_t kForecastInputs = 2;
 constexpr std::size_t kCorrectionInputs = 4;
-constexpr int kCorrectionBits = 22;
+constexpr int kCorrectionBits = 20;
+constexpr float kCorrectionRate = 0.25f;
+constexpr std::size_t kHistoryTime = 1000;  // roughly how many nanoseconds ValueHistory needs
 constexpr std::size_t kGuessPatterns = 32;  // which of the first five guesses there are
 
 std::size_t roundUp(std::size_t n) { return (n + Mixer::kLanes - 1) / Mixer::kLanes * Mixer::kLanes; }
@@ -37,7 +39,9 @@ FieldModel::FieldModel(Options options)
     : options_(std::move(options)),
       refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
       opinions_(Mixer::kLanes),
-      lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)) {}
+      lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)) {
+  if (options_.correctForecast) correction_.emplace(kCorrectionBits, kCorrectionRate);
+}
 
 void FieldModel::allocate(const Situation& situation) {
   const std::size_t contexts = situation.contexts.size();
@@ -76,22 +80,25 @@ void FieldModel::begin(const Situation& situation, std::span<const float> foreca
   const std::uint64_t* const contexts = situation.contexts.begin();
   partial_ = 1;
   bitsSeen_ = 0;
-  myTeam().run(contexts_.size() * ContextPredictor::kBitTime, [&](std::size_t share, std::size_t shares) {
+  if (options_.correctForecast) {
+    clues_.clear();
+    for (auto set : situation.sets) clues_.push_back(hashOf({clues_.size(), set}));
+    for (auto key : situation.contexts) clues_.push_back(hashOf({clues_.size(), key}));
+    correction_->begin(clues_);
+  }
+  const bool usesHistory = correction_ && !forecast_.empty();
+  const std::size_t time =
+      contexts_.size() * ContextPredictor::kBitTime + correctionTime() + (usesHistory ? kHistoryTime : 0);
+  myTeam().run(time, [&](std::size_t share, std::size_t shares) {
+    if (usesHistory && share == shares - 1) values_.begin(clues_, forecast_);
     const Range some = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
     for (std::size_t i = some.begin; i < some.end; ++i) contexts_[i].setContext(hashOf({i, contexts[i]}));
     for (std::size_t i = some.begin; i < some.end; ++i) contexts_[i].beginByte();
     ContextPredictor::prepareInputs(contexts_, some, partial_, trust_.data(), nextInputs_.data());
+    if (correction_) correction_->lookUp(shareOf(correction_->groups(), share, shares), partial_);
   });
   std::size_t known = 0;
   for (const ContextPredictor& context : contexts_) known += context.seenBefore();
-  if (options_.correctForecast) {
-    if (corrections_.empty()) corrections_.resize(1u << kCorrectionBits);
-    clues_.clear();
-    for (auto set : situation.sets) clues_.push_back(hashOf({clues_.size(), set}));
-    for (auto key : situation.contexts) clues_.push_back(hashOf({clues_.size(), key}));
-    active_.resize(clues_.size());
-    if (!forecast_.empty()) values_.begin(clues_, forecast_);
-  }
   mainContexts_ = {contexts[0], contexts[1]};
 
   std::size_t pattern = 0;
@@ -111,6 +118,10 @@ Probability FieldModel::p1() const {
 }
 
 std::size_t FieldModel::mixTime() const { return mixers_.size() * inputs_.size() / 40; }
+
+std::size_t FieldModel::correctionTime() const {
+  return correction_ ? correction_->groups() * LogitCorrection::kGroupTime : 0;
+}
 
 void FieldModel::predict() {
   std::swap(inputs_, nextInputs_);
@@ -191,11 +202,7 @@ void FieldModel::readForecast(float* inputs) const {
 // has to be restored at the end of a function. Keep both versions for the mixer.
 void FieldModel::correctForecast(float* inputs) {
   float sum = 0.7f * inputs[0];
-  for (std::size_t i = 0; i < clues_.size(); ++i) {
-    const auto slot = hashOf({clues_[i], partial_}) >> (64 - kCorrectionBits);
-    active_[i] = &corrections_[slot];
-    sum += active_[i]->weight;
-  }
+  sum += correction_->sum();
   inputs[2] = std::clamp(sum, -12.0f, 12.0f);
   corrected_ = logistic(inputs[2]);
   inputs[3] = corrected_ * 2.0f - 1.0f;
@@ -206,8 +213,8 @@ void FieldModel::update(int bit) {
   const bool ends = ++bitsSeen_ == options_.bits;
   // ContextPredictor expects whole bytes: the symbol makes up the top bits.
   const auto byte = static_cast<std::uint8_t>(partial_ << (8 - options_.bits));
-  myTeam().run(contexts_.size() * ContextPredictor::kBitTime + 2 * mixTime(), [&](std::size_t share,
-                                                                                  std::size_t shares) {
+  const std::size_t time = contexts_.size() * ContextPredictor::kBitTime + 2 * mixTime() + correctionTime();
+  myTeam().run(time, [&](std::size_t share, std::size_t shares) {
     const Range some = shareOf(mixers_.size(), share, shares);
     for (std::size_t i = some.begin; i < some.end; ++i) {
       const auto trained = static_cast<float>(mixers_[i].timesTrained());
@@ -220,30 +227,27 @@ void FieldModel::update(int bit) {
     } else {
       ContextPredictor::prepareInputs(contexts_, contexts, partial_, trust_.data(), nextInputs_.data());
     }
+    if (correction_) {
+      const Range groups = shareOf(correction_->groups(), share, shares);
+      correction_->train(groups, static_cast<float>(bit) - corrected_);
+      if (!ends) correction_->lookUp(groups, partial_);
+    }
     if (share == 0) updateOthers(bit);
+    if (share == shares - 1 && ends && correction_ && !forecast_.empty())
+      values_.update(partial_ - (1u << options_.bits));
   });
-  if (!ends)
-    predict();
-  else if (options_.correctForecast && !forecast_.empty())
-    values_.update(partial_ - (1u << options_.bits));
+  if (options_.scorer) options_.scorer->update(bit);
+  if (!ends) predict();
 }
 
-/// All but the contexts and their mixers.
+/// What takes little time.
 void FieldModel::updateOthers(int bit) {
-  if (options_.correctForecast) {
-    const float error = static_cast<float>(bit) - corrected_;
-    for (auto* value : active_) {
-      value->squares = std::min(120.0f, value->squares + error * error);
-      value->weight += 0.25f * error / std::sqrt(1.0f + value->squares);
-    }
-  }
   for (Mixer& mixer : secondMixers_) mixer.update(results_, bit, kSecondRate);
   for (Refiner& refiner : refiners_) refiner.update(bit);
   lastMixer_.update(opinions_, bit, kLastRate);
   for (LearnedChance* const chance : usedGuesses_) {
     if (chance) chance->update(bit, kMinGuessChance);
   }
-  if (options_.scorer) options_.scorer->update(bit);
 }
 
 }  // namespace silpack

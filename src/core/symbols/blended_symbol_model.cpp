@@ -20,7 +20,8 @@ constexpr float kMinProbability = 1.0f / (1 << 22);
 constexpr float kMinHintChance = 1.0f / (1 << 16);
 
 constexpr int kRefinerBits = 16;
-constexpr int kCorrectionBits = 20;
+constexpr int kCorrectionBits = 18;
+constexpr float kCorrectionRate = 0.45f;
 constexpr std::size_t kHintInputs = 2;
 
 std::size_t roundUp(std::size_t n) { return (n + Mixer::kLanes - 1) / Mixer::kLanes * Mixer::kLanes; }
@@ -32,8 +33,7 @@ float boostedRate(const Mixer& mixer, float rate) {
 }  // namespace
 
 BlendedSymbolModel::BlendedSymbolModel(const Options& options)
-    : corrections_(options.correctForecast ? std::size_t{1} << kCorrectionBits : 0),
-      bits_(options.bits),
+    : bits_(options.bits),
       trust_(options.contexts),
       hints_(options.hints),
       hintChances_(options.hints * Hint::kGroups * 8 * 2),
@@ -44,6 +44,7 @@ BlendedSymbolModel::BlendedSymbolModel(const Options& options)
       results_(roundUp(options.aspects.size() + 2)),
       refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
       lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)) {
+  if (options.correctForecast) correction_.emplace(kCorrectionBits, kCorrectionRate);
   for (std::size_t i = 0; i < options.contexts; ++i)
     contexts_.emplace_back(false, options.tableBits, options.forecasts ? 8 : 2);
   const float firstWeight = 0.6f / static_cast<float>(options.contexts + 1);
@@ -65,22 +66,24 @@ void BlendedSymbolModel::begin(std::span<const std::optional<std::uint64_t>> con
   for (std::size_t i = 0; i < forecasts.size(); ++i) {
     if (!forecasts[i].empty()) forecastTrees_[i].set(forecasts[i].first(std::size_t{1} << bits_));
   }
-  if (!corrections_.empty()) {
+  if (correction_) {
     clues_.clear();
     const auto add = [&](std::uint64_t clue) { clues_.push_back(hashOf({clues_.size(), clue})); };
     for (const auto aspect : aspects) add(aspect);
     for (const auto context : contexts) add(context.value_or(0));
     for (const auto clue : extra) add(clue);
-    active_.resize(clues_.size());
+    correction_->begin(clues_);
   }
   partial_ = 1;
   bitsSeen_ = 0;
-  myTeam().run(contexts_.size() * ContextPredictor::kBitTime, [&](std::size_t share, std::size_t shares) {
+  const std::size_t time = contexts_.size() * ContextPredictor::kBitTime + correctionTime();
+  myTeam().run(time, [&](std::size_t share, std::size_t shares) {
     const Range some = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
     for (std::size_t i = some.begin; i < some.end; ++i)
       contexts_[i].setContext(contexts[i] ? std::optional(hashOf({i, *contexts[i]})) : std::nullopt);
     for (std::size_t i = some.begin; i < some.end; ++i) contexts_[i].beginByte();
     ContextPredictor::prepareInputs(contexts_, some, partial_, trust_.data(), nextInputs_.data());
+    if (correction_) correction_->lookUp(shareOf(correction_->groups(), share, shares), partial_);
   });
   known_ = 0;
   for (const ContextPredictor& context : contexts_) known_ += context.seenBefore();
@@ -118,20 +121,13 @@ void BlendedSymbolModel::addHints(float* inputs) {
 void BlendedSymbolModel::correct(const float* forecasts, float* inputs) {
   float sum = 0.0f;
   for (std::size_t i = 0; i < forecasts_.size(); ++i) sum = 0.8f * sum + forecasts[i * 2];
-  for (const Correction* item : active_) sum += item->offset;
+  sum += correction_->sum();
   inputs[0] = std::clamp(sum, -12.0f, 12.0f);
   corrected_ = logistic(inputs[0]);
   inputs[1] = corrected_ * 2.0f - 1.0f;
 }
 
 void BlendedSymbolModel::predict() {
-  // Look up the sparse weights ahead of time. The other forecasts can
-  // proceed while the scattered reads are in flight.
-  for (std::size_t i = 0; i < clues_.size(); ++i) {
-    const auto slot = hashOf({clues_[i], partial_}) >> (64 - kCorrectionBits);
-    active_[i] = &corrections_[slot];
-    __builtin_prefetch(active_[i], 1);
-  }
   std::swap(inputs_, nextInputs_);
   float* next = inputs_.data() + contexts_.size() * ContextPredictor::kInputs;
   addHints(next);
@@ -151,7 +147,7 @@ void BlendedSymbolModel::predict() {
     next += 2;
   }
 
-  if (!corrections_.empty()) correct(forecastInputs, next);
+  if (correction_) correct(forecastInputs, next);
   const auto position = static_cast<std::size_t>(bitsSeen_);
   const auto setOf = [&](std::size_t mixer) -> std::size_t {
     if (mixer == 0) return partial_;
@@ -177,12 +173,16 @@ void BlendedSymbolModel::predict() {
 
 std::size_t BlendedSymbolModel::mixTime() const { return mixers_.size() * inputs_.size() / 40; }
 
+std::size_t BlendedSymbolModel::correctionTime() const {
+  return correction_ ? correction_->groups() * LogitCorrection::kGroupTime : 0;
+}
+
 void BlendedSymbolModel::update(int bit) {
   partial_ = partial_ << 1 | static_cast<std::uint32_t>(bit);
   const bool ends = ++bitsSeen_ == bits_;
   // ContextPredictor expects whole bytes: the symbol makes up the top bits.
   const auto byte = static_cast<std::uint8_t>(partial_ << (8 - bits_));
-  const std::size_t time = contexts_.size() * ContextPredictor::kBitTime + 2 * mixTime();
+  const std::size_t time = contexts_.size() * ContextPredictor::kBitTime + 2 * mixTime() + correctionTime();
   myTeam().run(time, [&](std::size_t share, std::size_t shares) {
     // With extra forecasts, the mixers settle on smaller updates after enough training.
     const Range some = shareOf(mixers_.size(), share, shares);
@@ -199,20 +199,18 @@ void BlendedSymbolModel::update(int bit) {
     } else {
       ContextPredictor::prepareInputs(contexts_, contexts, partial_, trust_.data(), nextInputs_.data());
     }
+    if (correction_) {
+      const Range groups = shareOf(correction_->groups(), share, shares);
+      correction_->train(groups, static_cast<float>(bit) - corrected_);
+      if (!ends) correction_->lookUp(groups, partial_);
+    }
     if (share == 0) updateOthers(bit);
   });
   if (!ends) predict();
 }
 
-/// All but the contexts and their mixers.
+/// All but the contexts, their mixers and the correction.
 void BlendedSymbolModel::updateOthers(int bit) {
-  if (!corrections_.empty()) {
-    const float error = static_cast<float>(bit) - corrected_;
-    for (auto* value : active_) {
-      value->squares = std::min(120.0f, value->squares + error * error);
-      value->offset += 0.45f * error / std::sqrt(1.0f + value->squares);
-    }
-  }
   for (Mixer& mixer : mainMixers_) mixer.update(results_, bit, kSecondRate);
   for (Refiner& refiner : refiners_) refiner.update(bit);
   lastMixer_.update(opinions_, bit, kLastRate);

@@ -45,6 +45,7 @@ add_library(silpack_core
   src/core/model/byte_network.cpp
   src/core/model/context_predictor.cpp
   src/core/model/dense_layer.cpp
+  src/core/model/logit_correction.cpp
   src/core/model/match_model.cpp
   src/core/model/mixer.cpp
   src/core/model/mixer_layer.cpp

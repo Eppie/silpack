@@ -11,6 +11,7 @@
 #include "core/model/chance_tree.h"
 #include "core/model/context_predictor.h"
 #include "core/model/learned_chance.h"
+#include "core/model/logit_correction.h"
 #include "core/model/mixer.h"
 #include "core/model/refiner.h"
 
@@ -71,12 +72,9 @@ class BlendedSymbolModel {
   void updateOthers(int bit);
   /// Roughly how many nanoseconds one thread needs for the first mixers.
   std::size_t mixTime() const;
+  std::size_t correctionTime() const;
 
-  struct Correction {
-    float offset = 0, squares = 0;
-  };
-  std::vector<Correction> corrections_;
-  std::vector<Correction*> active_;
+  std::optional<LogitCorrection> correction_;
   std::vector<std::uint64_t> clues_;
   float corrected_ = 0.5f;
 

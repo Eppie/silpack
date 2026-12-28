@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "core/memory.h"
 #include "core/model/learned_chance.h"
 
 namespace silpack {
@@ -57,19 +58,22 @@ class CandidateScorer {
   // A second view of the same features. Fit a single distribution over all candidates,
   // so that a feature that says nothing new receives less weight.
   struct Weight {
-    float value = 0;
-    float squares = 0;
+    float value;
+    float squares;
   };
-  std::vector<Weight> coefficients_{1 << 21};
-  std::vector<std::size_t> indices_;
+  std::vector<Weight*> used_;
+  std::vector<float> sums_;  // of the weights in each group of features, for each candidate
   std::vector<float> probabilities_;
+  std::vector<float> errors_;
 
+  std::size_t groups() const;
   std::size_t placeOf(std::size_t feature, std::uint64_t hash) const;
   Score& find(std::size_t feature, std::uint64_t hash);
   bool agrees(std::uint32_t candidate) const;
   void learn();
 
   Options options_;
+  ZeroedArray<Weight> coefficients_;
   std::vector<Score> table_;
   std::vector<LearnedChance> missChances_;
   std::vector<LearnedChance> reliability_;
@@ -81,7 +85,7 @@ class CandidateScorer {
   std::vector<Score*> scores_;
   std::vector<float> weights_;
   std::vector<float> missWeights_;
-  std::vector<LearnedChance*> used_;
+  std::vector<LearnedChance*> usedReliability_;
   std::uint32_t soFar_ = 0;
   int bits_ = 0;
   int bitsLeft_ = 0;
