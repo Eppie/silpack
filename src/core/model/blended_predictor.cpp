@@ -6,6 +6,7 @@
 
 #include "core/contexts/shared_contexts.h"
 #include "core/hash.h"
+#include "core/model/float16.h"
 #include "core/model/logistic.h"
 
 namespace silpack {
@@ -244,10 +245,8 @@ void BlendedPredictor::predict() {
 
 void BlendedPredictor::gatherInputs() {
   float* next = inputs_.data();
-  for (std::size_t i = 0; i < contextPredictors_.size(); ++i) {
-    trust_[i] = contextPredictors_[i].predict(at_.partialByte, next);
-    next += ContextPredictor::kInputs;
-  }
+  ContextPredictor::predictAll(contextPredictors_, at_.partialByte, trust_.data(), next);
+  next += contextPredictors_.size() * ContextPredictor::kInputs;
   toLogits(std::span(inputs_).first(trust_.size() * ContextPredictor::kInputs));
   for (std::size_t i = 0; i < trust_.size(); ++i) inputs_[i * ContextPredictor::kInputs] *= trust_[i];
   for (MatchModel& match : matches_) {
@@ -293,12 +292,11 @@ void BlendedPredictor::takeForecasts() {
     Forecast& forecast = forecasts_[which];
     const std::span<const float> chances = model_->byteForecast(which);
     float sum = 0.0f;
-    forecast.highest = 0.0f;
     for (std::size_t i = 0; i < 256; ++i) {
       forecast.sums[i] = sum;
       sum += chances[i];
-      forecast.highest = std::max(forecast.highest, chances[i]);
     }
+    forecast.highest = std::max(0.0f, largest(chances.data(), 256));
     forecast.sums[256] = sum;
   }
 }

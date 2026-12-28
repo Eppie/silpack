@@ -4,6 +4,7 @@
 #include <cmath>
 #include <iterator>
 
+#include "core/model/float16.h"
 #include "core/model/logistic.h"
 
 namespace silpack::xray {
@@ -142,7 +143,13 @@ void Stage::consult(Expert& expert, const Image& image) {
   end = std::copy_n(blockTerms_.data(), options.blocks, end);
   end = std::copy_n(&errors_[kMaxErrors + x_ - options.errors], options.errors, end);
   end = std::copy(extraTerms_.begin(), extraTerms_.end(), end);
-  for (float* term = terms; term != end; ++term) *term = std::clamp(*term, -options.limit, options.limit);
+  const auto count = static_cast<std::size_t>(end - terms);
+  const std::size_t inFours = count / 4 * 4;
+  inVectors(0, inFours, [=, limit = options.limit]<typename Floats>(std::size_t i) {
+    Floats::load(terms + i).atLeast(Floats::all(-limit)).atMost(Floats::all(limit)).store(terms + i);
+  });
+  for (std::size_t i = inFours; i < count; ++i)
+    terms[i] = std::clamp(terms[i], -options.limit, options.limit);
   *end++ = 1.0f;
   if (options.kind == ExpertOptions::Kind::kNetwork) std::copy(situation_.begin(), situation_.end(), end);
 

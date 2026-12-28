@@ -32,7 +32,13 @@ std::array<float, Rows> dotProducts(std::array<const float*, Rows> rows, const f
     for (std::size_t r = 0; r < Rows; ++r) partial[r] = partial[r].plusProduct(Float16::load(rows[r] + i), v);
   }
   std::array<float, Rows> products;
-  for (std::size_t r = 0; r < Rows; ++r) products[r] = sum(sumOfQuarters(partial[r]));
+  if constexpr (Rows == 4) {
+    sums(sumOfQuarters(partial[0]), sumOfQuarters(partial[1]), sumOfQuarters(partial[2]),
+         sumOfQuarters(partial[3]))
+        .store(products.data());
+  } else {
+    for (std::size_t r = 0; r < Rows; ++r) products[r] = sum(sumOfQuarters(partial[r]));
+  }
   return products;
 }
 
@@ -243,7 +249,7 @@ std::span<const float> SequenceNetwork::forecast(std::size_t output) {
   }
   for (; at < o.values; ++at)
     p[at] = dotProducts<1>({&o.weights[at * cells_]}, state_.data(), cells_)[0] + o.biases[at];
-  const float highest = *std::max_element(p, p + o.values);
+  const float highest = largest(p, o.values);
   for (std::size_t i = 0; i < o.values; ++i) p[i] = exponential(std::max(p[i] - highest, kMinLogit));
   float sum = 0.0f;
   for (std::size_t i = 0; i < o.values; ++i) sum += p[i];
@@ -278,7 +284,7 @@ std::span<const float> SequenceNetwork::forecastAmong(std::span<const std::uint3
   for (std::size_t i = 0; i < items.size(); ++i)
     p[i] = dotProducts<1>({&items_.weights[items[i] * cells_]}, state_.data(), cells_)[0] +
            items_.biases[items[i]];
-  const float highest = items.empty() ? 0.0f : *std::max_element(p, p + items.size());
+  const float highest = items.empty() ? 0.0f : largest(p, items.size());
   float sum = 0.0f;
   for (std::size_t i = 0; i < items.size(); ++i) {
     p[i] = exponential(std::max(p[i] - highest, kMinLogit));
@@ -349,20 +355,21 @@ void SequenceNetwork::goBack(const Step& step, AlignedVector<float>& error, floa
     d[2 * n + i] = e[i] * step.update[i] * (1.0f - step.content[i] * step.content[i]);
     e[i] *= 1.0f - step.update[i];
   }
-  for (std::size_t i = 0; i < n; i += 2) {
-    const float* row = weights + i * 3 * n + 2 * n;
-    const auto kept = dotProducts<2>({row, row + 3 * n}, d + 2 * n, n);
-    for (std::size_t j = 0; j < 2; ++j) {
+  // Each addition to a sum has to wait for the one before. Four rows give enough other work.
+  const std::size_t stride = 3 * n;
+  for (std::size_t i = 0; i < n; i += 4) {
+    const float* row = weights + i * stride + 2 * n;
+    const auto kept = dotProducts<4>({row, row + stride, row + 2 * stride, row + 3 * stride}, d + 2 * n, n);
+    for (std::size_t j = 0; j < 4; ++j) {
       const auto k = i + j;
       d[n + k] = kept[j] * step.before[k] * step.keep[k] * (1.0f - step.keep[k]);
       e[k] += kept[j] * step.keep[k];
     }
   }
-  for (std::size_t i = 0; i < n; i += 2) {
-    const auto* row = weights + i * 3 * n;
-    const auto grad = dotProducts<2>({row, row + 3 * n}, d, 2 * n);
-    e[i] += grad[0];
-    e[i + 1] += grad[1];
+  for (std::size_t i = 0; i < n; i += 4) {
+    const auto* row = weights + i * stride;
+    const auto grad = dotProducts<4>({row, row + stride, row + 2 * stride, row + 3 * stride}, d, 2 * n);
+    for (std::size_t j = 0; j < 4; ++j) e[i + j] += grad[j];
   }
   addScaled(1.0f, d, constant_.gradients.data(), 3 * n);
   for (const std::uint32_t token : step.tokens)

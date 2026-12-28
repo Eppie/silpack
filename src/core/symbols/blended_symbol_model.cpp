@@ -126,10 +126,8 @@ void BlendedSymbolModel::predict() {
     __builtin_prefetch(active_[i], 1);
   }
   float* next = inputs_.data();
-  for (std::size_t i = 0; i < contexts_.size(); ++i) {
-    trust_[i] = contexts_[i].predict(partial_, next);
-    next += ContextPredictor::kInputs;
-  }
+  ContextPredictor::predictAll(contexts_, partial_, trust_.data(), next);
+  next += contexts_.size() * ContextPredictor::kInputs;
   toLogits(std::span(inputs_).first(trust_.size() * ContextPredictor::kInputs));
   for (std::size_t i = 0; i < trust_.size(); ++i) inputs_[i * ContextPredictor::kInputs] *= trust_[i];
   addHints(next);

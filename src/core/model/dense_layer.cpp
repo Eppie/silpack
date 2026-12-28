@@ -12,6 +12,8 @@ namespace {
 constexpr std::size_t kBlock = DenseLayer::kBlock;
 constexpr std::size_t kTogether = 4;  // examples, or blocks of one example, that are handled at once
 
+constexpr std::size_t kInGradient = 8;  // the same when adding up gradients
+
 constexpr float kKeepAverage = 0.9f;
 constexpr float kKeepSquare = 0.995f;
 constexpr float kShrink = 0.1f;       // how fast weights that are not needed go to zero, times the rate
@@ -117,9 +119,9 @@ void DenseLayer::run(const AlignedVector<float>& weights, const float* in, float
 void DenseLayer::addGradient(const float* in, const float* slopes, std::size_t examples,
                              float* gradient) const {
   for (std::size_t block = 0; block < outputs_; block += kBlock) {
-    for (std::size_t first = 0; first < examples; first += kTogether) {
-      const std::size_t count = std::min(kTogether, examples - first);
-      std::array<Block, kTogether> slope;
+    for (std::size_t first = 0; first < examples; first += kInGradient) {
+      const std::size_t count = std::min(kInGradient, examples - first);
+      std::array<Block, kInGradient> slope;
       for (std::size_t e = 0; e < count; ++e) slope[e] = Block::load(slopes + (first + e) * outputs_ + block);
       float* g = gradient + block * (inputs_ + 1);
       for (std::size_t i = 0; i <= inputs_; ++i, g += kBlock) {

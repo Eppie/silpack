@@ -139,6 +139,17 @@ inline float sum(Float4 x) {
   return (values[0] + values[1]) + (values[2] + values[3]);
 }
 
+/// The sums of each of the four, added in the same order as by sum().
+inline Float4 sums(Float4 a, Float4 b, Float4 c, Float4 d) {
+#if defined(__ARM_NEON)
+  return {vpaddq_f32(vpaddq_f32(a.v, b.v), vpaddq_f32(c.v, d.v))};
+#elif defined(__SSE2__) && defined(__FMA__)
+  return {_mm_hadd_ps(_mm_hadd_ps(a.v, b.v), _mm_hadd_ps(c.v, d.v))};
+#else
+  return {{sum(a), sum(b), sum(c), sum(d)}};
+#endif
+}
+
 /// Float4, or one of the larger types in float16.h.
 template <typename T>
 concept Vector = requires(T x) { x.twoToThe(); };

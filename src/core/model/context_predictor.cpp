@@ -359,21 +359,37 @@ std::uint32_t ContextPredictor::foldCase(std::uint32_t bits, std::uint32_t caseB
   return ignoresCase_ && (bits & ~(caseBit | (caseBit - 1))) == letterBit ? bits & ~caseBit : bits;
 }
 
-float ContextPredictor::predict(std::uint32_t partialByte, float* chances) {
-  constexpr float kNoIdea = 0.5f;
-  chances[0] = chances[1] = chances[2] = chances[3] = kNoIdea;
-  counter_ = nullptr;
-  bitHistory_ = confidence_ = repeats_ = nullptr;
-  if (!context_) return 0.0f;
+void ContextPredictor::predictAll(std::span<ContextPredictor> predictors, std::uint32_t partialByte,
+                                  float* trust, float* chances) {
+  constexpr std::size_t kAhead = 8;
+  const std::size_t count = predictors.size();
+  for (std::size_t i = 0; i < std::min(kAhead, count); ++i) predictors[i].findCounter(partialByte);
+  for (std::size_t i = 0; i < count; ++i) {
+    if (i + kAhead < count) predictors[i + kAhead].findCounter(partialByte);
+    trust[i] = predictors[i].judge(partialByte, chances + i * kInputs);
+  }
+}
 
+void ContextPredictor::findCounter(std::uint32_t partialByte) {
+  counter_ = nullptr;
+  bitHistory_ = nullptr;
+  if (!context_) return;
   if (partialByte >= 16 && partialByte < 32) slot_ = &findSlot(next_);
   const std::uint32_t bits =
       partialByte >= 8 && partialByte < 16 ? foldCase(partialByte, 1, 0b1010) : partialByte;
   counter_ = &slot_->counters[counterIndex(bits)];
-  if (counter_->count == 0) return 0.0f;  // then the whole byte has not followed before
+  if (counter_->count == 0) return;  // then the whole byte has not followed before
+  bitHistory_ = &byBitHistory_[partialByte * kBitHistories.states.size() + counter_->bitHistory];
+  __builtin_prefetch(bitHistory_, 1);
+}
+
+float ContextPredictor::judge(std::uint32_t partialByte, float* chances) {
+  constexpr float kNoIdea = 0.5f;
+  chances[0] = chances[1] = chances[2] = chances[3] = kNoIdea;
+  confidence_ = repeats_ = nullptr;
+  if (!bitHistory_) return 0.0f;
 
   chances[0] = static_cast<float>(counter_->p1) * (1.0f / 65536.0f);
-  bitHistory_ = &byBitHistory_[partialByte * kBitHistories.states.size() + counter_->bitHistory];
   chances[1] = bitHistory_->p1();
   confidence_ =
       &byConfidence_[kConfidenceOffset[counter_->count] + kLogitLevelOf[counter_->p1 >> 4]];

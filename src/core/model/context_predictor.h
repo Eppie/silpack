@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include "core/memory.h"
@@ -49,7 +50,14 @@ class ContextPredictor {
   /// Writes kInputs probabilities for the next bit. As logits, they are inputs for a mixer,
   /// after multiplying the first one by the number that this returns: how far to trust it.
   /// `partialByte` holds the bits of the byte so far after a leading 1.
-  float predict(std::uint32_t partialByte, float* chances);
+  float predict(std::uint32_t partialByte, float* chances) {
+    findCounter(partialByte);
+    return judge(partialByte, chances);
+  }
+  /// The same for several, each of which writes its result to `trust`. This is faster, since
+  /// it asks for the memory that the next few need.
+  static void predictAll(std::span<ContextPredictor> predictors, std::uint32_t partialByte, float* trust,
+                         float* chances);
   void update(int bit);
 
   /// Call after the last bit of each byte.
@@ -81,6 +89,10 @@ class ContextPredictor {
   /// Asks for the memory of the slots that `place` may use.
   void prefetch(Place place) const;
 
+  /// The two parts of predict().
+  void findCounter(std::uint32_t partialByte);
+  float judge(std::uint32_t partialByte, float* chances);
+
   /// The bits so far, with a small letter turned into a capital one if case does not matter.
   std::uint32_t foldCase(std::uint32_t bits, std::uint32_t caseBit, std::uint32_t letterBit) const;
 
@@ -106,7 +118,7 @@ class ContextPredictor {
   Counter* counter_ = nullptr;
 
   // What each kind of evidence turned out to be worth, and which of it is in use.
-  std::vector<LearnedChance> byBitHistory_;  // one set for each combination of bits so far
+  AlignedVector<LearnedChance> byBitHistory_;  // one set for each combination of bits so far
   std::vector<LearnedChance> byConfidence_;
   std::vector<LearnedChance> byRepeats_;
   LearnedChance* bitHistory_ = nullptr;

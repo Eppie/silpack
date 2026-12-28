@@ -112,6 +112,22 @@ inline Float4 sumOfQuarters(Float16 x) {
 #endif
 }
 
+/// The largest of at least one number.
+inline float largest(const float* x, std::size_t count) {
+  float result = x[0];
+  std::size_t i = 0;
+  if (count >= Float16::kSize) {
+    Float16 most = Float16::load(x);
+    for (i = Float16::kSize; i + Float16::kSize <= count; i += Float16::kSize)
+      most = most.atLeast(Float16::load(x + i));
+    float values[Float16::kSize];
+    most.store(values);
+    for (const float value : values) result = value > result ? value : result;
+  }
+  for (; i < count; ++i) result = x[i] > result ? x[i] : result;
+  return result;
+}
+
 /// Calls `f` for all numbers from `begin` up to `end`, with the largest type that fits. The
 /// count must be a multiple of 4. Only for work that treats each number separately.
 template <typename Function>
