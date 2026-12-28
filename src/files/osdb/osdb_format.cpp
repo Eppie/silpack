@@ -18,12 +18,12 @@ void codeRecipe(SymbolCoder& coder, Recipe& recipe) {
   }
 }
 
-bool matches(ByteView input) { return findRecipe(input).has_value(); }
-
-void encode(ByteView input, ArithmeticEncoder& encoder) {
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  auto recipe = findRecipe(input);
+  if (!recipe) return false;
   SymbolEncoder symbols(encoder);
-  Recipe recipe = findRecipe(input).value();
-  codeRecipe(symbols, recipe);
+  codeRecipe(symbols, *recipe);
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
@@ -37,6 +37,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
 
 // The Silesia file `osdb`: a table of a database benchmark, in the format of MySQL. It can be made
 // again from scratch, so only the recipe is coded. See test_table.h.
-const FileFormat kFormat{matches, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::osdb

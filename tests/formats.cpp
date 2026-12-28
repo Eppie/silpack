@@ -30,10 +30,9 @@ using silpack::Bytes;
 // and decoding uses that ID without calling the recognizers again.
 bool formatDispatch() {
   using namespace silpack;
-  constexpr auto matches = [](ByteView) { return true; };
-  constexpr auto encode = [](ByteView, ArithmeticEncoder&) {};
-  constexpr FileFormat first{matches, encode, [](ArithmeticDecoder&, std::size_t n) { return Bytes(n, 1); }};
-  constexpr FileFormat second{matches, encode, [](ArithmeticDecoder&, std::size_t n) { return Bytes(n, 2); }};
+  constexpr auto accept = [](ByteView, ArithmeticEncoder&) { return true; };
+  constexpr FileFormat first{accept, [](ArithmeticDecoder&, std::size_t n) { return Bytes(n, 1); }};
+  constexpr FileFormat second{accept, [](ArithmeticDecoder&, std::size_t n) { return Bytes(n, 2); }};
   constexpr std::array formats{first, second};
   const Bytes input(128, 1);  // The original size needs multiple header bytes.
   auto packed = compress(input, formats);

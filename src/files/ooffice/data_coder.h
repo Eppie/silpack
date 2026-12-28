@@ -25,7 +25,7 @@ class DataCoder {
   DataCoder(FieldCoder& coder, std::span<std::uint8_t> image);
 
   /// Codes the headers, which tell how the rest is laid out.
-  const PeImage& codeHeader();
+  const PeImage& codeHeader(const PeImage* parsed);
 
   /// Codes a part of the image that has no pointers.
   void codeBytes(std::uint32_t start, std::uint32_t end);

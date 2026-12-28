@@ -32,26 +32,22 @@ std::uint64_t readInteger(ByteView& input) {
   throw std::runtime_error("not a compressed file");
 }
 
-std::size_t findFormat(ByteView input, FormatList formats) {
-  for (std::size_t i = 0; i < formats.size(); ++i) {
-    if (formats[i].matches(input)) return i + 1;
-  }
-  return 0;
-}
-
 }  // namespace
 
 Bytes compress(ByteView input, FormatList formats) {
   if (formats.size() >= (1u << kFormatBits)) throw std::invalid_argument("too many file formats");
-  const std::size_t number = findFormat(input, formats);
-
+  // Reserve the format bits in the first byte. The ID is known only after
+  // a format accepts the input. Filling it in never changes the header length.
   Bytes output;
-  writeInteger(std::uint64_t{input.size()} << kFormatBits | number, output);
+  writeInteger(std::uint64_t{input.size()} << kFormatBits, output);
   ArithmeticEncoder encoder(output);
-  if (number == 0)
-    encodeBytes(input, encoder);
-  else
-    formats[number - 1].encode(input, encoder);
+  for (std::size_t i = 0; i < formats.size(); ++i) {
+    if (!formats[i].tryEncode(input, encoder)) continue;
+    output.front() |= static_cast<std::uint8_t>(i + 1);
+    encoder.finish();
+    return output;
+  }
+  encodeBytes(input, encoder);
   encoder.finish();
   return output;
 }

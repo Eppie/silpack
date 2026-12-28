@@ -1,6 +1,7 @@
 #include "files/ooffice/data_coder.h"
 
 #include <algorithm>
+#include <stdexcept>
 
 #include "core/hash.h"
 #include "files/ooffice/code_state.h"
@@ -33,9 +34,12 @@ DataCoder::DataCoder(FieldCoder& coder, std::span<std::uint8_t> image)
           {.name = "function pointer", .sets = {2, 256}, .tableBits = 16, .scorer = &functionCandidates_}),
       address_({.name = "data pointer", .sets = {4, 256}, .tableBits = 16, .scorer = &addressCandidates_}) {}
 
-const PeImage& DataCoder::codeHeader() {
+const PeImage& DataCoder::codeHeader(const PeImage* parsed) {
   codeBytes(0, PeImage::kHeaderSize);
-  return layout_ = *PeImage::parse(outline_, outline_.size());
+  if (parsed) return layout_ = *parsed;
+  const auto decoded = PeImage::parse(outline_, outline_.size());
+  if (!decoded) throw std::runtime_error("invalid PE header");
+  return layout_ = *decoded;
 }
 
 void DataCoder::ByteModel::skip(std::uint8_t byte) {

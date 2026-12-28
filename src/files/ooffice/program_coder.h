@@ -18,13 +18,13 @@ class ProgramCoder {
  public:
   ProgramCoder(SymbolCoder& coder, std::span<std::uint8_t> image) : coder_(coder), image_(image) {}
 
-  void encode() { code(true); }
-  void decode() { code(false); }
+  void encode(const PeImage& layout) { code(&layout); }
+  void decode() { code(nullptr); }
 
  private:
   using Places = std::vector<std::uint32_t>;
 
-  void code(bool isEncoding);
+  void code(const PeImage* parsed);
   /// Codes the code, and then the pointers to it. Adds the places of addresses in the code.
   void codeInstructions(FieldCoder& fields, const PeImage& layout, DataCoder& data, Places& places,
                         bool isEncoding);

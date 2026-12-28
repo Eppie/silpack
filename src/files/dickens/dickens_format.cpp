@@ -40,7 +40,8 @@ bool matches(ByteView input) {
   return input.front() != '\n';
 }
 
-void encode(ByteView input, ArithmeticEncoder& encoder) {
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  if (!matches(input)) return false;
   const Bytes text = withoutCarriageReturns(input);
   const Bytes unwrapped = unwrap(text);
   const Bytes coded = encodeWords(unwrapped);
@@ -48,6 +49,7 @@ void encode(ByteView input, ArithmeticEncoder& encoder) {
   symbols.codeEvenly(static_cast<std::uint32_t>(coded.size()), 32);
   encodeBytes(coded, encoder, makeModel<EnglishModel>);
   WrapCoder(symbols).code(unwrapped, text);
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
@@ -61,6 +63,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
 
 // The Silesia file `dickens`: novels by Charles Dickens, as plain text from Project Gutenberg,
 // with lines wrapped to a width and ended by CR LF. Any text with CR LF line ends works.
-const FileFormat kFormat{matches, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::dickens

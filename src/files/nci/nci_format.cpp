@@ -3,6 +3,7 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include "core/hash.h"
 #include "core/symbols/number_model.h"
@@ -30,8 +31,7 @@ class RecordCoder {
 
   /// The last record of the file may lack its final newline. It is coded as if it was
   /// there: decode() then returns one character too many.
-  void encode(std::string_view record) {
-    std::optional<Molecule> molecule = readRecord(record);
+  void encode(std::string_view record, std::optional<Molecule> molecule) {
     if (!molecule) molecule = readRecord(std::string(record) + '\n');
     coder_.code(isMolecule_, molecule.has_value(), {0});
     if (molecule) {
@@ -68,16 +68,21 @@ class RecordCoder {
   SymbolModel other_{{.bits = 8, .contexts = 4}};
 };
 
-bool matches(ByteView input) { return readRecord(firstRecord(asText(input))).has_value(); }
-
-void encode(ByteView input, ArithmeticEncoder& encoder) {
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  auto text = asText(input);
+  const auto first = firstRecord(text);
+  auto molecule = readRecord(first);
+  if (!molecule) return false;
   SymbolEncoder symbols(encoder);
   RecordCoder records(symbols);
-  for (std::string_view text = asText(input); !text.empty();) {
+  records.encode(first, std::move(molecule));
+  text.remove_prefix(first.size());
+  while (!text.empty()) {
     const std::string_view record = firstRecord(text);
-    records.encode(record);
+    records.encode(record, readRecord(record));
     text.remove_prefix(record.size());
   }
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
@@ -97,6 +102,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
 
 // The Silesia file `nci`: 8,964 molecules from the database of the National Cancer
 // Institute. Codes each one as a molecule. Text that is not a molecule is coded as text.
-const FileFormat kFormat{matches, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::nci

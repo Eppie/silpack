@@ -22,8 +22,7 @@ class CatalogCoder {
     for (std::uint8_t& byte : bytes) byte = static_cast<std::uint8_t>(coder_.codeEvenly(byte, 8));
   }
 
-  void encodeStar(ByteView bytes) {
-    std::optional<Star> star = readStar(bytes);
+  void encodeStar(ByteView bytes, std::optional<Star> star) {
     coder_.code(isRegular_, star.has_value(), {0});
     if (star) {
       stars_.code(*star);
@@ -51,19 +50,23 @@ class CatalogCoder {
   SymbolModel isRegular_{{.bits = 1, .contexts = 1}};
 };
 
-bool matches(ByteView input) {
-  return input.size() >= kHeaderSize + kStarSize && (input.size() - kHeaderSize) % kStarSize == 0 &&
-         input[kSizeField] == kStarSize && readStar(input.subspan(kHeaderSize, kStarSize));
-}
-
-void encode(ByteView input, ArithmeticEncoder& encoder) {
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  if (input.size() < kHeaderSize + kStarSize || (input.size() - kHeaderSize) % kStarSize != 0 ||
+      input[kSizeField] != kStarSize)
+    return false;
+  const auto first = input.subspan(kHeaderSize, kStarSize);
+  const auto star = readStar(first);
+  if (!star) return false;
   SymbolEncoder symbols(encoder);
   CatalogCoder catalog(symbols);
   Bytes header(input.begin(), input.begin() + kHeaderSize);
   catalog.codeBytes(header);
-  for (std::size_t i = kHeaderSize; i < input.size(); i += kStarSize) {
-    catalog.encodeStar(input.subspan(i, kStarSize));
+  catalog.encodeStar(first, star);
+  for (std::size_t i = kHeaderSize + kStarSize; i < input.size(); i += kStarSize) {
+    const auto record = input.subspan(i, kStarSize);
+    catalog.encodeStar(record, readStar(record));
   }
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
@@ -80,6 +83,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
 
 // The Silesia file `sao`: 258,997 stars from the catalog of the Smithsonian Astrophysical
 // Observatory. A header of 28 bytes is followed by 28 bytes per star.
-const FileFormat kFormat{matches, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::sao

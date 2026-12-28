@@ -48,12 +48,14 @@ bool matches(ByteView input) {
   return true;
 }
 
-void encode(ByteView input, ArithmeticEncoder& encoder) {
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  if (!matches(input)) return false;
   SymbolEncoder symbols(encoder);
   Bytes header(input.begin(), input.begin() + kHeaderSize);
   codeHeader(symbols, header);
   ImageCoder image(symbols, readField(header, kWidthField));
   for (std::size_t i = kHeaderSize; i < input.size(); i += kPixelSize) image.code(readPixel(input, i));
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
@@ -74,6 +76,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
 
 // The Silesia file `x-ray`: an X-ray of a hand, digitized with a film scanner. A header of 240
 // bytes is followed by the pixels, row by row: 12 bits each, stored in two bytes.
-const FileFormat kFormat{matches, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::xray

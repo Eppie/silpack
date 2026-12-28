@@ -208,10 +208,10 @@ void codeStreams(SymbolCoder& coder, std::vector<Bytes>& streams) {
   }
 }
 
-bool matches(ByteView input) { return unpack(input).has_value(); }
-
-void encode(ByteView input, ArithmeticEncoder& encoder) {
-  Package package = unpack(input).value();
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  auto parsed = unpack(input);
+  if (!parsed) return false;
+  Package& package = *parsed;
   StreamEncoder coder(encoder);
   codeStart(coder, package);
 
@@ -224,6 +224,7 @@ void encode(ByteView input, ArithmeticEncoder& encoder) {
     partEncoder.finish();
   });
   codeStreams(coder.symbols(), streams);
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
@@ -246,6 +247,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
 }  // namespace
 
 // The Silesia file `samba`: a tar with the source code of Samba 2.2.3a and its manuals.
-const FileFormat kFormat{matches, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::samba

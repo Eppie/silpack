@@ -7,15 +7,14 @@
 namespace silpack::ooffice {
 namespace {
 
-bool matches(ByteView input) {
-  return input.size() >= PeImage::kHeaderSize &&
-         PeImage::parse(input.first(PeImage::kHeaderSize), input.size()).has_value();
-}
-
-void encode(ByteView input, ArithmeticEncoder& encoder) {
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  if (input.size() < PeImage::kHeaderSize) return false;
+  const auto layout = PeImage::parse(input.first(PeImage::kHeaderSize), input.size());
+  if (!layout) return false;
   SymbolEncoder symbols(encoder);
   Bytes image(input.begin(), input.end());
-  ProgramCoder(symbols, image).encode();
+  ProgramCoder(symbols, image).encode(*layout);
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
@@ -30,6 +29,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
 // The file "ooffice": a library of OpenOffice.org for Windows, compiled for 32-bit x86.
 // Nearly all of it is machine code, which is coded as a series of instructions. The numbers and
 // texts around the code are coded byte by byte.
-const FileFormat kFormat{matches, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::ooffice

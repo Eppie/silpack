@@ -282,11 +282,15 @@ bool matches(ByteView input) {
 }
 
 // First comes one bit that says whether the input could be taken apart.
-void encode(ByteView input, ArithmeticEncoder& encoder) {
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  if (!matches(input)) return false;
   SymbolEncoder symbols(encoder);
   std::optional<Package> package = unpack(input);
   symbols.codeEvenly(package.has_value(), 1);
-  if (!package) return encodeBytes(input, encoder);
+  if (!package) {
+    encodeBytes(input, encoder);
+    return true;
+  }
 
   std::array<std::future<Bytes>, kParts> parts;
   for (std::size_t i = 0; i < kParts; ++i) {
@@ -296,6 +300,7 @@ void encode(ByteView input, ArithmeticEncoder& encoder) {
   for (auto& part : parts) part.wait();
   ManifestCoder(symbols).code(*package);
   for (auto& part : parts) symbols.writeStream(part.get());
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
@@ -381,6 +386,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
 }  // namespace
 
 // The Silesia file `mozilla`: a tar of the web browser Mozilla 1.0 for Tru64 UNIX.
-const FileFormat kFormat{matches, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::mozilla

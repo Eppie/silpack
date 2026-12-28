@@ -162,8 +162,10 @@ the order of additions the same. This reduces memory traffic during training.
 
 1. Create `src/files/<name>/<name>_format.cpp` in namespace `silpack::<name>`. Add its
    source to `silpack_files` in CMake.
-2. Implement `matches`, `encode` and `decode` as private functions in that file. Define
-   `const FileFormat kFormat{matches, encode, decode};` outside its anonymous namespace.
+2. Implement `tryEncode` and `decode` as private functions in that file. Reject unrelated
+   inputs by returning `false` before writing any bits. Otherwise use the parsed input
+   to encode the payload, then return `true`. Define `const FileFormat kFormat{tryEncode, decode};`
+   outside the anonymous namespace.
 3. Declare the entry in `src/files/all_formats.h` and append it to the array in
    `src/files/all_formats.cpp`. The first matching entry wins. Its position is the archive ID.
 4. Add a small round-trip fixture in `tests/` and register the corpus input in CMake.

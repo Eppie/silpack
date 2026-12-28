@@ -280,7 +280,8 @@ bool matches(ByteView input) {
   return start.find(kTitle) != std::string_view::npos && input.size() < (std::uint64_t{1} << (kSizeBits - 1));
 }
 
-void encode(ByteView input, ArithmeticEncoder& encoder) {
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  if (!matches(input)) return false;
   const Bytes joined = joinLines(input);
   const Bytes marked = shortenMarkup(joined);
   Bytes text = removeSyllableMarks(marked);
@@ -292,6 +293,7 @@ void encode(ByteView input, ArithmeticEncoder& encoder) {
   for (const auto& section : sections) coder.writeStream(section);
   codeSyllableMarks(coder, text, marked);
   codeLineBreaks(coder, joined, input);
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t) {
@@ -307,6 +309,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t) {
 }  // namespace
 
 // The Silesia file `webster`: Webster's Unabridged Dictionary of 1913, from Project Gutenberg.
-const FileFormat kFormat{matches, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::webster

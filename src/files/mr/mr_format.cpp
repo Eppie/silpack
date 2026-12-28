@@ -32,13 +32,10 @@ void codePixels(SymbolCoder& coder, const ImageLayout& layout, Pixels& pixels) {
   }
 }
 
-bool matches(ByteView input) {
-  const std::optional<ImageLayout> layout = readHeader(input);
-  return layout && layout->start < std::size_t{1} << kSizeBits;
-}
-
-void encode(ByteView input, ArithmeticEncoder& encoder) {
-  const ImageLayout layout = *readHeader(input);
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  const auto header = readHeader(input);
+  if (!header || header->start >= (std::size_t{1} << kSizeBits)) return false;
+  const ImageLayout& layout = *header;
   SymbolEncoder coder(encoder);
   coder.codeEvenly(static_cast<std::uint32_t>(layout.start), kSizeBits);
   encodeBytes(input.first(layout.start), encoder);
@@ -50,6 +47,7 @@ void encode(ByteView input, ArithmeticEncoder& encoder) {
   }
   codePixels(coder, layout, pixels);
   if (images.size() % 2 == 1) coder.codeEvenly(images.back(), 8);
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
@@ -72,6 +70,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
 
 // The Silesia file `mr`: magnetic resonance images of a head, in the DICOM format. A header
 // describes the scan. The 19 slices follow, with 512 x 512 pixels of 16 bits each.
-const FileFormat kFormat{matches, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::mr

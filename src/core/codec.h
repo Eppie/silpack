@@ -10,8 +10,9 @@ namespace silpack {
 // One immutable entry per archive type. Models and other mutable state
 // belong to individual streams, never to the registry.
 struct FileFormat {
-  bool (*matches)(ByteView input);
-  void (*encode)(ByteView input, ArithmeticEncoder& encoder);
+  /// Reject unrelated inputs before writing any bits. A successful probe can
+  /// use the parsed data immediately, without a cache or a second parse.
+  bool (*tryEncode)(ByteView input, ArithmeticEncoder& encoder);
   Bytes (*decode)(ArithmeticDecoder& decoder, std::size_t size);
 };
 

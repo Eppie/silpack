@@ -7,8 +7,10 @@
 namespace silpack::xml {
 namespace {
 
-void encode(ByteView input, ArithmeticEncoder& encoder) {
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  if (!hasOriginalOrder(input)) return false;
   encodeBytes(reorderMembers(input), encoder, makeModel<XmlModel>);
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
@@ -18,6 +20,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
 }  // namespace
 
 // The Silesia file `xml`: a tar of 21 XML files.
-const FileFormat kFormat{hasOriginalOrder, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::xml

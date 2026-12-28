@@ -49,14 +49,15 @@ Bytes decodePart(ArithmeticDecoder& decoder, const ModelFactory& model = makeMod
   return decodeBytes(decoder, size, model);
 }
 
-bool matches(ByteView input) { return unpack(asText(input)).has_value(); }
-
-void encode(ByteView input, ArithmeticEncoder& encoder) {
-  Novel novel = unpack(asText(input)).value();
+bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
+  auto parsed = unpack(asText(input));
+  if (!parsed) return false;
+  Novel& novel = *parsed;
   encodePart(swapLetters({novel.text.begin(), novel.text.end()}), encoder, makeModel<TextModel>);
   SymbolEncoder symbols(encoder);
   LayoutCoder(symbols, novel.text).code(novel.blocks);
   encodePart({reinterpret_cast<const std::uint8_t*>(novel.frame.data()), novel.frame.size()}, encoder);
+  return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
@@ -73,6 +74,6 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
 
 // The Silesia file `reymont`: "Chłopi", a novel by Władysław Reymont, as an uncompressed PDF file
 // made by pdfTeX.
-const FileFormat kFormat{matches, encode, decode};
+const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::reymont

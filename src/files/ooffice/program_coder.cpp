@@ -10,10 +10,11 @@
 
 namespace silpack::ooffice {
 
-void ProgramCoder::code(bool isEncoding) {
+void ProgramCoder::code(const PeImage* parsed) {
+  const bool isEncoding = parsed != nullptr;
   FieldCoder fields(&coder_);
   DataCoder data(fields, image_);
-  const PeImage& layout = data.codeHeader();
+  const PeImage& layout = data.codeHeader(parsed);
   const std::uint32_t tableStart = layout.relocationsStart, tableSize = layout.relocationsSize;
 
   // The relocations follow from the rest, if they are as usual.
