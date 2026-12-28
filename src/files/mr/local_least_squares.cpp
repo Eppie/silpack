@@ -137,18 +137,30 @@ float LocalLeastSquares::predict(const float* at, std::size_t x, const WaveForec
 // weights into a series of equations with one unknown each.
 void LocalLeastSquares::solve() {
   float* const table = factor_.data();
-  for (std::size_t j = 0; j < inputs_; ++j) {
-    float* const pivot = column(table, j);
-    const float scale = 1.0f / std::sqrt(std::max(pivot[j] * (1.0f + kRelativeRidge) + kRidge, kMinPivot));
-    inVectors(j / 4 * 4, rows_, [=]<typename Floats>(std::size_t i) {
-      (Floats::load(pivot + i) * Floats::all(scale)).store(pivot + i);
-    });
-    pivot[j] = scale;
-    for (std::size_t k = j + 1; k < inputs_; ++k) {
-      float* const to = column(table, k);
-      inVectors(k / 4 * 4, rows_, [=, factor = -pivot[k]]<typename Floats>(std::size_t i) {
-        Floats::load(to + i).plusProduct(Floats::all(factor), Floats::load(pivot + i)).store(to + i);
+  // Finish a few columns, then subtract the products of all of them from the columns to the right in
+  // one go. This does the same operations as one by one, but moves far less data.
+  constexpr std::size_t kColumns = 4;
+  for (std::size_t first = 0; first < inputs_; first += kColumns) {
+    const std::size_t end = std::min(first + kColumns, inputs_);
+    std::array<const float*, kColumns> pivots{};
+    for (std::size_t j = first; j < end; ++j) {
+      float* const pivot = column(table, j);
+      pivots[j - first] = pivot;
+      const float scale = 1.0f / std::sqrt(std::max(pivot[j] * (1.0f + kRelativeRidge) + kRidge, kMinPivot));
+      inVectors(first, rows_, [=]<typename Floats>(std::size_t i) {
+        (Floats::load(pivot + i) * Floats::all(scale)).store(pivot + i);
       });
+      pivot[j] = scale;
+      for (std::size_t k = j + 1; k < end; ++k) {
+        float* const to = column(table, k);
+        inVectors(first, rows_, [=, factor = -pivot[k]]<typename Floats>(std::size_t i) {
+          Floats::load(to + i).plusProduct(Floats::all(factor), Floats::load(pivot + i)).store(to + i);
+        });
+      }
+    }
+    // The columns to the right come in groups of four that begin in the same row.
+    for (std::size_t group = end; group < inputs_; group += kColumns) {
+      subtractProducts(table, pivots, group, std::min(group + kColumns, inputs_));
     }
   }
   for (std::size_t j = inputs_; j-- > 0;) {
@@ -157,6 +169,44 @@ void LocalLeastSquares::solve() {
     for (std::size_t i = j + 1; i < inputs_; ++i) rest -= values[i] * weights_[i];
     weights_[j] = rest * values[j];
   }
+}
+
+void LocalLeastSquares::subtractProducts(float* table, const std::array<const float*, 4>& pivots,
+                                         std::size_t begin, std::size_t end) const {
+  const auto [a, b, c, d] = pivots;
+  if (end - begin < 4) {
+    for (std::size_t k = begin; k < end; ++k) {
+      float* const to = column(table, k);
+      inVectors(begin, rows_,
+                [=, fa = -a[k], fb = -b[k], fc = -c[k], fd = -d[k]]<typename Floats>(std::size_t i) {
+                  Floats::load(to + i)
+                      .plusProduct(Floats::all(fa), Floats::load(a + i))
+                      .plusProduct(Floats::all(fb), Floats::load(b + i))
+                      .plusProduct(Floats::all(fc), Floats::load(c + i))
+                      .plusProduct(Floats::all(fd), Floats::load(d + i))
+                      .store(to + i);
+                });
+    }
+    return;
+  }
+  std::array<float*, 4> to;
+  std::array<std::array<float, 4>, 4> factors;
+  for (std::size_t k = 0; k < 4; ++k) {
+    to[k] = column(table, begin + k);
+    factors[k] = {-a[begin + k], -b[begin + k], -c[begin + k], -d[begin + k]};
+  }
+  inVectors(begin, rows_, [=]<typename Floats>(std::size_t i) {
+    const Floats va = Floats::load(a + i), vb = Floats::load(b + i);
+    const Floats vc = Floats::load(c + i), vd = Floats::load(d + i);
+    for (std::size_t k = 0; k < 4; ++k) {
+      Floats::load(to[k] + i)
+          .plusProduct(Floats::all(factors[k][0]), va)
+          .plusProduct(Floats::all(factors[k][1]), vb)
+          .plusProduct(Floats::all(factors[k][2]), vc)
+          .plusProduct(Floats::all(factors[k][3]), vd)
+          .store(to[k] + i);
+    }
+  });
 }
 
 // table = table * keep + importance * (products of all pairs)

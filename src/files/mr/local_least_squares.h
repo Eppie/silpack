@@ -1,5 +1,6 @@
 #pragma once
 
+#include <array>
 #include <cstddef>
 #include <span>
 #include <vector>
@@ -49,6 +50,9 @@ class LocalLeastSquares {
   void addProducts(float* table, float importance, float keep) const;
   void blurPast();
   void solve();
+  /// From columns `begin` to `end`, at most four. `begin` must be a multiple of 4.
+  void subtractProducts(float* table, const std::array<const float*, 4>& pivots, std::size_t begin,
+                        std::size_t end) const;
 
   std::size_t neighbors_;
   std::size_t inputs_;  // neighbors and forecasts
