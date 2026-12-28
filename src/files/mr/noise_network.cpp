@@ -32,10 +32,10 @@ constexpr float kPixelScale = 0.25f;
 constexpr std::array<Place, 5> kNeighbors = {{{0, 0}, {0, -1}, {1, 0}, {1, 1}, {1, -1}}};
 constexpr std::size_t kGathered = kNeighbors.size() * kState;
 
-constexpr std::size_t kThreads = 9;  // any number gives the same result
-constexpr std::size_t kTiles = 9;    // for each lesson
+constexpr std::size_t kTiles = 9;  // for each lesson
 constexpr std::size_t kTileSide = 16;
 constexpr std::size_t kTilePixels = kTileSide * kTileSide;
+constexpr std::size_t kPartPixels = kTileSide;  // that a thread does at once
 constexpr std::size_t kScans = 6;  // to pick tiles from
 constexpr std::size_t kLessonsPerScan = 32;
 constexpr float kRate = 0.0015f;
@@ -88,6 +88,12 @@ void toChances(std::span<float> values) {
   silpack::toChances(values, 60.0f);
 }
 
+/// The numbers for the pixels of a part of a tile, which is one row.
+std::span<float> partOf(AlignedVector<float>& values, std::size_t firstPixel) {
+  const std::size_t each = values.size() / kTilePixels;
+  return std::span(values).subspan(firstPixel * each, kPartPixels * each);
+}
+
 }  // namespace
 
 NoiseNetwork::Grid::Grid(std::size_t width, std::size_t height)
@@ -100,8 +106,6 @@ const float* NoiseNetwork::Grid::at(std::size_t y, std::size_t x) const {
   return &values_[(y + 1) * stride_ + (x + 1) * kState];
 }
 
-void NoiseNetwork::Grid::clear() { std::fill(values_.begin(), values_.end(), 0.0f); }
-
 void NoiseNetwork::Grid::gather(std::size_t y, std::size_t x, float* to) const {
   const float* const center = at(y, x);
   for (const auto [up, right] : kNeighbors) {
@@ -111,36 +115,32 @@ void NoiseNetwork::Grid::gather(std::size_t y, std::size_t x, float* to) const {
   }
 }
 
-void NoiseNetwork::Grid::scatter(std::size_t y, std::size_t x, const float* from) {
-  float* const center = at(y, x);
-  for (const auto [up, right] : kNeighbors) {
-    float* const to =
-        center + right * static_cast<std::ptrdiff_t>(kState) - up * static_cast<std::ptrdiff_t>(stride_);
-    for (std::size_t i = 0; i < kState; ++i) to[i] += from[i];
-    from += kState;
-  }
-}
-
 // A part of a simulated image to learn from, and all that is worked out for it.
 struct NoiseNetwork::Tile {
-  explicit Tile(std::span<const DenseLayer> layers) : gradients(Trainer::makeGradients(layers)) {
+  explicit Tile(std::span<const DenseLayer> layers) : states(kSteps + 1, Grid(kTileSide, kTileSide)) {
     for (const DenseLayer& layer : layers) {
-      inputs.emplace_back(kTilePixels * layer.inputs());
       bends.emplace_back(kTilePixels * layer.outputs());
+      slopes.emplace_back(kTilePixels * layer.outputs());
     }
   }
 
-  std::vector<AlignedVector<float>> inputs;  // by layer
-  std::vector<AlignedVector<float>> bends;   // the slopes of the activations, by layer
-  std::array<std::size_t, kTilePixels> pixels{};
+  const SimulatedScan* scan = nullptr;
+  std::size_t top = 0, left = 0;
 
-  Grid states{kTileSide, kTileSide};
-  Grid stateSlopes{kTileSide, kTileSide};
-  AlignedVector<float> outputs = AlignedVector<float>(kTilePixels * kState);
-  AlignedVector<float> chances = AlignedVector<float>(kTilePixels * kValues);
-  AlignedVector<float> slopes = AlignedVector<float>(kTilePixels * kGathered);
-  Trainer::Gradients gradients;
+  AlignedVector<float> pixels = AlignedVector<float>(kTilePixels * kInputs);
+  std::vector<Grid> states;  // after each step
+  AlignedVector<float> summaries = AlignedVector<float>(kTilePixels * kState);
+  // By layer: the slopes of the activations, and how the cost changes with what goes into them.
+  std::vector<AlignedVector<float>> bends, slopes;
+  AlignedVector<float> stateSlopes = AlignedVector<float>(kTilePixels * kState);
 };
+
+void NoiseNetwork::Grid::copyRow(std::size_t y, std::size_t neighbor, std::span<float> to) const {
+  const auto [up, right] = kNeighbors[neighbor];
+  const float* const from =
+      at(y, 0) + right * static_cast<std::ptrdiff_t>(kState) - up * static_cast<std::ptrdiff_t>(stride_);
+  std::copy_n(from, to.size(), to.begin());
+}
 
 NoiseNetwork::NoiseNetwork(const Placement& placement, std::size_t width, std::size_t slices,
                            std::size_t lessons)
@@ -162,12 +162,10 @@ NoiseNetwork::NoiseNetwork(const Placement& placement, std::size_t width, std::s
 void NoiseNetwork::practice(const Placement& placement, std::size_t slices, std::size_t lessons) {
   const Scanner scanner(placement, SimulatedScan::kSide, SimulatedScan::kSide, slices);
   const std::vector<std::ptrdiff_t> offsets = nearestBefore(kPixels, SimulatedScan::kSide);
-  WorkerPool workers(kThreads);
+  WorkerPool workers(fastProcessors());  // any number gives the same result
   std::vector<SimulatedScan> scans(kScans);
   std::vector<Tile> tiles(kTiles, Tile(layers_));
-  std::vector<const Trainer::Gradients*> gradients;
-  for (const Tile& tile : tiles) gradients.push_back(&tile.gradients);
-
+  Trainer::Gradients gradients = Trainer::makeGradients(layers_);
   Trainer trainer;
   progress::Stream stage(lessons, "training a noise model");
   for (std::size_t lesson = 0; lesson < lessons; ++lesson, stage.advance()) {
@@ -177,88 +175,172 @@ void NoiseNetwork::practice(const Placement& placement, std::size_t slices, std:
         simulateScan(scanner, (seed >> 32) % slices, seed, scans[i]);
       });
     }
-    workers.run(kTiles, [&](std::size_t t) {
+    for (std::size_t t = 0; t < kTiles; ++t) {
       constexpr std::size_t kPlaces = SimulatedScan::kSide - kTileSide + 1;
       const std::uint64_t pick = hashOf({lesson, t});
-      const SimulatedScan& scan = scans[(pick >> 48) % kScans];
-      const std::size_t top = (pick >> 32) % 65536 % kPlaces;
+      tiles[t].scan = &scans[(pick >> 48) % kScans];
+      tiles[t].top = (pick >> 32) % 65536 % kPlaces;
       // The scanner's wider column step leaves the outer eighths nearly blank.
       // Keep a few tiles there to learn the edges, but spend most work in the image.
       const std::size_t margin = t == 0 ? 0 : kPlaces / 8;
-      const std::size_t left = margin + (pick >> 16) % 65536 % (kPlaces - 2 * margin);
-      Tile& tile = tiles[t];
-      for (std::size_t i = 0; i < kTilePixels; ++i) {
-        const std::size_t y = top + i / kTileSide;
-        const std::size_t x = left + i % kTileSide;
-        const float* const at = scan.image.row(y) + x;
-        describePixels(at, offsets, scan.origins[y * SimulatedScan::kSide + x], &tile.inputs[0][i * kInputs]);
-        tile.pixels[i] = std::min(static_cast<std::size_t>(*at), kValues - 1);
-      }
-      study(tile);
-    });
+      tiles[t].left = margin + (pick >> 16) % 65536 % (kPlaces - 2 * margin);
+    }
+    study(tiles, offsets, gradients, workers);
     // Learn slowly at first, then fast, and then slower and slower.
     const float progress = static_cast<float>(lesson) / static_cast<float>(lessons);
     const float decline = (1.0f + directionAfter(progress * 0.5f).cosine) * 0.5f;
     const float rate = kRate * decline * std::min(static_cast<float>(lesson + 1) / kWarmUp, 1.0f) + kLastRate;
-    trainer.learn(layers_, gradients, kTiles * kTilePixels, rate, workers);
+    trainer.learn(layers_, std::array<const Trainer::Gradients*, 1>{&gradients}, kTiles * kTilePixels, rate,
+                  workers);
   }
   for (DenseLayer& layer : layers_) layer.publish();
 }
 
-void NoiseNetwork::study(Tile& tile) const {
-  // From the pixels to the chances.
-  AlignedVector<float>& outputs = tile.outputs;
-  tile.states.clear();
-  for (std::size_t i = 0; i < kSummary; ++i) {
-    layers_[i].run(tile.inputs[i].data(), outputs.data(), kTilePixels);
-    activate(outputs, tile.bends[i]);
-    for (std::size_t p = 0; p < kTilePixels; ++p) {
-      float* const state = tile.states.at(p / kTileSide, p % kTileSide);
-      for (std::size_t k = 0; k < kState; ++k) state[k] += outputs[p * kState + k];
-    }
-    for (std::size_t p = 0; p < kTilePixels; ++p) {
-      float* const next = &tile.inputs[i + 1][p * layers_[i + 1].inputs()];
-      if (i + 1 < kSummary) {
-        tile.states.gather(p / kTileSide, p % kTileSide, next);
-      } else {
-        std::copy_n(tile.states.at(p / kTileSide, p % kTileSide), kState, next);
-      }
-    }
-  }
-  layers_[kSummary].run(tile.inputs[kSummary].data(), tile.inputs[kOutput].data(), kTilePixels);
-  activate(tile.inputs[kOutput], tile.bends[kSummary]);
-  layers_[kOutput].run(tile.inputs[kOutput].data(), tile.chances.data(), kTilePixels);
-
-  // And back, to see how the cost of the pixels changes with everything.
-  for (std::size_t p = 0; p < kTilePixels; ++p) {
-    const std::span<float> chances = std::span(tile.chances).subspan(p * kValues, kValues);
-    toChances(chances);
-    chances[tile.pixels[p]] -= 1.0f;
-    smooth(chances);
-  }
-  for (AlignedVector<float>& gradient : tile.gradients) std::fill(gradient.begin(), gradient.end(), 0.0f);
-  const auto addGradient = [&](std::size_t layer, const float* slopes) {
-    layers_[layer].addGradient(tile.inputs[layer].data(), slopes, kTilePixels, tile.gradients[layer].data());
+// All tiles go through the network together, one layer after the other. Within a layer, different
+// threads can do different parts of the tiles.
+void NoiseNetwork::study(std::span<Tile> tiles, std::span<const std::ptrdiff_t> offsets,
+                         Trainer::Gradients& gradients, WorkerPool& workers) const {
+  const auto forAllParts = [&](const auto& work) {
+    constexpr std::size_t kParts = kTilePixels / kPartPixels;
+    workers.run(tiles.size() * kParts,
+                [&](std::size_t i) { work(tiles[i / kParts], i % kParts * kPartPixels); });
   };
-  addGradient(kOutput, tile.chances.data());
-  layers_[kOutput].findInputSlopes(tile.chances.data(), outputs.data(), kTilePixels);
-  multiply(outputs, tile.bends[kSummary]);
-  addGradient(kSummary, outputs.data());
-  layers_[kSummary].findInputSlopes(outputs.data(), tile.slopes.data(), kTilePixels);
-  tile.stateSlopes.clear();
-  for (std::size_t p = 0; p < kTilePixels; ++p) {
-    std::copy_n(&tile.slopes[p * kState], kState, tile.stateSlopes.at(p / kTileSide, p % kTileSide));
-  }
-  for (std::size_t i = kSummary; i-- > 0;) {
-    for (std::size_t p = 0; p < kTilePixels; ++p) {
-      std::copy_n(tile.stateSlopes.at(p / kTileSide, p % kTileSide), kState, &outputs[p * kState]);
+  forAllParts([&](Tile& tile, std::size_t first) {
+    for (std::size_t p = first; p < first + kPartPixels; ++p) {
+      const std::size_t y = tile.top + p / kTileSide, x = tile.left + p % kTileSide;
+      describePixels(tile.scan->image.row(y) + x, offsets, tile.scan->origins[y * SimulatedScan::kSide + x],
+                     &tile.pixels[p * kInputs]);
     }
-    multiply(outputs, tile.bends[i]);
-    addGradient(i, outputs.data());
-    if (i == 0) break;
-    layers_[i].findInputSlopes(outputs.data(), tile.slopes.data(), kTilePixels);
-    for (std::size_t p = 0; p < kTilePixels; ++p) {
-      tile.stateSlopes.scatter(p / kTileSide, p % kTileSide, &tile.slopes[p * kGathered]);
+    takeStep(tile, 0, first);
+  });
+  for (std::size_t step = 1; step < kSummary; ++step) {
+    forAllParts([&](Tile& tile, std::size_t first) { takeStep(tile, step, first); });
+  }
+  forAllParts([&](Tile& tile, std::size_t first) { compare(tile, first); });
+  for (std::size_t step = kSummary; step-- > 0;) {
+    forAllParts([&](Tile& tile, std::size_t first) { goBack(tile, step, first); });
+  }
+
+  // Each piece is about the weights between one neighbor and some of the outputs.
+  struct Piece {
+    std::size_t layer, neighbor;
+    Range blocks;
+  };
+  std::vector<Piece> pieces;
+  for (std::size_t layer = 0; layer < layers_.size(); ++layer) {
+    const std::size_t neighbors = layer > 0 && layer < kSummary ? kNeighbors.size() : 1;
+    const std::size_t blocks = layers_[layer].blocks();
+    for (std::size_t neighbor = 0; neighbor < neighbors; ++neighbor) {
+      for (std::size_t block = 0; block < blocks; block += 2)
+        pieces.push_back({layer, neighbor, {block, std::min(block + 2, blocks)}});
+    }
+  }
+  workers.run(pieces.size(), [&](std::size_t i) {
+    const auto [layer, neighbor, blocks] = pieces[i];
+    findGradient(tiles, layer, neighbor, blocks, gradients[layer].data());
+  });
+}
+
+void NoiseNetwork::takeStep(Tile& tile, std::size_t step, std::size_t first) const {
+  alignas(kCacheLine) std::array<float, kPartPixels * kGathered> gathered;
+  const float* in = &tile.pixels[first * kInputs];
+  if (step > 0) {
+    in = gathered.data();
+    for (std::size_t i = 0; i < kPartPixels; ++i) {
+      const std::size_t p = first + i;
+      tile.states[step - 1].gather(p / kTileSide, p % kTileSide, &gathered[i * kGathered]);
+    }
+  }
+  const std::span out = partOf(tile.slopes[step], first);  // there is nothing else in there yet
+  layers_[step].run(in, out.data(), kPartPixels);
+  activate(out, partOf(tile.bends[step], first));
+  for (std::size_t i = 0; i < kPartPixels; ++i) {
+    float* const state = tile.states[step].at((first + i) / kTileSide, (first + i) % kTileSide);
+    // The first neighbor is the same pixel at the previous step.
+    for (std::size_t k = 0; k < kState; ++k)
+      state[k] = (step > 0 ? gathered[i * kGathered + k] : 0.0f) + out[i * kState + k];
+  }
+}
+
+void NoiseNetwork::compare(Tile& tile, std::size_t first) const {
+  // From the last state to the chances.
+  const DenseLayer &summary = layers_[kSummary], &output = layers_[kOutput];
+  alignas(kCacheLine) std::array<float, kPartPixels * kState> states;
+  tile.states.back().copyRow(first / kTileSide, 0, states);
+  const std::span summaries = partOf(tile.summaries, first);
+  const std::span chances = partOf(tile.slopes[kOutput], first);
+  summary.run(states.data(), summaries.data(), kPartPixels);
+  activate(summaries, partOf(tile.bends[kSummary], first));
+  output.run(summaries.data(), chances.data(), kPartPixels);
+
+  // How the cost of the pixels changes with those, and with the last state.
+  const float* const row = tile.scan->image.row(tile.top + first / kTileSide) + tile.left;
+  for (std::size_t i = 0; i < kPartPixels; ++i) {
+    const std::span<float> ofPixel = chances.subspan(i * kValues, kValues);
+    toChances(ofPixel);
+    ofPixel[std::min(static_cast<std::size_t>(row[i]), kValues - 1)] -= 1.0f;
+    smooth(ofPixel);
+  }
+  const std::span slopes = partOf(tile.slopes[kSummary], first);
+  std::ranges::fill(slopes, 0.0f);
+  output.addInputSlopes({0, kState}, chances.data(), slopes.data(), kPartPixels);
+  multiply(slopes, partOf(tile.bends[kSummary], first));
+  const std::span stateSlopes = partOf(tile.stateSlopes, first);
+  std::ranges::fill(stateSlopes, 0.0f);
+  summary.addInputSlopes({0, kState}, slopes.data(), stateSlopes.data(), kPartPixels);
+}
+
+void NoiseNetwork::goBack(Tile& tile, std::size_t step, std::size_t first) const {
+  const std::span stateSlopes = partOf(tile.stateSlopes, first);
+  if (step + 1 < kSummary) {
+    // The step after this one used the states for other pixels, too.
+    const std::size_t y = first / kTileSide;
+    for (std::size_t neighbor = 0; neighbor < kNeighbors.size(); ++neighbor) {
+      const auto [up, right] = kNeighbors[neighbor];
+      const std::size_t userY = y + static_cast<std::size_t>(up);
+      if (userY >= kTileSide) continue;
+      alignas(kCacheLine) std::array<float, kPartPixels * kState> slopes{};
+      const float* const from = &tile.slopes[step + 1][userY * kTileSide * kState];
+      for (std::size_t x = 0; x < kTileSide; ++x) {
+        const std::size_t userX = x - static_cast<std::size_t>(right);  // wraps around if there is none
+        if (userX < kTileSide) std::copy_n(from + userX * kState, kState, &slopes[x * kState]);
+      }
+      layers_[step + 1].addInputSlopes({neighbor * kState, (neighbor + 1) * kState}, slopes.data(),
+                                       stateSlopes.data(), kPartPixels);
+    }
+  }
+  const std::span slopes = partOf(tile.slopes[step], first);
+  std::ranges::copy(stateSlopes, slopes.begin());
+  multiply(slopes, partOf(tile.bends[step], first));
+}
+
+void NoiseNetwork::findGradient(std::span<const Tile> tiles, std::size_t layer, std::size_t neighbor,
+                                Range blocks, float* gradient) const {
+  const DenseLayer& all = layers_[layer];
+  const std::size_t width = layer > 0 ? kState : kInputs;
+  const Range inputs = {neighbor * width, (neighbor + 1) * width};
+  constexpr std::size_t kRowsAtOnce = 2;
+  for (std::size_t block = blocks.begin; block < blocks.end; ++block) {
+    const std::size_t constants = inputs.end == all.inputs();
+    std::fill_n(gradient + (block * (all.inputs() + 1) + inputs.begin) * DenseLayer::kBlock,
+                (width + constants) * DenseLayer::kBlock, 0.0f);
+  }
+  for (const Tile& tile : tiles) {
+    for (std::size_t y = 0; y < kTileSide; y += kRowsAtOnce) {
+      alignas(kCacheLine) std::array<float, kRowsAtOnce * kTileSide * kState> states;
+      const float* in = states.data();
+      if (layer == 0) {
+        in = &tile.pixels[y * kTileSide * kInputs];
+      } else if (layer == kOutput) {
+        in = &tile.summaries[y * kTileSide * kState];
+      } else {
+        for (std::size_t row = 0; row < kRowsAtOnce; ++row) {
+          tile.states[layer - 1].copyRow(
+              y + row, neighbor, std::span(states).subspan(row * kTileSide * kState, kTileSide * kState));
+        }
+      }
+      all.addGradient(blocks, inputs, in, &tile.slopes[layer][y * kTileSide * all.outputs()],
+                      kRowsAtOnce * kTileSide, gradient);
     }
   }
 }

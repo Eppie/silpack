@@ -7,6 +7,7 @@
 
 #include "core/memory.h"
 #include "core/parallel.h"
+#include "core/team.h"
 
 namespace silpack {
 
@@ -25,6 +26,7 @@ class DenseLayer {
 
   std::size_t inputs() const { return inputs_; }
   std::size_t outputs() const { return outputs_; }
+  std::size_t blocks() const { return outputs_ / kBlock; }
   std::size_t weights() const { return weights_.size(); }
 
   /// Works out the outputs for a number of examples, which come one after another.
@@ -34,15 +36,21 @@ class DenseLayer {
   }
   void publish() { published_ = steady_; }
 
-  /// `slopes` says how the error changes with each output. This adds how it changes with each weight.
-  void addGradient(const float* in, const float* slopes, std::size_t examples, float* gradient) const;
-  /// The same for each input.
-  void findInputSlopes(const float* slopes, float* inputSlopes, std::size_t examples) const;
+  /// `slopes` says how the error changes with each output. This adds how it changes with the weights
+  /// between some of the inputs and some blocks of outputs, so that different threads can do
+  /// different ones. `in` has nothing but these inputs. The last ones include the constants.
+  void addGradient(Range blocks, Range inputs, const float* in, const float* slopes, std::size_t examples,
+                   float* gradient) const;
+  /// Adds how the error changes with some of the inputs. `inputSlopes` has nothing but these.
+  void addInputSlopes(Range inputs, const float* slopes, float* inputSlopes, std::size_t examples) const;
 
  private:
   friend class Trainer;
 
   void run(const AlignedVector<float>& weights, const float* in, float* out, std::size_t examples) const;
+
+  /// Brings turned_ up to date for a block of inputs.
+  void turn(std::size_t block);
 
   std::size_t inputs_;
   std::size_t outputs_;
@@ -53,6 +61,9 @@ class DenseLayer {
   AlignedVector<float> squares_;   // the same for their squares
   AlignedVector<float> steady_;    // the average of the weights
   AlignedVector<float> published_;
+  std::size_t inputBlocks_;
+  // The weights in blocks for kBlock inputs, with one row for each output.
+  AlignedVector<float> turned_;
 };
 
 // Adjusts the weights of some layers to make the errors smaller. The method is known as Adam: each

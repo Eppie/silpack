@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <array>
 #include <cmath>
+#include <type_traits>
 
 #include "core/model/float16.h"
+#include "core/team.h"
 
 namespace silpack {
 namespace {
@@ -12,7 +14,13 @@ namespace {
 constexpr std::size_t kBlock = DenseLayer::kBlock;
 constexpr std::size_t kTogether = 4;  // examples, or blocks of one example, that are handled at once
 
-constexpr std::size_t kInGradient = 8;  // the same when adding up gradients
+// The same when adding up gradients: as many as there are registers for.
+#if defined(__AVX512F__)
+constexpr std::size_t kInGradient = 8;
+#else
+constexpr std::size_t kInGradient = 4;
+#endif
+constexpr std::size_t kInputsAtOnce = 96;
 
 constexpr float kKeepAverage = 0.9f;
 constexpr float kKeepSquare = 0.995f;
@@ -22,20 +30,83 @@ constexpr std::size_t kChunk = 8192;  // weights that one thread adjusts at a ti
 using Block = Float16;
 static_assert(Block::kSize == kBlock);
 
-/// One block of outputs for several examples.
+/// Four numbers to multiply blocks with, one at a time.
+struct Factors {
+#if defined(__ARM_NEON)
+  explicit Factors(const float* from) : v(vld1q_f32(from)) {}
+  /// total + block * the kth number
+  template <int k>
+  Block addProduct(Block total, Block block) const {
+    return {{{vfmaq_laneq_f32(total.low.low.v, block.low.low.v, v, k)},
+             {vfmaq_laneq_f32(total.low.high.v, block.low.high.v, v, k)}},
+            {{vfmaq_laneq_f32(total.high.low.v, block.high.low.v, v, k)},
+             {vfmaq_laneq_f32(total.high.high.v, block.high.high.v, v, k)}}};
+  }
+  float32x4_t v;
+#else
+  explicit Factors(const float* from) : v(from) {}
+  template <int k>
+  Block addProduct(Block total, Block block) const {
+    return total.plusProduct(block, Block::all(v[k]));
+  }
+  const float* v;
+#endif
+};
+
+template <typename Work>
+void forEachLane(const Work& work) {
+  work(std::integral_constant<int, 0>());
+  work(std::integral_constant<int, 1>());
+  work(std::integral_constant<int, 2>());
+  work(std::integral_constant<int, 3>());
+}
+
+/// One block of outputs for several examples, without the constants. Can add to what is there.
+template <std::size_t kExamples, bool kAdds>
 void multiplyExamples(const float* weights, const float* in, std::size_t inputs, float* out,
                       std::size_t outputs) {
-  std::array<Block, kTogether> totals;
-  totals.fill(Block::zero());
-  for (std::size_t i = 0; i < inputs; ++i, weights += kBlock) {
+  std::array<Block, kExamples> totals;
+  for (std::size_t e = 0; e < kExamples; ++e)
+    totals[e] = kAdds ? Block::load(out + e * outputs) : Block::zero();
+  std::size_t i = 0;
+  for (; i + 4 <= inputs; i += 4, weights += 4 * kBlock) {
+    const auto addRow = [&]<int k>(std::integral_constant<int, k>) {
+      const Block row = Block::load(weights + k * kBlock);
+      for (std::size_t e = 0; e < kExamples; ++e)
+        totals[e] = Factors(in + e * inputs + i).addProduct<k>(totals[e], row);
+    };
+    forEachLane(addRow);
+  }
+  for (; i < inputs; ++i, weights += kBlock) {
     const Block row = Block::load(weights);
-    for (std::size_t e = 0; e < kTogether; ++e)
+    for (std::size_t e = 0; e < kExamples; ++e)
       totals[e] = totals[e].plusProduct(row, Block::all(in[e * inputs + i]));
   }
-  const Block added = Block::load(weights);
-  for (std::size_t e = 0; e < kTogether; ++e) {
-    totals[e] = totals[e].plusProduct(added, Block::all(1.0f));
-    totals[e].store(out + e * outputs);
+  for (std::size_t e = 0; e < kExamples; ++e) totals[e].store(out + e * outputs);
+}
+
+/// Adds up the gradient of the weights between some inputs and a block of outputs.
+template <std::size_t kExamples>
+void addExamples(const float* in, std::size_t inputs, const float* slopes, std::size_t outputs, Range some,
+                 float* rows) {
+  std::array<Block, kExamples> slope;
+  for (std::size_t e = 0; e < kExamples; ++e) slope[e] = Block::load(slopes + e * outputs);
+  std::size_t i = some.begin;
+  for (; i + 4 <= some.end; i += 4) {
+    const auto addTo = [&]<int k>(std::integral_constant<int, k>) {
+      float* const row = rows + (i + k) * kBlock;
+      Block total = Block::load(row);
+      for (std::size_t e = 0; e < kExamples; ++e)
+        total = Factors(in + e * inputs + i).addProduct<k>(total, slope[e]);
+      total.store(row);
+    };
+    forEachLane(addTo);
+  }
+  for (; i < some.end; ++i) {
+    Block total = Block::load(rows + i * kBlock);
+    for (std::size_t e = 0; e < kExamples; ++e)
+      total = total.plusProduct(slope[e], Block::all(in[e * inputs + i]));
+    total.store(rows + i * kBlock);
   }
 }
 
@@ -75,7 +146,9 @@ DenseLayer::DenseLayer(std::size_t inputs, std::size_t outputs, float size, std:
       outputs_(outputs),
       weights_((inputs + 1) * outputs),
       averages_(weights_.size()),
-      squares_(weights_.size()) {
+      squares_(weights_.size()),
+      inputBlocks_((inputs + kBlock - 1) / kBlock),
+      turned_(inputBlocks_ * kBlock * outputs) {
   Noise noise(seed);
   for (std::size_t w = 0; w < weights_.size(); ++w) {
     const bool isAdded = w / kBlock % (inputs + 1) == inputs;
@@ -83,6 +156,7 @@ DenseLayer::DenseLayer(std::size_t inputs, std::size_t outputs, float size, std:
   }
   steady_ = weights_;
   published_ = weights_;
+  for (std::size_t block = 0; block < inputBlocks_; ++block) turn(block);
 }
 
 void DenseLayer::run(const AlignedVector<float>& weights, const float* in, float* out,
@@ -90,9 +164,15 @@ void DenseLayer::run(const AlignedVector<float>& weights, const float* in, float
   const std::size_t blockSize = kBlock * (inputs_ + 1);
   const std::size_t inGroups = examples / kTogether * kTogether;
   for (std::size_t block = 0; block < outputs_ / kBlock && inGroups > 0; ++block) {
+    const float* const rows = &weights[block * blockSize];
+    const Block added = Block::load(rows + inputs_ * kBlock);
     for (std::size_t e = 0; e < inGroups; e += kTogether) {
-      multiplyExamples(&weights[block * blockSize], in + e * inputs_, inputs_,
-                       out + e * outputs_ + block * kBlock, outputs_);
+      multiplyExamples<kTogether, false>(rows, in + e * inputs_, inputs_, out + e * outputs_ + block * kBlock,
+                                         outputs_);
+    }
+    for (std::size_t e = 0; e < inGroups; ++e) {
+      float* const to = out + e * outputs_ + block * kBlock;
+      (Block::load(to) + added).store(to);
     }
   }
   for (std::size_t e = inGroups; e < examples; ++e) {
@@ -108,58 +188,62 @@ void DenseLayer::run(const AlignedVector<float>& weights, const float* in, float
   }
 }
 
-void DenseLayer::addGradient(const float* in, const float* slopes, std::size_t examples,
-                             float* gradient) const {
-  for (std::size_t block = 0; block < outputs_; block += kBlock) {
-    for (std::size_t first = 0; first < examples; first += kInGradient) {
-      const std::size_t count = std::min(kInGradient, examples - first);
-      std::array<Block, kInGradient> slope;
-      for (std::size_t e = 0; e < count; ++e) slope[e] = Block::load(slopes + (first + e) * outputs_ + block);
-      float* g = gradient + block * (inputs_ + 1);
-      for (std::size_t i = 0; i <= inputs_; ++i, g += kBlock) {
-        Block total = Block::load(g);
-        for (std::size_t e = 0; e < count; ++e) {
-          total = total.plusProduct(slope[e], Block::all(i < inputs_ ? in[(first + e) * inputs_ + i] : 1.0f));
-        }
-        total.store(g);
-      }
+void DenseLayer::addGradient(Range blocks, Range inputs, const float* in, const float* slopes,
+                             std::size_t examples, float* gradient) const {
+  const std::size_t width = inputs.end - inputs.begin;
+  for (std::size_t block = blocks.begin; block < blocks.end; ++block) {
+    const float* const slope = slopes + block * kBlock;
+    float* const rows = gradient + (block * (inputs_ + 1) + inputs.begin) * kBlock;
+    // The rows of this many inputs stay in the fastest cache for all examples.
+    for (std::size_t first = 0; first < width; first += kInputsAtOnce) {
+      const Range some = {first, std::min(first + kInputsAtOnce, width)};
+      std::size_t e = 0;
+      for (; e + kInGradient <= examples; e += kInGradient)
+        addExamples<kInGradient>(in + e * width, width, slope + e * outputs_, outputs_, some, rows);
+      for (; e < examples; ++e)
+        addExamples<1>(in + e * width, width, slope + e * outputs_, outputs_, some, rows);
     }
+    if (inputs.end < inputs_) continue;
+    float* const constants = rows + width * kBlock;
+    Block total = Block::load(constants);
+    for (std::size_t e = 0; e < examples; ++e) total = total + Block::load(slope + e * outputs_);
+    total.store(constants);
   }
 }
 
-void DenseLayer::findInputSlopes(const float* slopes, float* inputSlopes, std::size_t examples) const {
-  // Adding up the numbers within a block is slow, so do that once for all blocks. The weights
-  // of this many inputs fit in the fastest cache, where all examples can use them.
-  constexpr std::size_t kInputsAtOnce = 64;
-  const std::size_t stride = kBlock * (inputs_ + 1);
-  const auto sumsOf = [&]<std::size_t kCount>(const float* slope, std::size_t input,
-                                              std::array<Block, kCount>& totals) {
-    totals.fill(Block::zero());
-    const float* w = &weights_[input * kBlock];
-    for (std::size_t block = 0; block < outputs_; block += kBlock, w += stride) {
-      const Block s = Block::load(slope + block);
-      for (std::size_t k = 0; k < kCount; ++k)
-        totals[k] = totals[k].plusProduct(s, Block::load(w + k * kBlock));
+void DenseLayer::addInputSlopes(Range inputs, const float* slopes, float* inputSlopes,
+                                std::size_t examples) const {
+  // With the weights turned around, this is the same as working out outputs.
+  const std::size_t width = inputs.end - inputs.begin;
+  const auto forExamples = [&]<std::size_t kCount>(std::integral_constant<std::size_t, kCount>,
+                                                   std::size_t e) {
+    const float* const slope = slopes + e * outputs_;
+    float* const to = inputSlopes + e * width;
+    const float* weights = &turned_[inputs.begin * outputs_];
+    std::size_t i = 0;
+    for (; i + kBlock <= width; i += kBlock, weights += kBlock * outputs_)
+      multiplyExamples<kCount, true>(weights, slope, outputs_, to + i, width);
+    if (i == width) return;
+    std::array<float, kCount * kBlock> rest;
+    multiplyExamples<kCount, false>(weights, slope, outputs_, rest.data(), kBlock);
+    for (std::size_t k = 0; k < kCount; ++k) {
+      for (std::size_t j = i; j < width; ++j) to[k * width + j] += rest[k * kBlock + j - i];
     }
   };
-  for (std::size_t first = 0; first < inputs_; first += kInputsAtOnce) {
-    const std::size_t end = std::min(first + kInputsAtOnce, inputs_);
-    for (std::size_t e = 0; e < examples; ++e) {
-      const float* const slope = slopes + e * outputs_;
-      float* const to = inputSlopes + e * inputs_;
-      std::size_t i = first;
-      for (; i + 4 <= end; i += 4) {
-        std::array<Block, 4> totals;
-        sumsOf(slope, i, totals);
-        sums(sumOfQuarters(totals[0]), sumOfQuarters(totals[1]), sumOfQuarters(totals[2]),
-             sumOfQuarters(totals[3]))
-            .store(to + i);
-      }
-      for (; i < end; ++i) {
-        std::array<Block, 1> total;
-        sumsOf(slope, i, total);
-        to[i] = sum(sumOfQuarters(total[0]));
-      }
+  std::size_t e = 0;
+  for (; e + kTogether <= examples; e += kTogether)
+    forExamples(std::integral_constant<std::size_t, kTogether>(), e);
+  for (; e < examples; ++e) forExamples(std::integral_constant<std::size_t, 1>(), e);
+}
+
+void DenseLayer::turn(std::size_t block) {
+  const std::size_t first = block * kBlock;
+  const std::size_t count = std::min(kBlock, inputs_ - first);
+  float* to = &turned_[first * outputs_];
+  for (std::size_t o = 0; o < outputs_; o += kBlock) {
+    const float* const from = &weights_[o * (inputs_ + 1) + first * kBlock];
+    for (std::size_t k = 0; k < kBlock; ++k, to += kBlock) {
+      for (std::size_t i = 0; i < count; ++i) to[i] = from[i * kBlock + k];
     }
   }
 }
@@ -210,6 +294,17 @@ void Trainer::learn(std::span<DenseLayer> layers, std::span<const Gradients* con
       const Float16 steady = Float16::load(&layer.steady_[w]);
       steady.plusProduct(weight - steady, catchUp).store(&layer.steady_[w]);
     }
+  });
+
+  constexpr std::size_t kBlocksAtOnce = 8;
+  chunks.clear();
+  for (std::size_t i = 0; i < layers.size(); ++i) {
+    for (std::size_t at = 0; at < layers[i].inputBlocks_; at += kBlocksAtOnce) chunks.push_back({i, at});
+  }
+  workers.run(chunks.size(), [&](std::size_t c) {
+    DenseLayer& layer = layers[chunks[c].layer];
+    const std::size_t end = std::min(chunks[c].begin + kBlocksAtOnce, layer.inputBlocks_);
+    for (std::size_t block = chunks[c].begin; block < end; ++block) layer.turn(block);
   });
 }
 

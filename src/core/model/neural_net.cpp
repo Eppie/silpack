@@ -58,11 +58,15 @@ void NeuralNet::publish() {
 void NeuralNet::findGradients(Shard& shard) const {
   for (std::size_t i = layers_.size(); i-- > 0;) {
     const AlignedVector<float>& in = shard.values_[i];
+    const DenseLayer& layer = layers_[i];
     AlignedVector<float>& gradient = shard.gradients_[i];
     std::fill(gradient.begin(), gradient.end(), 0.0f);
-    layers_[i].addGradient(in.data(), shard.slopes_.data(), shard.examples_, gradient.data());
+    layer.addGradient({0, layer.blocks()}, {0, layer.inputs()}, in.data(), shard.slopes_.data(),
+                      shard.examples_, gradient.data());
     if (i == 0) break;
-    layers_[i].findInputSlopes(shard.slopes_.data(), shard.nextSlopes_.data(), shard.examples_);
+    std::fill_n(shard.nextSlopes_.begin(), in.size(), 0.0f);
+    layer.addInputSlopes({0, layer.inputs()}, shard.slopes_.data(), shard.nextSlopes_.data(),
+                         shard.examples_);
     multiply(std::span(shard.nextSlopes_).first(in.size()), shard.bends_[i - 1]);
     std::swap(shard.slopes_, shard.nextSlopes_);
   }

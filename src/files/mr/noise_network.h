@@ -2,9 +2,11 @@
 
 #include <array>
 #include <cstddef>
+#include <span>
 #include <vector>
 
 #include "core/model/dense_layer.h"
+#include "core/parallel.h"
 #include "files/mr/scanner.h"
 
 namespace silpack::mr {
@@ -22,7 +24,7 @@ class NoiseNetwork {
   using Chances = std::array<float, kValues>;
 
   /// Practices for a scan with this many slices, of `width` pixels wide. With `lessons` around
-  /// 20,000, this takes minutes.
+  /// 15,000, this takes a minute or two.
   NoiseNetwork(const Placement& placement, std::size_t width, std::size_t slices, std::size_t lessons);
 
   /// Looks at the pixels before the one at `at`. To be called for all pixels of a slice, in order.
@@ -37,11 +39,10 @@ class NoiseNetwork {
     Grid(std::size_t width, std::size_t height);
     float* at(std::size_t y, std::size_t x);
     const float* at(std::size_t y, std::size_t x) const;
-    void clear();
     /// Puts the states of the neighbors of a pixel one after another.
     void gather(std::size_t y, std::size_t x, float* to) const;
-    /// Adds these numbers to the neighbors.
-    void scatter(std::size_t y, std::size_t x, const float* from);
+    /// The states of one neighbor of each pixel in a row, from the first pixel on.
+    void copyRow(std::size_t y, std::size_t neighbor, std::span<float> to) const;
 
    private:
     std::size_t stride_;
@@ -50,8 +51,16 @@ class NoiseNetwork {
   struct Tile;
 
   void practice(const Placement& placement, std::size_t slices, std::size_t lessons);
-  /// Works out how the weights should change to predict the pixels of this tile better.
-  void study(Tile& tile) const;
+  /// Works out how the weights should change to predict the pixels of these tiles better.
+  void study(std::span<Tile> tiles, std::span<const std::ptrdiff_t> offsets, Trainer::Gradients& gradients,
+             WorkerPool& workers) const;
+  // What it consists of, for a part of a tile that begins at pixel `first`.
+  void takeStep(Tile& tile, std::size_t step, std::size_t first) const;
+  void compare(Tile& tile, std::size_t first) const;
+  void goBack(Tile& tile, std::size_t step, std::size_t first) const;
+  /// What all tiles say about the weights between one neighbor and some blocks of outputs.
+  void findGradient(std::span<const Tile> tiles, std::size_t layer, std::size_t neighbor, Range blocks,
+                    float* gradient) const;
 
   // The first one looks at pixels, then there is one for each step. The last two turn a state into
   // chances.
