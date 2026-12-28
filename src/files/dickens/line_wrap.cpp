@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cstdint>
 #include <span>
+#include <stdexcept>
 #include <vector>
 
 #include "core/hash.h"
@@ -65,11 +66,15 @@ Bytes unwrap(ByteView text) {
   return result;
 }
 
-int WrapCoder::width() const { return *std::max_element(recentLengths_.begin(), recentLengths_.end()); }
+std::int64_t WrapCoder::width() const {
+  return *std::max_element(recentLengths_.begin(), recentLengths_.end());
+}
 
-Bytes WrapCoder::code(ByteView unwrapped, ByteView original) {
+Bytes WrapCoder::code(ByteView unwrapped, ByteView original, std::size_t maxSize) {
+  if (unwrapped.size() > maxSize) throw std::runtime_error("Dickens text too long");
+  auto extraBreaks = maxSize - unwrapped.size();
   Bytes result;
-  result.reserve(unwrapped.size() + unwrapped.size() / 16);
+  result.reserve(unwrapped.size());
   std::size_t lineStart = 0;
   std::size_t at = 0;  // in the original, when encoding
   for (std::size_t i = 0; i < unwrapped.size(); ++i) {
@@ -86,30 +91,38 @@ Bytes WrapCoder::code(ByteView unwrapped, ByteView original) {
     if (!original.empty()) {
       if (c == ' ' && original[at] == '\n') {
         choice = kBreakInstead;
-      } else if (at + 1 < original.size() && original[at + 1] == '\n') choice = kBreakAfter;
+      } else if (at + 1 < original.size() && original[at + 1] == '\n')
+        choice = kBreakAfter;
     }
     std::size_t end = i + 1;
     while (end < unwrapped.size() && !breaksAfter(unwrapped[end]) && unwrapped[end] != '\n') ++end;
-    const int column = static_cast<int>(result.size() - lineStart);
-    const int reach = column + 1 + static_cast<int>(end - i - 1);  // with the next word
-    const int over = std::clamp(reach - width(), -12, 12);
+    const auto column = static_cast<std::int64_t>(result.size() - lineStart);
+    const auto reach = column + static_cast<std::int64_t>(end - i);  // with the next word
+    const auto over = static_cast<std::uint64_t>(std::clamp<std::int64_t>(reach - width(), -12, 12));
+    const auto beforeEdge = static_cast<std::uint64_t>(std::clamp<std::int64_t>(column - width(), -30, 0));
     const std::uint64_t kind = c == ' ' ? 1 : 2;
     const std::uint64_t before = i > 0 ? unwrapped[i - 1] : 0;
-    choice = coder_.code(model_, choice,
-                         {hashOf({kind, static_cast<std::uint64_t>(over), lastBreak_}),
-                          hashOf({kind, static_cast<std::uint64_t>(over), before, lastBreak_}),
-                          hashOf({kind, static_cast<std::uint64_t>(reach), static_cast<std::uint64_t>(column)}),
-                          hashOf({kind, static_cast<std::uint64_t>(over), static_cast<std::uint64_t>(std::clamp(column - width(), -30, 0)), lastBreak_})});
+    choice =
+        coder_.code(model_, choice,
+                    {hashOf({kind, over, lastBreak_}), hashOf({kind, over, before, lastBreak_}),
+                     hashOf({kind, static_cast<std::uint64_t>(reach), static_cast<std::uint64_t>(column)}),
+                     hashOf({kind, over, beforeEdge, lastBreak_})});
 
     if (choice == kKeep) {
       result.push_back(c);
       ++at;
       continue;
     }
+    if (choice == kBreakAfter) {
+      if (!extraBreaks) throw std::runtime_error("too many Dickens line breaks");
+      --extraBreaks;
+      result.push_back(c);
+    } else if (choice != kBreakInstead || c != ' ') {
+      throw std::runtime_error("invalid Dickens line break");
+    }
     lastBreak_ = choice;
-    if (choice == kBreakAfter) result.push_back(c);
     recentLengths_[lines_++ % recentLengths_.size()] =
-        static_cast<int>(result.size() - lineStart) - (choice == kBreakAfter && c == ' ');
+        static_cast<std::int64_t>(result.size() - lineStart) - (choice == kBreakAfter && c == ' ');
     result.push_back('\n');
     lineStart = result.size();
     at += choice == kBreakAfter ? 2 : 1;

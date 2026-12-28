@@ -74,6 +74,8 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input) {
     auto& start = result.starts[i];
     start.offset = coder.codeEvenly(static_cast<std::uint32_t>(start.offset), kSizeBits);
     start.inside = coder.codeEvenly(start.inside, 1) != 0;
+    if (start.offset > length || start.offset < result.starts[i - 1].offset)
+      throw std::runtime_error("invalid headword offset");
   }
   if (!length) return result;
   BlendedPredictor predictor{makeModel<HeadingModel>};
@@ -240,7 +242,7 @@ class Sections {
         code(first + at, std::min(end, first + at + kBlock));
       }
     }
-    if constexpr (encode) coder.finish();
+    coder.finish();
   }
 
   Bytes& text_;
@@ -281,9 +283,12 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   return true;
 }
 
-Bytes decode(ArithmeticDecoder& decoder, std::size_t) {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder coder(decoder);
-  Bytes text(coder.codeEvenly(0, kSizeBits));
+  const auto length = decoder.checkedSize(coder.codeEvenly(0, kSizeBits));
+  // A literal can acquire at most one escape during line joining or markup coding.
+  if ((length + 1) / 2 > size) throw std::runtime_error("invalid Webster text size");
+  Bytes text(length);
   std::vector<Bytes> sections(partsFor(text.size()));
   const auto headings = codeHeadings(coder, text.size(), {});
   for (auto& section : sections) section = coder.readStream();

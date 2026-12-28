@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <cstdint>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 
 #include "core/coding/byte_stream.h"
 #include "core/symbols/symbol_coder.h"
@@ -21,10 +23,14 @@ Bytes withoutCarriageReturns(ByteView input) {
   return text;
 }
 
-Bytes withCarriageReturns(ByteView text) {
+Bytes withCarriageReturns(ByteView text, std::size_t size) {
+  const auto breaks = static_cast<std::size_t>(std::ranges::count(text, '\n'));
+  if (!breaks || text.size() > size || breaks != size - text.size())
+    throw std::runtime_error("invalid Dickens line count");
   Bytes input;
-  input.reserve(text.size() + text.size() / 32);
+  input.reserve(size);
   for (const std::uint8_t c : text) {
+    if (c == '\r') throw std::runtime_error("unexpected Dickens carriage return");
     if (c == '\n') input.push_back('\r');
     input.push_back(c);
   }
@@ -45,18 +51,23 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   const Bytes text = withoutCarriageReturns(input);
   const Bytes unwrapped = unwrap(text);
   const Bytes coded = encodeWords(unwrapped);
+  if (coded.size() > std::numeric_limits<std::uint32_t>::max()) return false;
   SymbolEncoder symbols(encoder);
   symbols.codeEvenly(static_cast<std::uint32_t>(coded.size()), 32);
   encodeBytes(coded, encoder, makeModel<EnglishModel>);
-  WrapCoder(symbols).code(unwrapped, text);
+  WrapCoder(symbols).code(unwrapped, text, text.size());
   return true;
 }
 
-Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
+Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder symbols(decoder);
-  const std::size_t size = symbols.codeEvenly(0, 32);
-  const Bytes unwrapped = decodeWords(decodeBytes(decoder, size, makeModel<EnglishModel>));
-  return withCarriageReturns(WrapCoder(symbols).code(unwrapped, {}));
+  const std::size_t codedSize = symbols.codeEvenly(0, 32);
+  // At most four bytes per character (capital, class, two number bytes).
+  // The original text also contains at least one removed carriage return.
+  if (!codedSize || (std::uint64_t{codedSize} + 3) / 4 >= size)
+    throw std::runtime_error("invalid Dickens word stream size");
+  const Bytes unwrapped = decodeWords(decodeBytes(decoder, codedSize, makeModel<EnglishModel>), size - 1);
+  return withCarriageReturns(WrapCoder(symbols).code(unwrapped, {}, size - 1), size);
 }
 
 }  // namespace

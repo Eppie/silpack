@@ -52,7 +52,7 @@ bool dickensWords() {
   text.insert(text.end(), {kCapital, kEscape, kCodeStart, 0xFF});
   const auto coded = encodeWords(text);
   return std::find(coded.begin(), coded.end(), kCodeStart + kLiteralClass) != coded.end() &&
-         decodeWords(coded) == text;
+         decodeWords(coded, text.size()) == text;
 }
 
 // The second list starts with a literal copy marker, and the third has

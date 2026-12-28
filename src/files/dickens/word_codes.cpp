@@ -1,7 +1,10 @@
 #include "files/dickens/word_codes.h"
 
+#include <algorithm>
+#include <array>
 #include <cstddef>
 #include <cstdint>
+#include <stdexcept>
 #include <string>
 #include <unordered_map>
 #include <vector>
@@ -12,7 +15,8 @@ namespace silpack::dickens {
 namespace {
 
 constexpr std::size_t kSingles = 128 - kClasses;
-constexpr std::size_t kMaxMembers = kShortNumbers + 64 * 128;
+
+bool needsEscape(std::uint8_t c) { return c >= kCodeStart || c == kCapital || c == kEscape; }
 
 bool isUpper(std::uint8_t c) { return c >= 'A' && c <= 'Z'; }
 
@@ -60,12 +64,6 @@ std::uint32_t boundary(std::uint8_t c, std::uint32_t pending) {
   }
 }
 
-// The words known so far, by class, in the order they came.
-struct Lexicon {
-  std::vector<std::vector<std::string>> members = std::vector<std::vector<std::string>>(kClasses + kSingles);
-  bool isSingle(std::size_t c) const { return c >= kClasses; }
-};
-
 }  // namespace
 
 Bytes encodeWords(ByteView text) {
@@ -100,13 +98,13 @@ Bytes encodeWords(ByteView text) {
 
   Bytes out;
   out.reserve(text.size());
-  Lexicon lexicon;
+  std::array<std::size_t, kClasses + kSingles> counts{};
   std::vector<std::size_t> place(keys.size(), SIZE_MAX);  // in its class
   std::size_t next = 0;                                   // in `words`
   for (std::size_t i = 0; i < text.size(); ++i) {
     const std::uint8_t c = text[i];
     if (!startsWord(text, i)) {
-      if (c >= kCodeStart || c == kCapital || c == kEscape) out.push_back(kEscape);
+      if (needsEscape(c)) out.push_back(kEscape);
       out.push_back(c);
       continue;
     }
@@ -115,17 +113,16 @@ Bytes encodeWords(ByteView text) {
     const std::uint32_t number = words[next++];
     const std::string& key = keys[number];
     const std::size_t cls = classOf[number + kBoundaries];
-    std::vector<std::string>& members = lexicon.members[cls];
-    if (place[number] == SIZE_MAX && cls != kLiteralClass && members.size() == kMaxMembers) {
+    if (place[number] == SIZE_MAX && cls != kLiteralClass && counts[cls] == kMaxMembers) {
       out.insert(out.end(), text.begin() + static_cast<std::ptrdiff_t>(i), text.begin() + static_cast<std::ptrdiff_t>(end));
     } else {
       if (key[0] != static_cast<char>(text[i])) out.push_back(kCapital);
       out.push_back(static_cast<std::uint8_t>(kCodeStart + cls));
       if (place[number] == SIZE_MAX) {
-        place[number] = members.size();
-        if (cls != kLiteralClass) members.push_back(key);
+        place[number] = counts[cls];
+        if (cls != kLiteralClass) ++counts[cls];
         out.insert(out.end(), key.begin(), key.end());
-      } else if (!lexicon.isSingle(cls)) {
+      } else if (cls < kClasses) {
         appendNumber(place[number], out);
       }
     }
@@ -134,39 +131,71 @@ Bytes encodeWords(ByteView text) {
   return out;
 }
 
-Bytes decodeWords(ByteView coded) {
+Bytes decodeWords(ByteView coded, std::size_t maxSize) {
   Bytes out;
-  out.reserve(coded.size() * 2);
-  Lexicon lexicon;
-  bool capital = false;
-  for (std::size_t i = 0; i < coded.size(); ++i) {
-    const std::uint8_t c = coded[i];
+  out.reserve(std::min(coded.size(), maxSize));
+  // Keep spellings in the input so references need no temporary copies.
+  std::array<std::vector<ByteView>, kClasses + kSingles> lexicon;
+  const auto take = [&] {
+    if (coded.empty()) throw std::runtime_error("truncated Dickens word code");
+    const auto byte = coded.front();
+    coded = coded.subspan(1);
+    return byte;
+  };
+  const auto digit = [&]() -> std::size_t {
+    const auto byte = take();
+    if (byte < kCodeStart) throw std::runtime_error("invalid Dickens word number");
+    return byte - kCodeStart;
+  };
+  while (!coded.empty()) {
+    if (out.size() == maxSize) throw std::runtime_error("Dickens text too long");
+    auto c = take();
     if (c == kEscape) {
-      out.push_back(coded[++i]);
-    } else if (c == kCapital) {
-      capital = true;
-    } else if (c < kCodeStart) {
+      c = take();
+      if (!needsEscape(c)) throw std::runtime_error("invalid Dickens escape");
       out.push_back(c);
-    } else {
-      std::vector<std::string>& members = lexicon.members[c - kCodeStart];
-      std::string word;
-      if (i + 1 < coded.size() && isLetter(coded[i + 1])) {
-        std::size_t end = i + 1;
-        while (end < coded.size() && isLetter(coded[end])) ++end;
-        word.assign(coded.begin() + static_cast<std::ptrdiff_t>(i + 1), coded.begin() + static_cast<std::ptrdiff_t>(end));
-        if (c - kCodeStart != kLiteralClass) members.push_back(word);
-        i = end - 1;
-      } else if (lexicon.isSingle(c - kCodeStart)) {
-        word = members[0];
-      } else {
-        std::size_t number = coded[++i] - kCodeStart;
-        if (number >= kShortNumbers) number = kShortNumbers + (number - kShortNumbers) * 128 + (coded[++i] - kCodeStart);
-        word = members[number];
-      }
-      if (capital) word[0] = static_cast<char>(word[0] & ~0x20);
-      capital = false;
-      out.insert(out.end(), word.begin(), word.end());
+      continue;
     }
+    const bool capital = c == kCapital;
+    if (capital) {
+      c = take();
+      if (c < kCodeStart) throw std::runtime_error("missing Dickens word after capital");
+    }
+    if (c < kCodeStart) {
+      out.push_back(c);
+      continue;
+    }
+
+    const std::size_t cls = c - kCodeStart;
+    auto& members = lexicon[cls];
+    ByteView word;
+    if (!coded.empty() && isLetter(coded.front())) {
+      std::size_t length = 1;
+      while (length < coded.size() && isLetter(coded[length])) ++length;
+      word = coded.first(length);
+      coded = coded.subspan(length);
+      if (cls != kLiteralClass) {
+        const std::size_t capacity = cls < kClasses ? kMaxMembers : 1;
+        if (members.size() == capacity) throw std::runtime_error("Dickens word class full");
+        members.push_back(word);
+      }
+    } else {
+      if (cls == kLiteralClass) throw std::runtime_error("missing Dickens literal spelling");
+      std::size_t number = 0;
+      if (cls < kClasses) {
+        number = digit();
+        if (number >= kShortNumbers) number = kShortNumbers + (number - kShortNumbers) * 128 + digit();
+      }
+      if (number >= members.size()) throw std::runtime_error("unknown Dickens word");
+      word = members[number];
+    }
+    if (word.size() > maxSize - out.size()) throw std::runtime_error("Dickens text too long");
+    if (capital) {
+      if (isUpper(word.front())) throw std::runtime_error("invalid Dickens capital");
+      out.push_back(static_cast<std::uint8_t>(word.front() & ~0x20));
+      word = word.subspan(1);
+    }
+    out.insert(out.end(), word.begin(), word.end());
   }
   return out;
 }

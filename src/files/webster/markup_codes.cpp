@@ -1,6 +1,7 @@
 #include "files/webster/markup_codes.h"
 
 #include <array>
+#include <stdexcept>
 
 namespace silpack::webster {
 namespace {
@@ -77,7 +78,9 @@ Bytes expandMarkup(ByteView shortened) {
   Bytes text;
   text.reserve(shortened.size() * 3 / 2);
   for (std::size_t i = 0; i < shortened.size(); ++i) {
-    if (shortened[i] == kEscape && i + 1 < shortened.size()) {
+    if (shortened[i] == kEscape) {
+      if (i + 1 == shortened.size() || !needsEscape(shortened[i + 1]))
+        throw std::runtime_error("invalid Webster markup escape");
       text.push_back(shortened[++i]);
     } else if (shortened[i] >= kFirstCode) {
       const std::string_view meaning = kMeanings[shortened[i] - kFirstCode];

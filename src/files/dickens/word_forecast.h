@@ -34,7 +34,7 @@ class WordForecast {
   void read(std::uint8_t byte);
   void readText(std::uint8_t byte);
   void startWord(std::size_t wordClass);
-  void chooseItem(std::size_t item);
+  void chooseItem(std::size_t item, bool spelling = false);
   void finishWord();
   void advance(std::span<const std::uint32_t> tokens);
   void forecastItems();

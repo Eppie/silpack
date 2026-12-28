@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <cstdlib>
+#include <stdexcept>
 #include <string_view>
 
 #include "core/hash.h"
@@ -30,25 +31,28 @@ std::uint64_t kindOfLetter(std::uint8_t c) {
 void LayoutCoder::code(std::vector<TextBlock>& blocks) {
   std::size_t count = blocks.size();
   count = coder_.codeEvenly(static_cast<std::uint32_t>(count), 32);
+  // Each block has at least one line, and each line contributes text.
+  if (!count || count > text_.size() || count > coder_.limit() / sizeof(TextBlock))
+    throw std::runtime_error("invalid Reymont block count");
   blocks.resize(count);
+  auto linesLeft = std::min(text_.size(), coder_.limit() / sizeof(TextBlock::Line));
   std::size_t position = 0;
   for (TextBlock& block : blocks) {
     if (!block.lines.empty()) position = block.lines[0].begin;
-    std::size_t lineCount = block.lines.size();
-    lineCount = static_cast<std::size_t>(
-        numbers_.code(coder_, static_cast<std::int64_t>(lineCount), hashOf({lastLineCount_, 1}), 1));
+    const auto lineCount = numbers_.codeBounded(coder_, block.lines.size(), linesLeft,
+                                                 hashOf({lastLineCount_, 1}), 1);
+    if (!lineCount) throw std::runtime_error("empty Reymont text block");
+    linesLeft -= lineCount;
     lastLineCount_ = lineCount;
     block.lines.resize(lineCount);
-    if (lineCount > 0) block.lines[0].begin = position;
+    block.lines[0].begin = position;
     codeBlock(block);
-    if (lineCount == 0) continue;
     const TextBlock::Line& last = block.lines.back();
     position = last.end + (letterAt(last.end) == ' ' || letterAt(last.end) == '\n');
   }
 }
 
 void LayoutCoder::codeBlock(TextBlock& block) {
-  if (block.lines.empty()) return;
   const std::size_t start = block.lines[0].begin;
   const bool startsParagraph = start == 0 || letterAt(start - 1) == '\n';
   block.isIndented =
@@ -73,7 +77,9 @@ void LayoutCoder::codeBlock(TextBlock& block) {
       mover.next(isIndented);
     }
     const Length width = widthOfLine(isIndented);
+    if (line.begin >= text_.size()) throw std::runtime_error("missing Reymont line");
     codeEnd(line, width);
+    if (line.end <= line.begin) throw std::runtime_error("empty Reymont line");
     codeSkips(line, width, mover.leadX());
   }
 }
@@ -123,8 +129,8 @@ void LayoutCoder::codeEnd(TextBlock::Line& line, Length width) {
     return candidate.end == end && candidate.isHyphen == isHyphen;
   };
   if (coder_.code(flags_, !std::ranges::any_of(candidates, isActual), {4, 4})) {
-    const auto length = static_cast<std::int64_t>(line.end - line.begin);
-    line.end = line.begin + static_cast<std::size_t>(numbers_.code(coder_, length, 4));
+    const auto length = line.end > line.begin ? line.end - line.begin : 0;
+    line.end = line.begin + numbers_.codeBounded(coder_, length, text_.size() - line.begin, 4);
     line.isHyphenated = coder_.code(flags_, line.isHyphenated, {5, 5});
     return;
   }

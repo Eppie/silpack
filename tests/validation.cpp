@@ -4,16 +4,21 @@
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "core/codec.h"
 #include "core/input/tar.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/dickens/word_codes.h"
 #include "files/mozilla/gif.h"
 #include "files/mozilla/manifest_coder.h"
+#include "files/reymont/layout_coder.h"
 #include "files/samba/frame_coder.h"
 #include "files/samba/header_list.h"
 #include "files/samba/package.h"
+#include "files/webster/markup_codes.h"
 #include "files/xml/member_order.h"
 #include "symbols.h"
 
@@ -139,6 +144,28 @@ bool imageFrames() {
   return true;
 }
 
+bool textLayout() {
+  const auto payload = encodeSymbols([](SymbolEncoder& encoder) { encoder.codeEvenly(42, 32); });
+  return rejects([&] {
+           decodeSymbols(payload, [](SymbolDecoder& decoder) {
+             std::vector<reymont::TextBlock> blocks;
+             const std::string text = "a\n";
+             reymont::LayoutCoder(decoder, text).code(blocks);
+           });
+         }) &&
+         rejects([] { webster::expandMarkup(Bytes{2}); });
+}
+
+bool wordCodes() {
+  const Bytes malformed[] = {{2},          {2, 'x'},          {1},          {1, 1}, {1, 'a'},    {0x80},
+                             {0x80, 0xc0}, {0x80, 0xc0, ' '}, {0x80, 0x80}, {0xc0}, {0xbf, 0x80}};
+  for (const auto& bytes : malformed)
+    if (!rejects([&] { dickens::decodeWords(bytes, 16); })) return false;
+  const Bytes repeated{0xc0, 'a', 'b', ' ', 0xc0};
+  return dickens::decodeWords(repeated, 5) == Bytes{'a', 'b', ' ', 'a', 'b'} &&
+         rejects([&] { dickens::decodeWords(repeated, 4); });
+}
+
 }  // namespace
 
 void testValidation(Suite& suite) {
@@ -147,6 +174,8 @@ void testValidation(Suite& suite) {
   suite.check(manifestSizes(), "Mozilla manifest sizes and expansion limit");
   suite.check(tarMembers(), "Samba and XML tar members, names and content sizes");
   suite.check(imageFrames(), "truncated Mozilla and Samba image frames");
+  suite.check(textLayout(), "Reymont block count and truncated Webster markup");
+  suite.check(wordCodes(), "invalid Dickens references, escapes and expansion");
   suite.check(literalStreams(), "embedded stream length and remaining input");
 }
 

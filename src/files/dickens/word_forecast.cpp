@@ -1,6 +1,7 @@
 #include "files/dickens/word_forecast.h"
 
 #include <algorithm>
+#include <stdexcept>
 
 #include "core/hash.h"
 #include "files/dickens/word_codes.h"
@@ -72,7 +73,7 @@ void WordForecast::read(std::uint8_t byte) {
     case Place::kAfterClass:
       if (isLetter(byte)) {
         // A new word, or the first time of a single one.
-        chooseItem(items_.size() - 1);
+        if (wordClass_ < kClasses) chooseItem(items_.size() - 1, true);
         wordHash_ = hashOf({wordHash_, byte});
         place_ = Place::kSpelling;
         return;
@@ -82,6 +83,7 @@ void WordForecast::read(std::uint8_t byte) {
         readText(byte);
         return;
       }
+      if (byte < kCodeStart) throw std::runtime_error("invalid Dickens word number");
       wordHash_ = hashOf({wordHash_, byte});
       if (byte < 0xC0) {
         chooseItem(byte - kCodeStart);
@@ -91,6 +93,7 @@ void WordForecast::read(std::uint8_t byte) {
       }
       return;
     case Place::kSecondNumber:
+      if (byte < kCodeStart) throw std::runtime_error("invalid Dickens word number");
       wordHash_ = hashOf({wordHash_, byte});
       chooseItem(kShortNumbers + (lastByte_ - 0xC0u) * 128 + (byte - kCodeStart));
       place_ = Place::kText;
@@ -138,11 +141,14 @@ void WordForecast::startWord(std::size_t wordClass) {
   }
 }
 
-void WordForecast::chooseItem(std::size_t item) {
-  if (wordClass_ >= kClasses || item >= items_.size()) return;
+void WordForecast::chooseItem(std::size_t item, bool spelling) {
+  // This model reads the stream before decodeWords. Never let the cache
+  // learn an item that would require a first number byte beyond 0xFF.
+  if (spelling ? item >= kMaxMembers : item >= members_[wordClass_].size())
+    throw std::runtime_error("invalid Dickens word index");
   network_.learnAmong(item);
   cache_.learn(item);
-  if (item + 1 < items_.size()) {
+  if (!spelling) {
     item_ = items_[item];
   } else {
     item_ = nextItem_;

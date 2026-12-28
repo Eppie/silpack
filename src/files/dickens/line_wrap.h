@@ -22,17 +22,17 @@ class WrapCoder {
   explicit WrapCoder(SymbolCoder& coder) : coder_(coder) {}
 
   /// Returns the text before unwrap(). When decoding, `original` is ignored.
-  Bytes code(ByteView unwrapped, ByteView original);
+  Bytes code(ByteView unwrapped, ByteView original, std::size_t maxSize);
 
  private:
   enum Choice : std::uint32_t { kKeep, kBreakInstead, kBreakAfter };
 
   /// The longest of the recent lines that unwrap() joined.
-  int width() const;
+  std::int64_t width() const;
 
   SymbolCoder& coder_;
   SymbolModel model_{{.bits = 2, .contexts = 4, .tableBits = 14}};
-  std::array<int, 32> recentLengths_{};
+  std::array<std::int64_t, 32> recentLengths_{};
   std::size_t lines_ = 0;
   std::uint32_t lastBreak_ = kKeep;
 };
