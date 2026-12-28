@@ -72,6 +72,18 @@ build/silpack c ../xml xml.xpk      # compress
 build/silpack d xml.xpk xml.out     # decompress
 ```
 
+The decoder defaults to a 1 GiB limit on the declared output and individual
+decoded streams. Some formats also apply it to expanded contents or metadata.
+Pass a byte count as the last argument to change it for one archive.
+
+```
+build/silpack d xml.xpk xml.out 2147483648  # allow up to 2 GiB
+```
+
+Models and parallel workers use additional memory. Checks on headers,
+lengths and stream endings catch many malformed archives. The format has
+no checksum, so these checks cannot detect every change to the data.
+
 Both commands report elapsed seconds and bytes per second. To measure both directions
 and check the result without creating archives, pass one or more inputs to the test binary.
 
@@ -131,6 +143,8 @@ treatment.
 | `file_model.h` | Per-stream model extensions and the factory that builds one from the predictor’s history |
 | `text/` | Code, markup and PDF text state shared by Mozilla and Samba |
 | `deflate/` | Raw DEFLATE blocks and match finding shared by the ZIP, PNG and zlib readers |
+| `gif/` | GIF frames, data blocks and LZW shared by Mozilla and Samba |
+| `parallel.h` | Worker pools, independent loops, synchronized teams and producer/consumer tasks |
 | `x86/` | Instruction decoding |
 
 A context boils everything known about the input down to one number. Positions with the same
@@ -178,11 +192,19 @@ sides. See `xml_format.cpp` for a reversible byte transform.
 For structured data, use `SymbolCoder` so both directions visit fields in the same order.
 A format can combine these approaches. Samba, for example, codes its tables as symbols
 and uses a separate byte predictor for text. Keep common algorithms in `src/core/` and
-choose format-specific options at the call site.
+choose format-specific options at the call site. Check lengths before allocating
+storage. Use `NumberModel::codeBounded` for counts with an upper bound, and
+call `finish()` on every nested arithmetic stream after its final symbol.
+
+For independent jobs use `parallelFor` and store results by index. For repeated
+batches reuse a `WorkerPool`. Limits apply to each loop individually. Use
+`runTogether` for a fixed team that needs to synchronize at barriers. Each
+participant must release its peers on failure. Use `pipeline` when the consumer
+can process one result while the producer works on the next.
 
 ### `xml`
 
-`xml` is a tar of 21 XML files. `XmlFormat` puts them in a different order: the W3C
+`xml` is a tar of 21 XML files. `xml_format.cpp` puts them in a different order: the W3C
 specifications, then the plays, then the rest. `XmlModel` adds contexts for tags, values
 and words, and knows some particular files:
 
@@ -201,7 +223,7 @@ and words, and knows some particular files:
 ### `dickens`
 
 `dickens` is a series of novels by Charles Dickens, as plain text from Project Gutenberg.
-`DickensFormat` rewrites the text before the core sees it:
+`dickens_format.cpp` rewrites the text before the core sees it:
 
 - **`line_wrap`** joins the lines of each paragraph. `WrapCoder` codes where the line breaks
   were, and nearly all of them follow from the width of the lines.
@@ -224,7 +246,7 @@ rewritten text, including every space.
 ### `mozilla`
 
 `mozilla` is a tar of the Mozilla browser for Tru64 UNIX on the Alpha processor: programs and
-libraries, zip archives, pictures and text. `MozillaFormat` takes it apart, including the zips
+libraries, zip archives, pictures and text. `mozilla_format.cpp` takes it apart, including the zips
 inside, and codes each kind of content in a stream of its own:
 
 - **`CodeCoder`** codes machine code one instruction at a time, field by field. It keeps track
@@ -237,7 +259,8 @@ inside, and codes each kind of content in a stream of its own:
   pending results and values saved to the stack. These help predict operations,
   register choices and branches before and after a call.
   Recent fields help correct the forecast as each bit becomes known.
-  A separate model learns which slots in the global offset table an instruction can refer to.
+  `branches.cpp` tracks call targets and branch labels. `GlobalSlots` learns which
+  slots in the global offset table an instruction can refer to.
 - **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names. The linker
   sorted the relocations with an old, unstable quicksort. `findLinkOrder()` searches for the
   order they had before, which is much easier to predict, and sorting again restores the file.
@@ -301,7 +324,7 @@ the header. `SliceCoder` codes the pixels one by one:
 ### `nci`
 
 `nci` is a list of 8,964 molecules: atoms with their positions in a drawing, bonds, and
-some catalog entries. `NciFormat` reads each record as a `Molecule` and `MoleculeCoder`
+some catalog entries. `nci_format.cpp` reads each record as a `Molecule` and `MoleculeCoder`
 codes only what cannot be worked out:
 
 - **`Skeleton`** has the atoms other than hydrogen, and how they are connected. Each atom is
@@ -467,7 +490,7 @@ the same way when unpacking. The few places where the original program did somet
 ### `webster`
 
 `webster` is Webster's Unabridged Dictionary of 1913, as a Project Gutenberg text with HTML-like
-markup. `WebsterFormat` condenses it before the core sees it:
+markup. `webster_format.cpp` condenses it before the core sees it:
 
 - **Line breaks** follow from the width of the lines, so `line_wrapping` codes only where they
   differ from what that predicts.
