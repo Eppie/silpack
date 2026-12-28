@@ -22,7 +22,6 @@ std::uint64_t MarkupState::element(std::size_t level) const {
 void MarkupState::next(std::uint8_t byte) {
   const char c = static_cast<char>(byte);
   sinceBracket_ = hashOf({sinceBracket_, byte});
-  ++length_;
   if (!insideTag_) {
     if (c != '<') return;
     insideTag_ = true;
@@ -30,7 +29,6 @@ void MarkupState::next(std::uint8_t byte) {
     name_.clear();
     word_ = 0;
     sinceBracket_ = 1;
-    length_ = 0;
     return;
   }
   if (quote_ != 0) {
@@ -59,7 +57,6 @@ void MarkupState::finishTag() {
   tags_[0] = sinceBracket_;
   insideTag_ = false;
   sinceBracket_ = 2;
-  length_ = 0;
   if (name_.starts_with('/')) {
     const auto found = std::find_if(open_.rbegin(), open_.rend(), [&](const Element& e) { return e.closing == name_; });
     if (found != open_.rend()) open_.erase(found.base() - 1, open_.end());

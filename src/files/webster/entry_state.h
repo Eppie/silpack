@@ -71,13 +71,12 @@ class EntryState {
   /// The elements we are in, or kNone.
   Element element() const { return element_; }
   Element inlineElement() const { return inlineElement_; }
-  /// Whether we are in square brackets, which is mostly the etymology.
   /// How often there has been something in italics in this element, up to 3. A quotation has the
   /// headword in italics once.
   std::size_t italicsSeen() const { return italicsSeen_; }
+  /// Whether we are in square brackets, which is mostly the etymology.
   bool insideBrackets() const { return insideBrackets_; }
-  bool insideParentheses() const { return insideParentheses_; }
-  /// The above in one number, less than kPlaces.
+  /// All of this in one number, less than kPlaces.
   std::size_t place() const;
   static constexpr std::size_t kPlaces = (kElements + 1) * 16;
 

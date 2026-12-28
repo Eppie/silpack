@@ -2,10 +2,8 @@
 
 #include <algorithm>
 #include <array>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <map>
 #include <span>
 #include <string>
 #include <string_view>
@@ -18,10 +16,8 @@
 
 namespace silpack::webster {
 
-// Look for spellings in alphabetical order after the previous headword.
-// Other strong candidates are related forms that tend to come in
-// succession, as in "dry", "dryer", "dryness". In a text with definitions,
-// so are cross-references. The stream of headwords has none.
+// Forecasts the spelling of the next headword in alphabetical order. Strong candidates are
+// related forms, which tend to come in succession, as in "dry", "dryer", "dryness".
 class HeadwordForecast {
  public:
   HeadwordForecast() { chances_.fill(1.0f / 256); }
@@ -32,25 +28,13 @@ class HeadwordForecast {
       previous_ = state.headword();
       chances_.fill(1.0f / 256);
     }
-    if (!reading_.empty() && !state.words().length()) {
-      auto& mention = known_[reading_];
-      ++mention.count;
-      if (reference_) ++mention.references;
-      reading_.clear();
-    }
     if (state.element() == Element::kHeadword) {
       if (byte == openingTag(Element::kHeadword)) start();
       predict(state.headword(), state.headwordLength() == 0);
-    } else if (state.words().length()) {
-      reading_ = state.words().letters();
-      reference_ = state.inlineElement() == Element::kReference;
     }
   }
 
  private:
-  struct Mention {
-    std::uint32_t count = 0, references = 0;
-  };
   struct Replacement {
     std::string tail;
     std::uint32_t count = 0;
@@ -114,13 +98,6 @@ class HeadwordForecast {
     for (const auto& word : candidates_) {
       if (word.spelling.starts_with(prefix)) offer(word.spelling, word.score);
     }
-    auto at = prefix > previous_ ? known_.lower_bound(prefix) : known_.upper_bound(previous_);
-    for (std::size_t i = 0; i < 24 && at != known_.end() && at->first.starts_with(prefix); ++i, ++at) {
-      const float count = static_cast<float>(at->second.count);
-      const float reference = at->second.references ? 5.f : 1.f;
-      float weight = reference * std::sqrt(std::min(16.0f, count)) / (static_cast<float>(i) + 1);
-      offer(at->first, .08f * weight);
-    }
     if (previous_.starts_with(prefix) && previous_.size() > prefix.size()) {
       const char lower = previous_[prefix.size()];
       for (char c = 'a'; c <= 'z'; ++c) {
@@ -139,9 +116,6 @@ class HeadwordForecast {
     for (auto& p : chances_) p = .02f / 256 + p * (.98f / total);
   }
   std::string previous_;
-  std::string reading_;
-  bool reference_ = false;
-  std::map<std::string, Mention, std::less<>> known_;
   std::unordered_map<std::uint64_t, Changes> changes_;
   std::vector<Candidate> candidates_;
   std::array<float, 256> chances_{};

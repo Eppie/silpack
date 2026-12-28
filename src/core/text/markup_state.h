@@ -21,7 +21,6 @@ class MarkupState {
   bool insideAttribute() const { return quote_ != 0; }
   /// Hash of the tag so far, or of the text since the last one.
   std::uint64_t sinceBracket() const { return sinceBracket_; }
-  std::size_t lengthSinceBracket() const { return length_; }
   /// Hash of the name of the attribute that we are in, or of the latest one.
   std::uint64_t attribute() const { return attribute_; }
   /// Hash of a finished tag, with its attributes: 0 is the latest. At most kMaxAge.
@@ -45,7 +44,6 @@ class MarkupState {
   bool insideTag_ = false;
   char quote_ = 0;
   std::uint64_t sinceBracket_ = 0;
-  std::size_t length_ = 0;
   std::string name_;  // in lower case
   bool isNameDone_ = false;
   std::uint64_t word_ = 0;

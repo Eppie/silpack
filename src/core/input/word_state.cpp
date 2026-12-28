@@ -52,10 +52,7 @@ void WordState::next(bool insideText, std::uint8_t byte) {
 
   if (insideText) {
     const std::uint8_t plain = c == '>' || isLineBreak(c) ? std::uint8_t{' '} : byte;
-    if (plain != ' ' || (lastPlainBytes_ & 0xFF) != ' ') {
-      lastPlainBytes_ = lastPlainBytes_ << 8 | plain;
-      plainText_.push_back(plain);
-    }
+    if (plain != ' ' || plainText_.empty() || plainText_.back() != ' ') plainText_.push_back(plain);
   }
 }
 

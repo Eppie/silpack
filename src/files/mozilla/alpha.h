@@ -38,9 +38,8 @@ enum Register : std::uint32_t {
 constexpr std::uint32_t kNoOperation1 = 0x2FFE0000;
 constexpr std::uint32_t kNoOperation2 = 0x47FF041F;
 
-// Kinds of jumps.
+// The kind of jump that calls a function.
 constexpr std::uint32_t kCall = 1;
-constexpr std::uint32_t kReturnFromCall = 2;
 
 constexpr bool isInteger(std::uint32_t operation) {
   return operation >= kFirstInteger && operation <= kLastInteger;

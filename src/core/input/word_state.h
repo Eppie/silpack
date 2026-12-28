@@ -39,8 +39,6 @@ class WordState {
 
   /// The text with every run of tags, line breaks and spaces reduced to one space.
   const Bytes& plainText() const { return plainText_; }
-  /// The last eight bytes of plainText().
-  std::uint64_t lastPlainBytes() const { return lastPlainBytes_; }
 
  private:
   void finishWord();
@@ -59,7 +57,6 @@ class WordState {
   std::uint64_t firstWordOfLine_ = 0;
 
   Bytes plainText_;
-  std::uint64_t lastPlainBytes_ = 0;
 };
 
 }  // namespace silpack
