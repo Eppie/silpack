@@ -87,6 +87,19 @@ void addRows(std::span<const float> factors, const float* matrix, std::size_t st
   for (; j < factors.size(); ++j) addScaled(factors[j], matrix + j * stride, y, count);
 }
 
+// After every step, the outputs learn and then make a forecast. Both times, each thread takes the same
+// groups of rows, so that it finds most of the weights in its own cache. Values next to each other are
+// often likely at the same time, so the groups take turns, a few rows at a time.
+constexpr std::size_t kGroups = 4;
+constexpr std::size_t kRun = 4;
+
+/// Calls use(rows) for each run of rows that the group has.
+template <typename Use>
+void forEachRun(std::size_t group, std::size_t rows, const Use& use) {
+  for (std::size_t begin = group * kRun; begin < rows; begin += kGroups * kRun)
+    use(Range{begin, std::min(begin + kRun, rows)});
+}
+
 float gate(float input) { return logistic(std::clamp(input, -kMaxInput, kMaxInput)); }
 
 // Numbers that look random, but are always the same.
@@ -257,42 +270,65 @@ std::span<const float> SequenceNetwork::forecast(std::size_t output) {
   lastOutput_ = output;
   const Output& o = outputs_[output];
   float* const p = chances_.data();
+  // Each group first puts its results next to each other, so that threads do not write to the same
+  // cache lines.
+  const std::size_t room = (o.values / (kGroups * kRun) + 1) * kRun + kCacheLine / sizeof(float);
+  groupScores_.resize(std::max(groupScores_.size(), kGroups * room));
   myTeam().run(timeOf(o.values * cells_), [&](std::size_t share, std::size_t shares) {
-    const auto [begin, end] = shareOf(o.values, share, shares, 32);
-    // Reuse each load of the recurrent state across four output rows.
-    std::size_t at = begin;
-    for (; at + 4 <= end; at += 4) {
-      const float* row = o.weights.data() + at * cells_;
-      const auto scores =
-          dotProducts<4>({row, row + cells_, row + 2 * cells_, row + 3 * cells_}, state_.data(), cells_);
-      for (std::size_t i = 0; i < 4; ++i) p[at + i] = scores[i] + o.biases[at + i];
+    const Range groups = shareOf(kGroups, share, shares);
+    for (std::size_t group = groups.begin; group < groups.end; ++group) {
+      float* scores = &groupScores_[group * room];
+      forEachRun(group, o.values, [&](Range rows) {
+        const float* row = &o.weights[rows.begin * cells_];
+        if (rows.end - rows.begin == kRun) {
+          // Reuse each load of the recurrent state across four output rows.
+          const auto sums = dotProducts<kRun>({row, row + cells_, row + 2 * cells_, row + 3 * cells_},
+                                              state_.data(), cells_);
+          std::copy(sums.begin(), sums.end(), scores);
+        } else {
+          for (std::size_t i = rows.begin; i < rows.end; ++i, row += cells_)
+            scores[i - rows.begin] = dotProducts<1>({row}, state_.data(), cells_)[0];
+        }
+        for (std::size_t i = rows.begin; i < rows.end; ++i) *scores++ += o.biases[i];
+      });
     }
-    for (; at < end; ++at)
-      p[at] = dotProducts<1>({&o.weights[at * cells_]}, state_.data(), cells_)[0] + o.biases[at];
   });
+  for (std::size_t group = 0; group < kGroups; ++group) {
+    const float* scores = &groupScores_[group * room];
+    forEachRun(group, o.values, [&](Range rows) {
+      for (std::size_t i = rows.begin; i < rows.end; ++i) p[i] = *scores++;
+    });
+  }
   toChances({p, o.values}, kLogitRange);
   return {p, o.values};
 }
 
 void SequenceNetwork::learn(std::uint32_t value) {
   Output& o = outputs_[lastOutput_];
-  std::fill(outputError_.begin(), outputError_.end(), 0.0f);
   const auto errorOf = [&](std::size_t i) { return (i == value ? 1.0f : 0.0f) - chances_[i]; };
   std::size_t rows = 0;
   for (std::size_t i = 0; i < o.values; ++i) rows += std::abs(errorOf(i)) >= kMinError;
+  // Each group adds up the errors of the cells separately. The groups are always the same, so the
+  // result does not depend on the number of threads.
+  groupErrors_.resize(kGroups * cells_);
   myTeam().run(timeOf(rows * cells_ * 3), [&](std::size_t share, std::size_t shares) {
-    const Range some = shareOf(cells_, share, shares, 32);
-    for (std::size_t i = 0; i < o.values; ++i) {
-      const float error = errorOf(i);
-      if (std::abs(error) < kMinError) continue;
-      learnRow(error, outputRate_, &state_[some.begin], &o.weights[i * cells_ + some.begin],
-               &outputError_[some.begin], some.end - some.begin);
+    const Range groups = shareOf(kGroups, share, shares);
+    for (std::size_t group = groups.begin; group < groups.end; ++group) {
+      float* const cellErrors = &groupErrors_[group * cells_];
+      std::fill_n(cellErrors, cells_, 0.0f);
+      forEachRun(group, o.values, [&](Range some) {
+        for (std::size_t i = some.begin; i < some.end; ++i) {
+          const float error = errorOf(i);
+          if (std::abs(error) < kMinError) continue;
+          learnRow(error, outputRate_, state_.data(), &o.weights[i * cells_], cellErrors, cells_);
+          o.biases[i] += error * outputRate_;
+        }
+      });
     }
   });
-  for (std::size_t i = 0; i < o.values; ++i) {
-    if (std::abs(errorOf(i)) >= kMinError) o.biases[i] += errorOf(i) * outputRate_;
-  }
-  if (stepsMade_ > 0) addScaled(1.0f, outputError_.data(), steps_[stepsMade_ - 1].error.data(), cells_);
+  if (stepsMade_ == 0) return;
+  for (std::size_t group = 0; group < kGroups; ++group)
+    addScaled(1.0f, &groupErrors_[group * cells_], steps_[stepsMade_ - 1].error.data(), cells_);
 }
 
 std::span<const float> SequenceNetwork::forecastAmong(std::span<const std::uint32_t> items) {
@@ -342,17 +378,18 @@ void SequenceNetwork::learnFromSteps() {
 }
 
 void SequenceNetwork::collectGradients() {
-  AlignedVector<float> error(cells_);
+  backError_.assign(cells_, 0.0f);
   // Propagating errors uses the weights, not their accumulated gradients.
   // Keep a few steps of input gradients and update the large recurrent
   // matrix in batches, still adding in reverse chronological order.
   const std::size_t stride = 3 * cells_;
-  AlignedVector<float> inputs(kRows * stride);
+  inputGradients_.resize(kRows * stride);
+  float* const inputs = inputGradients_.data();
   std::size_t stepsLeft = finishedSteps_.size();
   while (stepsLeft > 0) {
     const auto count = std::min(kRows, stepsLeft);
     for (std::size_t s = 0; s < count; ++s)
-      goBack(finishedSteps_[stepsLeft - 1 - s], error, inputs.data() + s * stride);
+      goBack(finishedSteps_[stepsLeft - 1 - s], backError_, inputs + s * stride);
     myTeam().run(timeOf(count * 3 * cells_ * cells_), [&](std::size_t share, std::size_t shares) {
       const Range some = shareOf(cells_, share, shares);
       for (std::size_t i = some.begin; i < some.end; ++i) {
@@ -363,8 +400,8 @@ void SequenceNetwork::collectGradients() {
           kept[s] = step.kept[i];
         }
         float* row = fromCells_.gradients.data() + i * stride;
-        addRows(std::span(before).first(count), inputs.data(), stride, row, 2 * cells_);
-        addRows(std::span(kept).first(count), inputs.data() + 2 * cells_, stride, row + 2 * cells_, cells_);
+        addRows(std::span(before).first(count), inputs, stride, row, 2 * cells_);
+        addRows(std::span(kept).first(count), inputs + 2 * cells_, stride, row + 2 * cells_, cells_);
       }
     });
     stepsLeft -= count;

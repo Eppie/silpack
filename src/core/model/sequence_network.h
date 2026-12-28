@@ -129,6 +129,11 @@ class SequenceNetwork {
   AlignedVector<float> input_;
   AlignedVector<float> chances_;
   AlignedVector<float> outputError_;
+  AlignedVector<float> groupScores_;
+  AlignedVector<float> groupErrors_;
+  // For collectGradients().
+  AlignedVector<float> backError_;
+  AlignedVector<float> inputGradients_;
   std::size_t lastOutput_ = 0;
   float averagesFade_ = 1.0f;
   float squaresFade_ = 1.0f;
