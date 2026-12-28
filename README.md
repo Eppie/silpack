@@ -138,9 +138,10 @@ cmake --build build --target verify_archives  # complete corpus
 CMake looks for corpus files in the parent directory by default. Set
 `-DCORPUS_DIR=/path/to/silesia` at configure time to use another directory.
 
-The larger models use several gigabytes of memory per file. Webster trains several workers
-in parallel and used about 49 GB in the measured run. Run the corpus tests one at a time
-on a machine with enough memory.
+Most files keep four or more cores busy. `osdb` and `sao` need only one. The number of cores
+changes how long a file takes, but not the archive. The larger models use several gigabytes
+of memory per file. Webster trains several workers in parallel and used about 49 GB in the
+measured run. Run the corpus tests one at a time on a machine with enough memory.
 
 With one archive per input in the corpus directory, this Bash or Zsh command
 counts the compressed bytes without running the codec.
@@ -178,12 +179,13 @@ treatment.
 | `text/` | Code, markup and PDF text state shared by Mozilla and Samba |
 | `deflate/` | Raw DEFLATE blocks and match finding shared by the ZIP, PNG and zlib readers |
 | `gif/` | GIF frames, data blocks and LZW shared by Mozilla and Samba |
-| `memory.h` | Aligned arrays, and large pages for large tables |
-| `progress.h` | Counts finished work, for the display of `-v` |
-| `assistant.h` | A thread that does a job while its owner goes on |
-| `parallel.h` | Worker pools, independent loops, synchronized teams and producer/consumer tasks |
-| `team.h` | Threads that split work of a few microseconds, such as one step of a model |
 | `x86/` | Instruction decoding |
+| `team` | The few threads that share a step of a model, which takes microseconds |
+| `parallel` | Threads for larger work: worker pools, independent loops, cooperating tasks and producer/consumer tasks |
+| `assistant` | A thread that does a job while its owner goes on |
+| `memory` | Aligned arrays, and large pages for large tables |
+| `progress` | Counts finished work, for the display of `-v` |
+| `bytes.h`, `hash.h` | The type for a series of bytes, and hash functions |
 
 A context boils everything known about the input down to one number. Positions with the same
 number share statistics. Every file gets the contexts in `shared_contexts`. Those in
@@ -197,18 +199,35 @@ number share statistics. Every file gets the contexts in `shared_contexts`. Thos
 2. A layer of `Mixer`s blends all of that. Each has many sets of weights, and picks one by
    a different `Aspect` of the situation, such as the last byte or the column.
 3. A second layer blends the results of the first, and is averaged.
-4. Four `Refiner`s correct the outcome from past experience, and a last mixer weighs their
-   opinions.
+4. Four `Refiner`s, and any that the file model adds, correct the outcome from past
+   experience. A last mixer weighs their opinions.
 
 File models can also give a probability for every possible next byte. The mixer sees how
 much probability each side of a bit has among the bytes still possible. `SequenceNetwork`
 learns these forecasts with gated recurrent units. For Reymont, `TextForecast` gives the
 network the current word, the previous word and information about the surrounding text.
-Both directions start with the same parameters and train on the symbols as they go.
+Both directions start with the same parameters and train on the symbols as they go. At the
+end of each training window, the network goes back through its steps to find out how the
+weights should change. It adds up the changes to the recurrent weights in batches of eight
+steps, always in the same order, which reduces memory traffic. The new weights come into use
+one window later, so another thread can work them out in the meantime.
 `ReviewNetwork` revisits short passages of the decoded prefix between training windows.
-The network keeps separate state for those passages and shares the learned weights.
-It accumulates gradients for the recurrent weights in batches of eight steps, keeping
-the order of additions the same. This reduces memory traffic during training.
+It keeps separate state for those passages and shares the learned weights.
+
+The models in `symbols/` predict one symbol at a time, bit by bit. `SymbolModel` blends a few
+contexts. `FieldModel` and `BlendedSymbolModel` also take guesses at the symbol, and forecasts
+with a probability for each of its values:
+
+- **`ChanceTree`** (`model/chance_tree.h`) adds up a forecast once per symbol, for every
+  prefix of its bits. The chance of the next bit then follows from two of these sums.
+- **`LogitCorrection`** (`model/logit_correction.h`) learns how much to add to a forecast. Each
+  clue about the symbol has a say after every prefix. All of them are trained together, so a
+  clue that tells nothing new receives little weight.
+- **`ValueHistory`** compares a forecast with the values that followed the same clues before.
+- **`CandidateScorer`** judges a list of values by the features of each.
+
+Each group of 16 clues and each feature has a table of its own, so several threads can look
+them up and train them at the same time.
 
 ### Adding a file
 
@@ -235,20 +254,25 @@ storage. Use `NumberModel::codeBounded` for counts with an upper bound, and
 call `finish()` on every nested arithmetic stream after its final symbol.
 
 For independent jobs use `parallelFor` and store results by index. For repeated
-batches reuse a `WorkerPool`. Limits apply to each loop individually. Use
-`runTogether` for a fixed team that needs to synchronize at barriers. Each
-participant must release its peers on failure. Use `pipeline` when the consumer
-can process one result while the producer works on the next.
+batches reuse a `WorkerPool`. The calling thread takes part, and between batches the others
+watch for the next one for a while before they sleep. Limits apply to each loop
+individually. Use `runTogether` for tasks that need to synchronize at barriers: each gets a
+thread of its own, and must release its peers on failure. Use `startTask` for work that
+overlaps its caller, and `pipeline` when the consumer can process one result while the
+producer works on the next.
 
 Within a model, `myTeam().run` splits a step that takes only a few microseconds, such as
 updating the contexts of a `BlendedPredictor`. Give it an estimate of the time that one
-thread needs, so that small steps are not split. The helper threads keep watching for the
-next step, so they occupy their cores. The result must not depend on how many threads there
-are, or other computers could not decode the archive.
+thread needs: a share has to be worth 400 nanoseconds, so small steps are not split. Every
+thread that calls this has a `Team` of its own, with up to four threads including itself. The
+fast cores that no thread is busy on are divided among the teams, so each gets more help as
+others finish. The helpers watch for the next step, and go to sleep when none comes for a
+while. The result must not depend on the number of shares, or other computers could not decode
+the archive.
 
-A `SequenceNetwork` leaves its training to an `Assistant`. The new weights come into use one
-training window later, however long the training takes, so this does not depend on the
-computer either.
+A `SequenceNetwork` leaves its training to an `Assistant`, unless the network is so small
+that its own thread can do it quickly. Either way, the new weights come into use one training
+window later, however long the training takes, so this does not depend on the computer either.
 
 ### `xml`
 
@@ -270,7 +294,8 @@ and words, and knows some particular files:
 
 ### `dickens`
 
-`dickens` is a series of novels by Charles Dickens, as plain text from Project Gutenberg.
+`dickens` is 14 texts by Charles Dickens, as plain text from Project Gutenberg: novels,
+stories, a travel book and a history of England.
 `dickens_format.cpp` rewrites the text before the core sees it:
 
 - **`line_wrap`** joins the lines of each paragraph. `WrapCoder` codes where the line breaks
@@ -279,6 +304,7 @@ and words, and knows some particular files:
   `classifyWords()` groups words by their neighbors and the punctuation between phrases.
   It accounts for the cost of scoring every word in a class on each occurrence.
   Classes with similar predecessors get codes with common binary prefixes.
+  The 58 most common words have a code of their own.
   Words seen twice have their own class. Words used only once share a code followed
   by their spelling and never enter the list of candidates for later words.
   A capital at the start of a word becomes a mark before it.
@@ -309,9 +335,11 @@ inside, and codes each kind of content in a stream of its own:
   Recent fields help correct the forecast as each bit becomes known.
   `branches.cpp` tracks call targets and branch labels. `GlobalSlots` learns which
   slots in the global offset table an instruction can refer to.
-- **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names. The linker
-  sorted the relocations with an old, unstable quicksort. `findLinkOrder()` searches for the
-  order they had before, which is much easier to predict, and sorting again restores the file.
+- **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names and the
+  relocations. In 122 of the 134 programs and libraries, the linker sorted the relocations
+  with an old, unstable quicksort. `findLinkOrder()` searches for the order they had before,
+  which is much easier to predict, and sorting again restores the file. For 94 of
+  them it finds the exact order. The others need corrections, which are stored.
   For difficult tables the encoder uses the sections that pointers refer to and
   fits the first two levels of the sort before comparing the complete order.
 - **Stack restoration records** describe the space each function reserved on entry
@@ -325,10 +353,11 @@ inside, and codes each kind of content in a stream of its own:
   `readTypeLibrary()` drops all positions, since they follow from the rest. `InterfaceIdCoder`
   finds most of the random-looking ids among the constants of the programs.
 - **`PictureCoder`** codes GIF pictures as pixels. `packGif()` repeats the choices of the
-  original encoder, so the same bytes come out.
-- **PNG images** with reproducible Deflate streams are unpacked and unfiltered.
-  Storing the row filters separately lets similar icons share pixel patterns.
-  Other images stay in their original form.
+  original encoder, so the same bytes come out. In 11 of the 876 pictures, a frame that it
+  cannot repeat stays compressed.
+- **PNG images** with reproducible Deflate streams are unpacked and unfiltered, which is
+  possible for 62 of the 65. Storing the row filters separately lets similar icons share
+  pixel patterns. Other images stay in their original form.
 - **`CharsetCoder`** uses the reverse mapping to reconstruct character conversion tables.
   Missing entries in one Chinese character grid predict its extension.
   Character frequencies are stored as the order of characters by rank, using an earlier
@@ -337,7 +366,8 @@ inside, and codes each kind of content in a stream of its own:
 
 Some streams start with an example to learn from. For the names of symbols, `namesOfMethods()`
 writes the methods of all interfaces the way a C++ compiler would. For the constants of programs,
-`listWords()` collects the strings and words of the text. The data learns from the constants.
+`listWords()` collects the strings and words of the text, and `reverseGrids()` turns the
+character conversion tables in the data around. The data learns from the constants.
 
 Anything that cannot be rebuilt exactly is coded as plain bytes.
 
@@ -354,17 +384,18 @@ the header. `SliceCoder` codes the pixels one by one:
   scanner waves at each displacement, then applies the interpolation weights. Three forecasts
   include a squared correlation term for the way noise affects the magnitude of a weak signal.
 - **`LocalLeastSquares`** improves these forecasts with the weights that would have worked best
-  nearby, and at the same place in earlier slices. Five of these run side by side, with 12 to 80
-  neighbors.
+  nearby. Five of these run side by side, with 12 to 80 neighbors. All but the smallest also
+  look at the same place in earlier slices.
 - **`PixelNetwork`** is a small neural network that sees the neighbors, the forecasts, how wrong
   forecasts were nearby, and how the pixel was interpolated. It keeps learning from the pixels
-  so far, in the background. Almost half of the scan is noise, where weighted sums are not
-  enough.
+  so far, in the background. More than a third of the scan is noise around the head, where
+  weighted sums are not enough.
 - **`NoiseNetwork`** learns the distribution of background pixels from synthetic scans.
-  The encoder and decoder simulate the same scanner locally. Each of the 14,500
-  training steps processes nine tiles in parallel and combines their gradients
-  in a fixed order before updating the network. The network sees magnitudes and their squared
-  deviations. It refines a Rayleigh distribution by assigning scores to neighboring gray levels.
+  The encoder and decoder simulate the same scanner locally. In each of the 14,500
+  training steps, nine tiles go through the network together, one layer after the other.
+  All fast cores share the work, and any number of them gives the same network. It sees
+  magnitudes and their squared deviations, and refines a Rayleigh distribution by assigning
+  scores to neighboring gray levels.
   During coding it computes only the states needed for predictions in dark areas.
 - **`SplitModel`** blends all of these. A pixel is coded by splitting the range of possible
   values in two, again and again, where the network finds both sides about equally likely.
@@ -415,8 +446,10 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
 - **Instructions** are coded field by field: opcode, registers, then numbers. `Machine` follows
   what each register and stack slot holds, so the models know what is waiting to be used.
   Instructions with similar addressing modes share predictions for register selection.
-- **Calls** name a function instead of an address. Functions are numbered as they are first
-  mentioned, and one that lies ahead gets its address when the code reaches it.
+- **Calls** name a function instead of an address. A function gets its number when something
+  first mentions it, or when the code reaches it if that comes first. One that lies ahead gets
+  its address later. Functions imported from other libraries have a range of numbers of their
+  own, since it is easy to predict whether one is called.
   `CandidateScorer` judges each function that may be called by features such as how recently
   it was used. A second score learns how the features work together by comparing all the
   candidates for the same field.
@@ -459,15 +492,16 @@ file apart into the text, its layout, and the rest:
 
 - **Text** is one paragraph after another, without line breaks, hyphens at line ends, or numbers.
   It is most of what has to be stored. `TextModel` learns from Polish word endings, dialogue
-  and repeated words, including words that have appeared only recently. A second
-  character network revisits earlier passages to learn spelling without word hints.
-  Both recurrent networks use 224 cells.
+  and repeated words, including words that have appeared only recently. It has three
+  recurrent networks. One with 144 cells reads letters along with hints about the words. One
+  with 224 cells takes a step per word and forecasts how the next is spelled. Another with
+  224 cells revisits earlier passages to learn spelling without word hints.
   `ValueHistory` adjusts that forecast using the stems and endings of the last five words.
 - **`LayoutCoder`** codes how many lines each page has and where they end, going by how far the
   spaces in a line would have to stretch. It learns which pairs of letters are moved closer
   together or further apart.
 - **Typesetting** gives the numbers. `justify()` stretches the spaces of a line as TeX did, and
-  `Pen` repeats how pdfTeX rounded: each letter has a whole number of units as its width, and
+  `Pen` repeats how pdfTeX rounded: letters and moves are a whole number of units wide, and
   when the error adds up to half a unit, a 1 or -1 makes up for it. Where the file has something
   else, the difference is stored.
 - **The frame** is the rest of the PDF file. The lengths of streams, the table of positions, and
@@ -500,11 +534,13 @@ do not depend on each other, and they are coded at the same time:
 - **Configure scripts** refer to their own line numbers. A patch that shifts those numbers
   can repeat hundreds of changes. The decoder regenerates matching groups of changes from
   the script and their starting line numbers in the two versions.
-- **Code pages** are lists of characters with their names. The names are looked up in the list
-  of all characters that comes with Samba. `CodePageCoder` picks each character from those not
-  used yet, by where it is relative to the last one, in Unicode and in other code pages.
-- **Pictures** are GIF files, mostly gray screenshots that were scaled down to fit a page. Where
-  possible, the compressor finds the sharp screenshot that a picture was made from:
+- **Code pages** are lists of characters with their names. `CharacterNames` works out the names
+  of Chinese characters, Korean syllables and private characters. The others are looked up in
+  the list of all characters that comes with Samba. `CodePageCoder` picks each character from
+  those not used yet, by where it is relative to the last one, in Unicode and in other code
+  pages.
+- **Pictures** are GIF files. 89 of the 102 are figures of a book, gray screenshots that were
+  scaled down to fit a page. For 57 of these, the compressor finds the sharp screenshot:
   `screenshot_finder` works out where the samples were taken and which few shades there are, and
   `ScreenshotSolver` the pixels. `ScreenshotCoder` stores the screenshot, `render()` scales it down
   again, and only the pixels that differ are corrected. `PictureCoder` predicts each pixel, of
@@ -559,11 +595,11 @@ that came next the last time a word started the same way.
 `SpellingForecast` predicts the next character. `LexicalForecast` learns which letters can
 follow each word prefix. `TopicForecast` links words that appear in the same definitions.
 `GrammarForecast` gives more weight to spellings used in the likely grammatical role of
-the next word. `HeadwordForecast` uses cross-references, alphabetical order and changes
-of ending observed between consecutive headwords.
+the next word.
 
 `HeadingModel` codes the spellings and closing tags of headwords in dictionary order.
-It uses earlier spellings, capitalization and changes of ending to predict each new word.
+It uses earlier spellings and capitalization to predict each new word. `HeadwordForecast`
+adds alphabetical order and the changes of ending observed between consecutive headwords.
 The decoder reads that stream first. Both sides build a prefix tree from the headwords,
 giving smaller weights to possible derived forms such as plurals. `LexiconForecast`
 walks that tree to predict letters in definitions, including references to entries much
@@ -599,7 +635,8 @@ noise. `ImageCoder` predicts each pixel, and how far off that may be, from those
   row they add up. Without them, the pixels are easier to predict.
 - **`Stage`** improves an estimate of the pixel. Its experts learn from pixels nearby, from
   those of similar brightness, or with a small neural network, and it blends what they say. Four
-  stages follow each other, and each sees the predictions of the earlier ones.
+  stages follow each other, and each sees the predictions of the earlier ones. After each row,
+  several threads find the new weights for the experts that use weighted sums.
 - **`Calibration`** learns from recently decoded pixels when to shift the prediction and
   when to widen or narrow its error distribution. The model predicts with an
   average of its weights over roughly 100 batches, reducing the effect of random
@@ -621,5 +658,5 @@ systems. The build keeps the compiler from fusing multiplications and additions 
 
 `docs/index.html` explains the shared core and how each of the 12 files is compressed, with
 examples from the files themselves. Open it in a browser; it needs no network. Add a file name
-to link to its section, such as `docs/index.html#sao`. Its measurements are from before the core
-used several threads for each file, which changed the sizes slightly.
+to link to its section, such as `docs/index.html#sao`. Its sizes and costs are those of
+revision 53c0007.
