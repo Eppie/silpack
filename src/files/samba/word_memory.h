@@ -12,9 +12,9 @@
 #include "core/bytes.h"
 #include "core/hash.h"
 #include "core/model/logistic.h"
+#include "core/text/text_state.h"
 #include "files/samba/forecast_correction.h"
 #include "files/samba/scope_forecast.h"
-#include "files/samba/text_state.h"
 
 namespace silpack::samba {
 
@@ -93,7 +93,7 @@ class WordMemory {
     enabled_ = false;
   }
 
-  void prepare(const TextState& state, const ScopeForecast& scope) {
+  void prepare(const text::TextState& state, const ScopeForecast& scope) {
     const auto& code = state.code();
     const auto& bytes = state.history().bytes();
     const auto shape = code.shape() & 0xffff;
@@ -186,7 +186,7 @@ class WordMemory {
     for (auto& group : groups_) group.mass /= total;
     escape_ = 1.0f / total;
   }
-  void finish(const TextState& state, const ScopeForecast& scope) {
+  void finish(const text::TextState& state, const ScopeForecast& scope) {
     // Each surviving occurrence supplies its share of the probability of
     // the word. The network can also spell the word directly. The gradient
     // for a list score is its posterior share minus its prior share.
@@ -278,14 +278,14 @@ class WordMemory {
 
  public:
   Chances chances() const { return ready_ ? Chances(chances_) : Chances(kNeutralOdds); }
-  void next(const TextState& state, Chances base, const ScopeForecast& scope) {
+  void next(const text::TextState& state, Chances base, const ScopeForecast& scope) {
     ready_ = false;
     if (section_ != state.section()) {
       section_ = state.section();
       reset();
       return;
     }
-    if (state.kind() == TextKind::kPdfFrame || state.kind() == TextKind::kPdfPage) return;
+    if (state.kind() == text::TextKind::kPdfFrame || state.kind() == text::TextKind::kPdfPage) return;
     const auto& bytes = state.history().bytes();
     const auto c = bytes.back();
     if (letter(c)) {

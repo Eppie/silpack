@@ -7,8 +7,8 @@
 #include <string_view>
 #include <utility>
 
+#include "core/text/pdf_page.h"
 #include "files/samba/deflate.h"
-#include "files/samba/pdf_page.h"
 
 namespace silpack::samba {
 namespace {
@@ -109,7 +109,7 @@ Pdf unpackPdf(ByteView file) {
     position += stream->size;
     pdf.streams.push_back({stream->level, std::move(stream->content)});
   }
-  PdfPage page;
+  text::PdfPage page;
   page.readFonts(asText(pdf.frame));
   for (PdfStream& stream : pdf.streams) stream.content = page.rewrite(stream.content, true);
   return pdf;
@@ -119,7 +119,7 @@ Bytes packPdf(const Pdf& pdf) {
   Bytes file;
   PdfFollower follower;
   auto stream = pdf.streams.begin();
-  PdfPage page;
+  text::PdfPage page;
   page.readFonts(asText(pdf.frame));
   std::string_view rest = asText(pdf.frame);
   while (!rest.empty()) {

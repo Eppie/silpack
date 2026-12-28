@@ -3,9 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <vector>
 
 #include "core/bytes.h"
+#include "core/deflate/deflate.h"
 
 // Taking Deflate data (RFC 1951) apart, and making the very same bytes again from what
 // was in it.
@@ -15,11 +15,7 @@
 // contents and the lengths of the blocks are enough to repeat its work.
 namespace silpack::mozilla {
 
-struct Inflated {
-  Bytes contents;
-  /// The number of literals and matches in each block.
-  std::vector<std::size_t> blockLengths;
-};
+using Inflated = rfc1951::Inflated;
 
 /// Decompresses Deflate data. Returns nothing if it is broken or does not end at the end
 /// of `deflated`.

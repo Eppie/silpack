@@ -1,0 +1,239 @@
+#include "suite.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <numeric>
+#include <string>
+
+#include "files/mozilla/deflate.h"
+#include "files/mozilla/picture_coder.h"
+#include "files/mozilla/png.h"
+#include "files/mr/noise_network.h"
+#include "files/mr/scanner.h"
+#include "files/mr/slice.h"
+#include "files/nci/molecule.h"
+#include "files/osdb/test_table.h"
+#include "files/sao/star.h"
+#include "symbols.h"
+
+namespace tests {
+namespace {
+
+using silpack::Bytes;
+
+// Delaying a noise forecast must give the same states as computing them for
+// every pixel. Exercise both side borders, reuse of ring slots and new slices.
+bool delayedNoise() {
+  using namespace silpack::mr;
+  constexpr std::size_t kWidth = 12;
+  constexpr std::size_t kHeight = 25;
+  Scanner scanner({}, kWidth, kHeight, 2);
+  NoiseNetwork every({}, kWidth, 2, 0);
+  NoiseNetwork some({}, kWidth, 2, 0);
+  for (std::size_t s = 0; s < 2; ++s) {
+    Slice image(kWidth, kHeight);
+    for (std::size_t y = 0; y < kHeight; ++y) {
+      for (std::size_t x = 0; x < kWidth; ++x) {
+        const Origin origin = scanner.findOrigin(s, y, x);
+        float* pixel = image.row(y) + x;
+        every.visit(pixel, y, x, origin);
+        some.visit(pixel, y, x, origin);
+        const auto chances = every.expect();
+        if ((x + y) % 13 == 0 || y + 1 == kHeight) {
+          if (some.expect() != chances) return false;
+        }
+        *pixel = static_cast<float>((y * 17 + x * 11 + s * 23) % 32);
+      }
+    }
+  }
+  return true;
+}
+
+bool scannerFade() {
+  using silpack::mr::Scanner;
+  // Both factors in the fade must be valid even when a row is far from one edge.
+  float previous = 0;
+  for (std::size_t row = 0; row < Scanner::kSide / 2; ++row) {
+    const float strength = Scanner::strengthOfRow(row);
+    if (!(strength >= previous && strength <= 1.0f)) return false;
+    if (strength != Scanner::strengthOfRow(Scanner::kSide - 1 - row)) return false;
+    if (row >= Scanner::kSide / 8 && strength < 0.99f) return false;
+    previous = strength;
+  }
+  return Scanner::strengthOfRow(0) < 0.5f;
+}
+
+/// An alcohol with the given number of hydrogens on its first atom, twice.
+Bytes molecules(int hydrogens, const std::string& smiles, const std::string& registry = {}) {
+  using namespace silpack::nci;
+  Molecule molecule;
+  molecule.atoms = {{.element = 6, .x = 20000}, {.element = 8, .x = 28660, .y = 5000}};
+  molecule.bonds = {{0, 1, 1}};
+  for (int i = 0; i < hydrogens; ++i) {
+    molecule.atoms.push_back({.element = kHydrogen, .x = i * 1000, .y = -i});
+    molecule.bonds.push_back({0, i + 2, 1});
+  }
+  molecule.smiles = smiles;
+  molecule.casNumber = registry;
+  molecule.comment = registry;
+  molecule.hash = 123456;
+  const std::string text = writeRecord(molecule) + writeRecord(molecule);
+  return Bytes(text.begin(), text.end());
+}
+
+Bytes disconnectedRecords() {
+  using namespace silpack::nci;
+  using Kind = PropertyLine::Kind;
+  Molecule molecule;
+  molecule.atoms = {{.element = 7, .x = 20000, .charge = 3},
+                    {.element = kHydrogen, .x = 30000},
+                    {.element = 8, .x = 50000, .charge = 4},
+                    {.element = kHydrogen, .x = 60000}};
+  molecule.bonds = {{0, 1, 1}, {2, 3, 1}};
+  molecule.properties = {{Kind::kCharge, {{0, 1}}}, {Kind::kRadical, {{2, 2}}}};
+  molecule.smiles = "N.O";
+  std::string text = writeRecord(molecule);
+  // An extra charge needs explicit storage. A bond between the parts
+  // prevents coding them separately.
+  molecule.properties.front().entries.push_back({2, -1});
+  text += writeRecord(molecule);
+  molecule.bonds.push_back({0, 2, 1});
+  molecule.smiles = "NO";
+  text += writeRecord(molecule);
+  return Bytes(text.begin(), text.end());
+}
+
+// Exercise the first update of the pixel model and several later batches.
+Bytes radiograph() {
+  constexpr int width = 64;
+  constexpr int height = 48;
+  Bytes data = {0xD0, 0x01, 0x00, 0x10, 0, width, 0, height};
+  data.resize(240);
+  for (int y = 0; y < height; ++y) {
+    for (int x = 0; x < width; ++x) {
+      const int value = (x * 59 + y * 7 + (x * y) % 19) & 4095;
+      data.push_back(static_cast<std::uint8_t>(value));
+      data.push_back(static_cast<std::uint8_t>(value >> 8));
+    }
+  }
+  return data;
+}
+
+Bytes closeStars() {
+  using namespace silpack::sao;
+  Bytes data(kStarSize);
+  data[24] = kStarSize;
+  // Cross the equator in each pair and include more than one batch of motions.
+  for (int i = 0; i < 80; ++i) {
+    Star star;
+    star.rightAscension = 100000 * i;
+    star.declination = -43 - i;
+    star.spectrum = {'F', '5'};
+    // Both sides of the first bit, wraparound and the escape for unusual magnitudes.
+    constexpr std::array<int, 8> magnitudes = {840, 850, 2120, 2130, 2540, 2550, -10, 753};
+    star.magnitude = magnitudes[static_cast<std::size_t>(i) % magnitudes.size()];
+    star.motionRa = {.value = 0, .isMinusZero = true};
+    star.motionDec.value = 40 - i;
+    writeStar(star, data);
+
+    star.rightAscension += 517;
+    star.declination = 31 + i;
+    if (i % 2 == 0) star.spectrum = {'K', '0'};
+    star.motionRa.isMinusZero = false;
+    writeStar(star, data);
+  }
+  // The southern observations use precession. Include the zero-hour wrap.
+  for (int i = 0; i <= 24; ++i) {
+    Star star;
+    star.rightAscension = 3600000 * i;
+    star.declination = -52 * 360000 + i * 180000;
+    star.motionRa.value = 150 - 13 * i;
+    star.motionDec.value = 50 + 4 * i;
+    writeStar(star, data);
+  }
+  return data;
+}
+
+// A three-column grayscale image with one line of each PNG filter type.
+// The surrounding fields need to survive even if the checksums are wrong.
+bool pngFilters() {
+  using namespace silpack;
+  using namespace silpack::mozilla;
+  const Bytes rows = {0, 2, 4, 6, 1, 1, 2, 3, 2, 9, 9, 9, 3, 10, 10, 10, 4, 7, 6, 5};
+  const Bytes pixels = {0, 1, 2, 3, 4, 2, 4, 6, 1, 3, 6, 10, 12, 15, 15, 23, 29, 22, 29, 34};
+  const auto block = deflate({rows, {rows.size()}}, true);
+  Bytes file = {137, 'P', 'N', 'G', 13, 10, 26, 10};
+  file.insert(file.end(), {0, 0, 0, 13, 'I', 'H', 'D', 'R'});
+  file.insert(file.end(), {0, 0, 0, 3, 0, 0, 0, 5, 8, 0, 0, 0, 0, 9, 8, 7, 6});
+  file.insert(file.end(), {0, 0, 0, static_cast<std::uint8_t>(block.size() + 6)});
+  file.insert(file.end(), {'I', 'D', 'A', 'T', 120, 156});
+  const auto start = file.size();
+  file.insert(file.end(), block.begin(), block.end());
+  file.insert(file.end(), {1, 2, 3, 4, 5, 6, 7, 8});
+  auto expanded = expandPng(file);
+  if (!expanded || !std::ranges::equal(ByteView(*expanded).subspan(start, pixels.size()), pixels))
+    return false;
+  expanded->push_back(123);
+  ByteView rest = *expanded;
+  if (restorePng(rest, file.size()) != file || rest.size() != 1 || rest[0] != 123) return false;
+  file[28] = 1;  // interlaced
+  return !expandPng(file);
+}
+
+// The original index must survive even if two palette entries have the
+// same color. Each panel also copies some colors from the one to its left.
+bool paletteRoundTrip() {
+  using namespace silpack;
+  using namespace silpack::mozilla;
+  GifFrame frame{
+      .width = 24,
+      .height = 12,
+      .palette = {0xFFFFFF, 0, 0x0077AA, 0xFFFFFF, 0x444444, GifFrame::kTransparent, 0x441122, 0x777777},
+      .pixels = {}};
+  for (std::size_t y = 0; y < frame.height; ++y)
+    for (std::size_t x = 0; x < frame.width; ++x) {
+      frame.pixels.push_back(static_cast<std::uint8_t>((x % 6 + y + x / 6) % 8));
+    }
+  const auto original = frame;
+  const auto payload = encodeSymbols([&](SymbolCoder& writer) { PictureCoder(writer).code(frame); });
+  if (frame.pixels != original.pixels || frame.palette != original.palette) return false;
+  frame.pixels.clear();
+  decodeSymbols(payload, [&](SymbolCoder& reader) { PictureCoder(reader).code(frame); });
+  return frame.pixels == original.pixels && frame.palette == original.palette;
+}
+
+}  // namespace
+
+void testFormats(Suite& suite) {
+  suite.check(pngFilters(), "PNG filters and original Deflate block");
+  suite.check(paletteRoundTrip(), "duplicate colors in GIF palette");
+  suite.check(scannerFade(), "MR scanner fade");
+  suite.check(delayedNoise(), "MR delayed noise forecast");
+}
+
+void roundTripFormats(Suite& suite) {
+  Bytes records = molecules(3, "CO");
+  suite.roundTrip("molecules", records);
+  suite.roundTrip("fragments and exceptional charge records", disconnectedRecords());
+  suite.roundTrip("molecules with a registry number", molecules(3, "CO", "67-56-1"));
+  suite.roundTrip("largest registry serial", molecules(3, "CO", "999999-99-4"));
+  suite.roundTrip("molecules with a nonstandard check digit", molecules(3, "CO", "67-56-9"));
+  records.pop_back();
+  suite.roundTrip("molecules without the last newline", records);
+  suite.roundTrip("molecules with too many hydrogens", molecules(9, "CO"));
+  suite.roundTrip("molecules with a strange SMILES", molecules(3, "C\x80"));
+
+  silpack::osdb::Recipe recipe;
+  std::iota(recipe.states.begin(), recipe.states.end(), 12345u);
+  std::iota(recipe.addressLengths.begin(), recipe.addressLengths.end(), std::uint8_t{14});
+  for (std::uint8_t& length : recipe.addressLengths) length = std::min<std::uint8_t>(length, 80);
+  const Bytes table = silpack::osdb::makeTable(recipe);
+  suite.roundTrip("database table", table);
+  suite.roundTrip("part of a database table", Bytes(table.begin(), table.begin() + 100001));
+  suite.roundTrip("X-ray calibration across batches", radiograph());
+  suite.roundTrip("close double stars with signed zero motions", closeStars());
+}
+
+}  // namespace tests

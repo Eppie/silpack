@@ -5,11 +5,11 @@
 #include <vector>
 
 #include "core/bytes.h"
+#include "core/text/section.h"
 #include "files/samba/character_names.h"
 #include "files/samba/code_page.h"
 #include "files/samba/gif.h"
 #include "files/samba/pdf.h"
-#include "files/samba/section.h"
 
 namespace silpack::samba {
 
@@ -20,7 +20,7 @@ struct Package {
   Bytes headers;                  // of all files, in the order of the tar
   Bytes text;                     // the contents of most files, and the PDF files unpacked
   std::vector<std::size_t> rewrittenSizes;  // after condensing generated headers and scripts
-  std::vector<Section> sections;  // of the text
+  std::vector<text::Section> sections;      // of the text
   std::vector<Pdf> pdfs;          // in the order in which they are in the text
   std::vector<CodePage> tables;   // files with tables of characters; the first one has their names
   std::vector<Gif> gifs;

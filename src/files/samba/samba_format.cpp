@@ -25,13 +25,13 @@ namespace {
 
 class TextFormat final : public FileFormat {
  public:
-  explicit TextFormat(std::vector<Section> sections) : sections_(std::move(sections)) {}
+  explicit TextFormat(std::vector<text::Section> sections) : sections_(std::move(sections)) {}
   std::unique_ptr<FileModel> makeModel(const History& history) const override {
     return std::make_unique<TextModel>(history, sections_);
   }
 
  private:
-  std::vector<Section> sections_;
+  std::vector<text::Section> sections_;
 };
 
 // Codes symbols and text into one stream, in either direction.
@@ -95,7 +95,7 @@ void codeStart(StreamCoder& coder, Package& package) {
   sizes.codeLength(list.first, 0);
   sizes.codeLength(list.names, 0);
   sizes.codeLength(list.numbers, 0);
-  const TextFormat format({{list.first.size() + list.names.size(), TextKind::kPlain}});
+  const TextFormat format({{list.first.size() + list.names.size(), text::TextKind::kPlain}});
   coder.codeText(list.first, format);
   coder.codeText(list.names, format);
   codeNumbers(coder.symbols(), list);
@@ -123,7 +123,7 @@ void codeTables(StreamCoder& coder, Package& package) {
     sizes.codeLength(page.text, 0);
     text.insert(text.end(), page.text.begin(), page.text.end());
   }
-  coder.codeText(text, TextFormat({{text.size(), TextKind::kPlain}}));
+  coder.codeText(text, TextFormat({{text.size(), text::TextKind::kPlain}}));
   auto next = text.begin();
   for (CodePage& page : package.tables) {
     const auto end = next + static_cast<std::ptrdiff_t>(page.text.size());

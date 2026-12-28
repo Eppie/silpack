@@ -5,12 +5,12 @@
 
 #include "core/contexts/text_contexts.h"
 #include "core/hash.h"
-#include "files/samba/text_contexts.h"
+#include "core/text/text_contexts.h"
 
 namespace silpack::mozilla {
 namespace {
 
-using samba::TextKind;
+using text::TextKind;
 
 TextKind kindOf(std::string_view extension) {
   if (extension == "js" || extension == "css") return TextKind::kCode;
@@ -20,8 +20,8 @@ TextKind kindOf(std::string_view extension) {
   return TextKind::kScript;
 }
 
-std::vector<samba::Section> sections(const std::vector<File*>& files) {
-  std::vector<samba::Section> result;
+std::vector<text::Section> sections(const std::vector<File*>& files) {
+  std::vector<text::Section> result;
   std::size_t end = 0;
   for (const File* file : files) {
     end += file->contents.size();
@@ -33,7 +33,7 @@ std::vector<samba::Section> sections(const std::vector<File*>& files) {
 }  // namespace
 
 TextModel::TextModel(const History& history, const std::vector<File*>& files)
-    : FileModel(history), state_(history, sections(files)) {}
+    : FileModel(history), state_(history, sections(files), text::TextState::IdentifierMatch::kDisabled) {}
 
 std::size_t TextModel::setting() const {
   if (state_.kind() == TextKind::kMarkup)
@@ -43,9 +43,7 @@ std::size_t TextModel::setting() const {
 }
 
 void TextModel::next(std::uint8_t byte) {
-  // Mozilla uses the token history contexts for scripts and stylesheets.
-  // Matching across identifier changes belongs to the Samba source model.
-  state_.next(byte, samba::TextState::IdentifierMatch::kDisabled);
+  state_.next(byte);
   words_.next(state_, setting());
   const auto& code = state_.code();
   const auto shortHash = [](std::uint64_t n) { return static_cast<std::uint32_t>(hashOf({n}) >> 53); };
@@ -56,7 +54,7 @@ void TextModel::next(std::uint8_t byte) {
 }
 
 std::vector<Context> TextModel::contexts() const {
-  auto contexts = samba::textContexts(state_);
+  auto contexts = text::contexts(state_);
   bindContexts(textContexts().subspan(8), state_.words(), contexts);
   const auto& code = state_.code();
   contexts.push_back(

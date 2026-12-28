@@ -1,24 +1,24 @@
-#include "files/samba/text_state.h"
+#include "core/text/text_state.h"
 
 #include <string_view>
 #include <utility>
 
-namespace silpack::samba {
+namespace silpack::text {
 namespace {
 
 bool isLetter(std::uint8_t byte) { return (byte | 0x20) >= 'a' && (byte | 0x20) <= 'z'; }
 
 }  // namespace
 
-TextState::TextState(const History& history, std::vector<Section> sections)
-    : history_(history), sections_(std::move(sections)) {
+TextState::TextState(const History& history, std::vector<Section> sections, IdentifierMatch match)
+    : history_(history), sections_(std::move(sections)), identifierMatch_(match) {
   if (!sections_.empty()) kind_ = sections_[0].kind;
 }
 
-void TextState::next(std::uint8_t byte, IdentifierMatch match) {
+void TextState::next(std::uint8_t byte) {
   const bool wasText = isText();
   code_.next(history_.bytes());
-  if (match == IdentifierMatch::kEnabled && (kind_ == TextKind::kCode || kind_ == TextKind::kScript))
+  if (identifierMatch_ == IdentifierMatch::kEnabled && (kind_ == TextKind::kCode || kind_ == TextKind::kScript))
     tokenMatch_.next(history_.bytes());
   if (kind_ == TextKind::kMarkup) markup_.next(byte);
   if (kind_ == TextKind::kPdfPage) page_.next(byte);
@@ -97,4 +97,4 @@ void TextState::feedLetters(std::uint8_t byte, bool wasText) {
   }
 }
 
-}  // namespace silpack::samba
+}  // namespace silpack::text

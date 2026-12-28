@@ -8,8 +8,8 @@
 
 #include "core/hash.h"
 #include "core/model/prefix_network.h"
+#include "core/text/text_state.h"
 #include "files/samba/scope_forecast.h"
-#include "files/samba/text_state.h"
 #include "files/samba/word_memory.h"
 
 namespace silpack::samba {
@@ -20,7 +20,7 @@ namespace silpack::samba {
 // letters at each prefix of the name. It also sees words in the manuals.
 class NameForecast {
  public:
-  void next(std::uint8_t byte, const TextState& state) {
+  void next(std::uint8_t byte, const text::TextState& state) {
     spell(byte, state);
     words_.next(state, chances(), scope_);
   }
@@ -28,12 +28,12 @@ class NameForecast {
   std::span<const float> wordChances() const { return words_.chances(); }
 
  private:
-  void spell(std::uint8_t byte, const TextState& state) {
-    // The layout of the PDF is handled by PdfPage, and the words have
+  void spell(std::uint8_t byte, const text::TextState& state) {
+    // The layout of the PDF is handled by text::PdfPage, and the words have
     // already occurred in another version of the manual.
-    hidden_ = state.kind() == TextKind::kPdfPage || state.kind() == TextKind::kPdfFrame;
+    hidden_ = state.kind() == text::TextKind::kPdfPage || state.kind() == text::TextKind::kPdfFrame;
     // On a section change this byte still belongs to the previous file.
-    const bool parse = state.kind() == TextKind::kCode && state.section() == section_;
+    const bool parse = state.kind() == text::TextKind::kCode && state.section() == section_;
     if (section_ != state.section()) {
       scope_.reset();
       section_ = state.section();

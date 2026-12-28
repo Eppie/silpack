@@ -8,7 +8,7 @@
 
 #include "core/bytes.h"
 
-namespace silpack::samba {
+namespace silpack::text {
 
 // Follows source code, mostly in C: its tokens, brackets and lines. Good guesses are more
 // important than getting everything right, so there is no real parser here.
@@ -136,4 +136,4 @@ class CodeState {
   Expected likeSimilarLine_;
 };
 
-}  // namespace silpack::samba
+}  // namespace silpack::text

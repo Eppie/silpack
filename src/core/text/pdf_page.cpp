@@ -1,4 +1,4 @@
-#include "files/samba/pdf_page.h"
+#include "core/text/pdf_page.h"
 
 #include <algorithm>
 #include <charconv>
@@ -6,7 +6,7 @@
 
 #include "core/hash.h"
 
-namespace silpack::samba {
+namespace silpack::text {
 namespace {
 
 /// A number such as -13.56, without an exponent.
@@ -237,4 +237,4 @@ char PdfPage::guessNewLine() const {
   return line_.size() < move.size() ? move[line_.size()] : '\n';
 }
 
-}  // namespace silpack::samba
+}  // namespace silpack::text

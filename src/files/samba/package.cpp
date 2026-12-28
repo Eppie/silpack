@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <initializer_list>
 #include <map>
 #include <string>
 #include <string_view>
@@ -136,19 +137,37 @@ class GeneratedFiles {
   std::map<std::string_view, std::string> files_;
 };
 
+text::TextKind textKindOf(std::string_view fileName) {
+  const std::string_view name = fileName.substr(fileName.rfind('/') + 1);
+  const auto endsWith = [&](std::initializer_list<std::string_view> endings) {
+    for (const std::string_view ending : endings) {
+      if (name.ends_with(ending)) return true;
+    }
+    return false;
+  };
+  if (endsWith({".c", ".h", ".idl", ".struct", ".y", ".awk", ".pl", ".exp"})) return text::TextKind::kCode;
+  if (endsWith({".html", ".sgml", ".dtd", ".mod", ".ent", ".dcl", ".dsl"})) return text::TextKind::kMarkup;
+  if (endsWith({".1", ".5", ".7", ".8"})) return text::TextKind::kManual;
+  if (endsWith({".tex"})) return text::TextKind::kTex;
+  if (endsWith({".txt", ".doc"})) return text::TextKind::kPlain;
+  if (fileName.find("docs/") != std::string_view::npos && name.find('.') == std::string_view::npos)
+    return text::TextKind::kPlain;
+  return text::TextKind::kScript;
+}
+
 /// Where in the text a file belongs. The manuals come first. Those that are there in several
 /// versions have similar names, so they are sorted by name; the version that is easiest to
 /// learn from comes first.
 std::tuple<int, std::string> placeInText(const File& file) {
-  const TextKind kind = textKindOf(file.name);
+  const text::TextKind kind = textKindOf(file.name);
   if (contains(file.name, "/dbsgml/")) return {0, ""};
   if (contains(file.name, "/using_samba/")) return {1, ""};
   if (file.name.ends_with("/kurs.tex")) return {2, ""};
   if (file.name.ends_with("/kurs.pdf")) return {3, ""};
   if (isPdf(file)) return {5, ""};
-  if (kind == TextKind::kCode) return {contains(file.name, "/include/") ? 8 : 7, ""};
+  if (kind == text::TextKind::kCode) return {contains(file.name, "/include/") ? 8 : 7, ""};
   if (isPatch(file)) return {6, "patch"};  // after the script it describes
-  if (kind == TextKind::kScript && !contains(file.name, "/docs/")) return {6, ""};
+  if (kind == text::TextKind::kScript && !contains(file.name, "/docs/")) return {6, ""};
   std::string name(file.name.substr(file.name.rfind('/') + 1));
   name.resize(std::min(name.find('.'), name.size()));
   for (char& c : name) {
@@ -280,7 +299,7 @@ Bytes packUp(const Package& package, std::size_t size) {
 void planText(Package& package) {
   const FileLists files = sortFiles(package.headers);
   std::size_t end = 0;
-  const auto add = [&](std::size_t size, TextKind kind) {
+  const auto add = [&](std::size_t size, text::TextKind kind) {
     end += size;
     if (size > 0) package.sections.push_back({end, kind});
   };
@@ -291,8 +310,8 @@ void planText(Package& package) {
       add(rewritten(file) ? *rewrittenSize++ : file.size, textKindOf(file.name));
       continue;
     }
-    add(pdf->frame.size(), TextKind::kPdfFrame);
-    for (const PdfStream& stream : pdf->streams) add(stream.content.size(), TextKind::kPdfPage);
+    add(pdf->frame.size(), text::TextKind::kPdfFrame);
+    for (const PdfStream& stream : pdf->streams) add(stream.content.size(), text::TextKind::kPdfPage);
     ++pdf;
   }
   package.text.resize(end);
@@ -308,7 +327,7 @@ void readPdfs(Package& package) {
     std::copy_n(package.text.begin() + static_cast<std::ptrdiff_t>(start), part.size(), part.begin());
   };
   for (Pdf& pdf : package.pdfs) {
-    while (package.sections[section].kind != TextKind::kPdfFrame) ++section;
+    while (package.sections[section].kind != text::TextKind::kPdfFrame) ++section;
     read(pdf.frame);
     for (PdfStream& stream : pdf.streams) read(stream.content);
   }

@@ -1,9 +1,8 @@
 #pragma once
 
 #include <cstddef>
-#include <string_view>
 
-namespace silpack::samba {
+namespace silpack::text {
 
 // What kind of text a file is, which decides how to model it.
 enum class TextKind {
@@ -17,12 +16,10 @@ enum class TextKind {
   kPdfPage,
 };
 
-TextKind textKindOf(std::string_view fileName);
-
 // A piece of the text, such as a file.
 struct Section {
   std::size_t end = 0;  // in the text
   TextKind kind = TextKind::kPlain;
 };
 
-}  // namespace silpack::samba
+}  // namespace silpack::text

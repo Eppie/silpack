@@ -5,9 +5,9 @@
 #include <cstdint>
 #include <span>
 
+#include "core/text/text_state.h"
 #include "files/mozilla/field_match.h"
 #include "files/mozilla/field_scores.h"
-#include "files/samba/text_state.h"
 
 namespace silpack::mozilla {
 
@@ -16,12 +16,12 @@ namespace silpack::mozilla {
 // seeing another such name, so the mixers decide when to use it.
 class IdentifierForecast {
  public:
-  void next(const samba::TextState& state, std::size_t setting);
+  void next(const text::TextState& state, std::size_t setting);
   std::span<const float> chances() const { return chances_; }
   std::uint64_t part(std::size_t age) const { return parts_[age]; }
 
  private:
-  void choose(const samba::TextState& state, std::size_t setting);
+  void choose(const text::TextState& state, std::size_t setting);
   void remember(std::size_t end, std::uint8_t delimiter);
 
   static constexpr std::size_t kCandidates = 32;

@@ -10,7 +10,7 @@
 
 #include "core/bytes.h"
 
-namespace silpack::samba {
+namespace silpack::text {
 
 // Follows the pages of a PDF file, where most of the text looks like this:
 //
@@ -91,4 +91,4 @@ class PdfPage {
   int gap_ = 0;
 };
 
-}  // namespace silpack::samba
+}  // namespace silpack::text

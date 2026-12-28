@@ -7,23 +7,25 @@
 #include "core/input/history.h"
 #include "core/input/letter_match.h"
 #include "core/input/word_state.h"
-#include "files/samba/code_state.h"
-#include "files/samba/markup_state.h"
-#include "files/samba/pdf_page.h"
-#include "files/samba/section.h"
-#include "files/samba/token_match.h"
+#include "core/text/code_state.h"
+#include "core/text/markup_state.h"
+#include "core/text/pdf_page.h"
+#include "core/text/section.h"
+#include "core/text/token_match.h"
 
-namespace silpack::samba {
+namespace silpack::text {
 
-// Everything that the contexts for `samba` may want to know about the text so far.
+// Tracks tokens, markup and visible text across a sequence of files.
 class TextState {
  public:
-  /// `history` must outlive this object.
-  TextState(const History& history, std::vector<Section> sections);
-
+  // Matching across renamed identifiers is a property of the model for this stream.
   enum class IdentifierMatch { kDisabled, kEnabled };
+
+  /// `history` must outlive this object.
+  TextState(const History& history, std::vector<Section> sections, IdentifierMatch match);
+
   /// Takes in the byte that the history just took in.
-  void next(std::uint8_t byte, IdentifierMatch match = IdentifierMatch::kEnabled);
+  void next(std::uint8_t byte);
 
   const History& history() const { return history_; }
   const TokenMatch& tokenMatch() const { return tokenMatch_; }
@@ -50,6 +52,7 @@ class TextState {
 
   const History& history_;
   std::vector<Section> sections_;
+  IdentifierMatch identifierMatch_;
   std::size_t section_ = 0;
   std::size_t sectionStart_ = 0;
   std::size_t linesBefore_ = 0;
@@ -66,4 +69,4 @@ class TextState {
   bool insideCommand_ = false;
 };
 
-}  // namespace silpack::samba
+}  // namespace silpack::text

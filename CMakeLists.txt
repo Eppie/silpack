@@ -23,6 +23,7 @@ add_library(silpack_core
   src/core/contexts/shared_contexts.cpp
   src/core/contexts/tar_contexts.cpp
   src/core/contexts/text_contexts.cpp
+  src/core/deflate/deflate.cpp
   src/core/file_format.cpp
   src/core/input/english_words.cpp
   src/core/input/history.cpp
@@ -46,6 +47,11 @@ add_library(silpack_core
   src/core/symbols/guided_model.cpp
   src/core/symbols/number_model.cpp
   src/core/symbols/symbol_model.cpp
+  src/core/text/code_state.cpp
+  src/core/text/markup_state.cpp
+  src/core/text/pdf_page.cpp
+  src/core/text/text_contexts.cpp
+  src/core/text/text_state.cpp
   src/core/x86/instruction.cpp
 )
 target_include_directories(silpack_core PUBLIC src)
@@ -146,26 +152,20 @@ add_library(silpack_files
   src/files/samba/character_names.cpp
   src/files/samba/code_page.cpp
   src/files/samba/code_page_coder.cpp
-  src/files/samba/code_state.cpp
   src/files/samba/deflate.cpp
   src/files/samba/frame_coder.cpp
   src/files/samba/gif.cpp
   src/files/samba/header_list.cpp
-  src/files/samba/markup_state.cpp
   src/files/samba/package.cpp
   src/files/samba/pdf.cpp
-  src/files/samba/pdf_page.cpp
   src/files/samba/picture_coder.cpp
   src/files/samba/samba_format.cpp
   src/files/samba/screenshot.cpp
   src/files/samba/screenshot_coder.cpp
   src/files/samba/screenshot_finder.cpp
   src/files/samba/screenshot_solver.cpp
-  src/files/samba/section.cpp
   src/files/samba/similar_pixels.cpp
-  src/files/samba/text_contexts.cpp
   src/files/samba/text_model.cpp
-  src/files/samba/text_state.cpp
   src/files/sao/digit_model.cpp
   src/files/sao/motion_model.cpp
   src/files/sao/sao_format.cpp
@@ -213,18 +213,18 @@ add_executable(silpack src/main.cpp)
 target_link_libraries(silpack PRIVATE silpack_files)
 
 enable_testing()
-add_executable(silpack_tests tests/tests.cpp)
+add_executable(silpack_tests
+  tests/tests.cpp
+  tests/models.cpp
+  tests/executables.cpp
+  tests/text.cpp
+  tests/formats.cpp
+)
 target_link_libraries(silpack_tests PRIVATE silpack_files)
 add_test(NAME edge_cases COMMAND silpack_tests)
-add_test(NAME dickens COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../dickens")
-add_test(NAME xml COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../xml")
-add_test(NAME mr COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../mr")
-add_test(NAME nci COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../nci")
-add_test(NAME osdb COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../osdb")
-add_test(NAME reymont COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../reymont")
-add_test(NAME samba COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../samba")
-add_test(NAME sao COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../sao")
-add_test(NAME mozilla COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../mozilla")
-add_test(NAME ooffice COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../ooffice")
-add_test(NAME webster COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../webster")
-add_test(NAME x-ray COMMAND silpack_tests "${CMAKE_CURRENT_SOURCE_DIR}/../x-ray")
+set(CORPUS_DIR "${CMAKE_CURRENT_SOURCE_DIR}/.." CACHE PATH "Silesia inputs and reference archives")
+foreach(input IN ITEMS dickens xml mr nci osdb reymont samba sao mozilla ooffice webster x-ray)
+  add_test(NAME ${input} COMMAND silpack_tests "${CORPUS_DIR}/${input}")
+  # Several models use many gigabytes and launch their own workers.
+  set_tests_properties(${input} PROPERTIES LABELS corpus RUN_SERIAL TRUE)
+endforeach()

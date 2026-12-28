@@ -23,7 +23,7 @@ uint32_t kind(uint8_t c) {
 
 }  // namespace
 
-void IdentifierForecast::choose(const samba::TextState& state, std::size_t setting) {
+void IdentifierForecast::choose(const text::TextState& state, std::size_t setting) {
   const auto& code = state.code();
   const auto& data = state.history().bytes();
   current_ = {.previous = words_[0].name,
@@ -111,7 +111,7 @@ void IdentifierForecast::remember(std::size_t end, uint8_t delimiter) {
   words_[0] = current_;
 }
 
-void IdentifierForecast::next(const samba::TextState& state, std::size_t setting) {
+void IdentifierForecast::next(const text::TextState& state, std::size_t setting) {
   const auto& bytes = state.history().bytes();
   const uint8_t c = bytes.back();
   const auto k = kind(c);

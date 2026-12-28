@@ -2,19 +2,20 @@
 
 #include <cstddef>
 #include <optional>
+#include <utility>
 #include <vector>
 
 #include "core/file_model.h"
+#include "core/text/text_state.h"
 #include "files/samba/name_forecast.h"
-#include "files/samba/text_state.h"
 
 namespace silpack::samba {
 
 // What the shared model gets to know about the text in `samba`.
 class TextModel final : public FileModel {
  public:
-  TextModel(const History& history, std::vector<Section> sections)
-      : FileModel(history), state_(history, std::move(sections)) {
+  TextModel(const History& history, std::vector<text::Section> sections)
+      : FileModel(history), state_(history, std::move(sections), text::TextState::IdentifierMatch::kEnabled) {
     // Only the main stream contains source files. Skip the lists of
     // filenames, code pages and the short chunks of metadata.
     if (state_.size() >= kLongText) names_.emplace();
@@ -43,7 +44,7 @@ class TextModel final : public FileModel {
   std::size_t setting() const;
 
   static constexpr std::size_t kLongText = 4'000'000;
-  TextState state_;
+  text::TextState state_;
   std::optional<NameForecast> names_;
 };
 

@@ -1,10 +1,10 @@
-#include "files/samba/markup_state.h"
+#include "core/text/markup_state.h"
 
 #include <algorithm>
 
 #include "core/hash.h"
 
-namespace silpack::samba {
+namespace silpack::text {
 namespace {
 
 constexpr std::size_t kMaxOpen = 32;
@@ -69,4 +69,4 @@ void MarkupState::finishTag() {
   }
 }
 
-}  // namespace silpack::samba
+}  // namespace silpack::text

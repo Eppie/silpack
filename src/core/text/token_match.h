@@ -10,7 +10,7 @@
 #include "core/bytes.h"
 #include "core/hash.h"
 
-namespace silpack::samba {
+namespace silpack::text {
 
 // Match code across changes of identifier. For example, after seeing
 // "p = make(); test(p)" and then "q = make(); test(", expect q.
@@ -136,4 +136,4 @@ class TokenMatch {
   bool samePrefix_ = false;
 };
 
-}  // namespace silpack::samba
+}  // namespace silpack::text

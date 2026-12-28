@@ -14,7 +14,7 @@
 #include "core/bytes.h"
 #include "core/hash.h"
 #include "core/model/logistic.h"
-#include "files/samba/code_state.h"
+#include "core/text/code_state.h"
 #include "files/samba/forecast_correction.h"
 
 namespace silpack::samba {
@@ -227,7 +227,7 @@ class ScopeForecast {
   // Predict the name given that the next token is an identifier. Give
   // a choice of "another name" a fixed score of zero. The weights of
   // the other choices are learned after seeing each complete identifier.
-  void rank(const List& vars, const CodeState& code, std::size_t at) {
+  void rank(const List& vars, const text::CodeState& code, std::size_t at) {
     float total = 1.0f;
     const Id syntax = code.shape() & 0xFFFF;
     const Id role = (field_ ? 4u : 0u) + (call_ ? 2u : 0u) + (declaration_ ? 1u : 0u);
@@ -289,7 +289,7 @@ class ScopeForecast {
     escape_ = 1.0f / total;
   }
 
-  void offer(const CodeState& code, std::size_t at) {
+  void offer(const text::CodeState& code, std::size_t at) {
     count_ = 0;
     shape_ = code.shape() & 0xffffffu;
     call_ = 0;
@@ -429,14 +429,14 @@ class ScopeForecast {
   Id fieldOwner() const { return field_; }
   std::size_t blockDepth() const { return body_; }
 
-  // Run after CodeState consumes a byte. Keep name offsets relative to
+  // Run after text::CodeState consumes a byte. Keep name offsets relative to
   // the shared history so that fields can be reused across source files.
-  void observe(const Bytes& bytes, const CodeState& code) {
+  void observe(const Bytes& bytes, const text::CodeState& code) {
     semanticRole_ = 0;
     semanticType_ = 0;
     const Byte c = bytes.back();
     ready_ = false;
-    if (code.part() != CodeState::Part::kCode) {
+    if (code.part() != text::CodeState::Part::kCode) {
       count_ = 0;
       name_ = {};
       return;

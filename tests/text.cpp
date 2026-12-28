@@ -1,0 +1,235 @@
+#include "suite.h"
+
+#include <algorithm>
+#include <array>
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <string_view>
+
+#include "core/hash.h"
+#include "core/input/history.h"
+#include "core/input/tar.h"
+#include "core/text/code_state.h"
+#include "core/text/pdf_page.h"
+#include "core/text/text_state.h"
+#include "core/text/token_match.h"
+#include "files/dickens/word_classes.h"
+#include "files/dickens/word_codes.h"
+#include "files/mozilla/text_model.h"
+#include "files/samba/header_list.h"
+#include "files/samba/package.h"
+#include "files/samba/scope_forecast.h"
+#include "files/samba/word_memory.h"
+
+namespace tests {
+namespace {
+
+using silpack::Bytes;
+namespace text = silpack::text;
+
+bool dickensWords() {
+  using namespace silpack::dickens;
+  // One common word, two words to classify, a double occurrence, and a single one.
+  const auto groups = classifyWords({0, 1, 2, 3, 4, 0, 1, 2, 3, 0, 1, 2, 0}, 5, 4, 1);
+  if (groups[0] != 4 || groups[1] >= 2 || groups[2] >= 2 || groups[3] != 2 || groups[4] != 3) return false;
+  // In this sequence words 1 and 3 have identical predecessors. The
+  // other two form the second pair. Both pairs should share a prefix.
+  const auto paired = classifyWords({0, 1, 2, 3, 0, 3, 2, 1, 0, 1, 2, 3, 0, 3, 2, 1}, 4, 4, 4);
+  if ((paired[1] ^ paired[3]) != 1 || (paired[0] ^ paired[2]) != 1) return false;
+  // More recurring words than can have codes of their own.
+  Bytes text;
+  for (int pass = 0; pass < 3; ++pass) {
+    for (int i = 0; i < 100; ++i) {
+      text.push_back(pass == 1 ? 'A' : 'a');
+      text.push_back(static_cast<std::uint8_t>('a' + i / 26));
+      text.push_back(static_cast<std::uint8_t>('a' + i % 26));
+      text.push_back(' ');
+    }
+  }
+  const std::string suffix = "Unusual words, aab  Aab! Aac's Faraway.\n\"Faraway,\" said Aab.";
+  text.insert(text.end(), suffix.begin(), suffix.end());
+  text.insert(text.end(), {kCapital, kEscape, kCodeStart, 0xFF});
+  const auto coded = encodeWords(text);
+  return std::find(coded.begin(), coded.end(), kCodeStart + kLiteralClass) != coded.end() &&
+         decodeWords(coded) == text;
+}
+
+// The second list starts with a literal copy marker, and the third has
+// a different declaration. Only the first list should be regenerated.
+bool sambaHeaders() {
+  using namespace silpack;
+  using namespace silpack::samba;
+  const std::string label = "/*The following definitions come from  test/one.c  */\n\n";
+  const std::string declaration = "int apply(int a, int b)";
+  const std::string header =
+      label + declaration + ";\n" + label + '\1' + '\0' + "literal\n" + label + "int fallback(void);\n";
+  Bytes archive;
+  const auto file = [&](const std::string& name, const std::string& contents) {
+    const std::string path = "samba-2.2.3a/source/" + name + "\n";
+    HeaderList list;
+    list.names.assign(path.begin(), path.end());
+    list.numbers.push_back({.size = contents.size()});
+    const Bytes block = joinHeaders(list);
+    archive.insert(archive.end(), block.begin(), block.end());
+    archive.insert(archive.end(), contents.begin(), contents.end());
+    archive.resize((archive.size() + kTarBlock - 1) / kTarBlock * kTarBlock);
+  };
+  // Two successive hunks only renumber messages in an earlier version.
+  // The last line of each file starts with a literal marker at a position
+  // where a generated line could occur.
+  const std::string script =
+      "a\nb\nc\necho configure:5: test\nd\ne\nf\nseparator\n"
+      "g\nh\ni\n#line 13 file\nj\nk\nl\n#line \1 literal\n";
+  const std::string patch =
+      "@@ -10,7 +12,7 @@\n a\n b\n c\n-echo configure:14: test\n+echo configure:16: test\n"
+      " d\n e\n f\n@@ -18,7 +20,7 @@\n g\n h\n i\n-#line 22 file\n+#line 24 file\n"
+      " j\n k\n l\n\1literal\n";
+  file("configure.patch", patch);
+  file("configure", script);
+  file("test/one.c", declaration + "\n{\n  return a + b;\n}\n");
+  file("include/proto.h", header);
+  file("codepages/UnicodeData-Latest.txt", "0041;LATIN CAPITAL LETTER A;Lu;0;L;;;;;N;;;;0061;\n");
+  const auto package = unpack(archive);
+  return package && package->rewrittenSizes.size() == 3 && package->rewrittenSizes[1] < patch.size() / 2 &&
+         package->rewrittenSizes[2] < header.size() && packUp(*package, archive.size()) == archive;
+}
+
+bool sambaWordMemory() {
+  using namespace silpack::samba;
+  const std::string_view first = "/* receive packet from source */\n";
+  const std::string_view second = "receive_pa";
+  silpack::History history;
+  text::TextState state(
+      history,
+      {{first.size(), text::TextKind::kCode}, {first.size() + second.size() + 12, text::TextKind::kCode}},
+      text::TextState::IdentifierMatch::kEnabled);
+  ScopeForecast scope;
+  WordMemory words;
+  for (auto snippet : {first, second}) {
+    for (char c : snippet) {
+      const auto byte = static_cast<std::uint8_t>(c);
+      history.next(byte);
+      state.next(byte);
+      words.next(state, kNeutralOdds, scope);
+    }
+  }
+  const auto result = words.chances();
+  return result['c'] > result['b'] && result['c'] > result['t'];
+}
+
+bool sambaScope() {
+  silpack::samba::ScopeForecast scope;
+  silpack::text::CodeState code;
+  Bytes bytes;
+  std::array<float, 256> base;
+  base.fill(1.0f / 256.0f);
+  const auto feed = [&](std::string_view text) {
+    for (char c : text) {
+      bytes.push_back(static_cast<std::uint8_t>(c));
+      code.next(bytes);
+      scope.observe(bytes, code);
+      scope.forecast(bytes, base);
+    }
+  };
+  const auto likes = [&](char c) { return scope.chances()[static_cast<std::size_t>(c)] > 1.0f / 256; };
+  feed("struct Point { int x, y; };\nint len(struct Point *p) {\n return p->");
+  if (!likes('x') || !likes('y') || likes('p')) return false;
+  feed("x + p->y;\n}\nint side(int radius) {\n { int left; return ");
+  if (!likes('l') || !likes('r')) return false;
+  feed("left; } return ");
+  if (likes('l') || !likes('r')) return false;
+  feed("ra");
+  if (!likes('d')) return false;
+  scope.reset();
+  return !likes('d');
+}
+
+constexpr std::string_view kRenamed = "p = make(); test(p); q = make(); test(";
+
+// Mozilla shares Samba's token contexts but uses the unmodified token history,
+// even where the Samba predictor recognizes a renamed identifier.
+bool mozillaTokenHistory() {
+  using namespace silpack;
+  mozilla::File file{"example.js", mozilla::Kind::kText, Bytes(kRenamed.begin(), kRenamed.end())};
+  History history;
+  mozilla::TextModel script(history, {&file});
+  text::TextState source(history, {{file.contents.size(), text::TextKind::kCode}},
+                         text::TextState::IdentifierMatch::kEnabled);
+  for (const auto byte : file.contents) {
+    history.next(byte);
+    source.next(byte);
+    script.next(byte);
+  }
+  if (!source.tokenMatch().hasGuess() || source.tokenMatch().guess(history.bytes()) != 'q') return false;
+  const auto& code = source.code();
+  auto seven = hashOf({code.current(), 1});
+  for (std::size_t age = 1; age <= 7; ++age) seven = hashOf({seven, code.previous(age)});
+  const auto gap = hashOf({code.current(), 2, code.previous(2), code.previous(3)});
+  const auto contexts = script.contexts();
+  const auto item = std::ranges::find(contexts, "matching code", &Context::name);
+  const auto previous = std::ranges::find(contexts, "matching code, last byte", &Context::name);
+  return item != contexts.end() && previous != contexts.end() && item->value() == hashOf({seven, 0}) &&
+         previous->value() == hashOf({gap, 0});
+}
+
+bool sambaTokenMatch() {
+  silpack::text::TokenMatch match;
+  Bytes bytes;
+  const auto add = [&](char c) {
+    bytes.push_back(static_cast<std::uint8_t>(c));
+    match.next(bytes);
+  };
+  for (char c : kRenamed) add(c);
+  if (!match.hasGuess() || match.guess(bytes) != 'q') return false;
+  add('q');
+  return match.hasGuess() && match.guess(bytes) == ')';
+}
+
+bool pdfEscapes() {
+  using silpack::text::PdfPage;
+  for (unsigned byte = 0; byte < 256; ++byte) {
+    const auto text = std::string("(a)Tj\n1.2 0 Td\n(x)Tj\n~~~\n~") + static_cast<char>(byte) + "abc\n~\n";
+    const Bytes original(text.begin(), text.end());
+    const auto packed = PdfPage{}.rewrite(original, true);
+    if (PdfPage{}.rewrite(packed, false) != original) return false;
+  }
+  return true;
+}
+
+}  // namespace
+
+void testText(Suite& suite) {
+  suite.check(dickensWords(), "literal and recurring words with punctuation and escapes");
+  suite.check(sambaHeaders(), "Samba generated headers, configure changes and literal markers");
+  suite.check(sambaWordMemory(), "Samba words from comments reused in identifiers");
+  suite.check(sambaScope(), "Samba in-scope locals, arguments and fields");
+  suite.check(mozillaTokenHistory(), "Mozilla scripts retain token history across renamed identifiers");
+  suite.check(sambaTokenMatch(), "Samba code with renamed variables");
+  suite.check(pdfEscapes(), "PDF move escape followed by any byte");
+}
+
+void roundTripText(Suite& suite) {
+  // More than 64 distinct words exercise both the individual and the grouped word codes.
+  std::string paragraph = "I couldn't, said Emma. \"Why?\"\r\n";
+  for (char a = 'a'; a <= 'z'; ++a) {
+    for (char b = 'a'; b <= 'h'; ++b) {
+      paragraph += a;
+      paragraph += b;
+      paragraph += ' ';
+    }
+  }
+  paragraph += "\r\n";
+  const std::string book = paragraph + paragraph;
+  suite.roundTrip("repeated paragraph", Bytes(book.begin(), book.end()));
+
+  const std::string dictionary =
+      "1913 Webster Unabridged Dictionary\n"
+      "<p><hw>Ar*bor</hw>, <def>See <u>Tree</u>.</def></p>\n"
+      "<p><hw>Tree</hw> <hw>Tree</hw> <def>Arbors and trees.</def></p>\n"
+      "<hw></hw> <hw>Unfinished";
+  suite.roundTrip("headwords with references and a truncated tag",
+                  Bytes(dictionary.begin(), dictionary.end()));
+}
+
+}  // namespace tests

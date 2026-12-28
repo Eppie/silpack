@@ -6,13 +6,13 @@
 
 #include "core/file_model.h"
 #include "core/model/byte_network.h"
+#include "core/text/text_state.h"
 #include "files/mozilla/identifier_forecast.h"
 #include "files/mozilla/package.h"
-#include "files/samba/text_state.h"
 
 namespace silpack::mozilla {
 
-// Scripts and markup use the token, line and tag contexts of the Samba sources.
+// Scripts and markup use the shared token, line and tag contexts.
 // The network learns from these too, along with the bytes of the files.
 class TextModel final : public FileModel {
  public:
@@ -33,7 +33,7 @@ class TextModel final : public FileModel {
 
  private:
   std::size_t setting() const;
-  samba::TextState state_;
+  text::TextState state_;
   IdentifierForecast words_;
   ByteNetwork bytes_{{.tokens = 8192, .cells = 64, .horizon = 64, .outputRate = 0.035f}};
 };

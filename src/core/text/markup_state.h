@@ -7,7 +7,7 @@
 #include <string_view>
 #include <vector>
 
-namespace silpack::samba {
+namespace silpack::text {
 
 // Follows SGML and HTML loosely: which tags came, and which elements are open. Names ignore
 // case, and tags that are never closed do no harm.
@@ -54,4 +54,4 @@ class MarkupState {
   std::vector<Element> open_;
 };
 
-}  // namespace silpack::samba
+}  // namespace silpack::text

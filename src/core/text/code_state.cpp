@@ -1,4 +1,4 @@
-#include "files/samba/code_state.h"
+#include "core/text/code_state.h"
 
 #include <algorithm>
 #include <string_view>
@@ -6,7 +6,7 @@
 
 #include "core/hash.h"
 
-namespace silpack::samba {
+namespace silpack::text {
 namespace {
 
 bool isNameCharacter(char c) {
@@ -170,4 +170,4 @@ void CodeState::followLine(char c) {
   }
 }
 
-}  // namespace silpack::samba
+}  // namespace silpack::text

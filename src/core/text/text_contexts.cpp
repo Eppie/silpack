@@ -1,4 +1,4 @@
-#include "files/samba/text_contexts.h"
+#include "core/text/text_contexts.h"
 
 #include <algorithm>
 #include <array>
@@ -7,7 +7,7 @@
 #include "core/contexts/text_contexts.h"
 #include "core/hash.h"
 
-namespace silpack::samba {
+namespace silpack::text {
 namespace {
 
 using Hash = std::optional<std::uint64_t>;
@@ -266,7 +266,7 @@ const Set& setFor(TextKind kind) {
 
 }  // namespace
 
-std::vector<Context> textContexts(const TextState& state) {
+std::vector<Context> contexts(const TextState& state) {
   std::vector<Context> contexts;
   bindContexts<TextState>(kShared, state, contexts);
   for (std::size_t i = 0; i < kSpecialized; ++i) {
@@ -281,4 +281,4 @@ std::vector<Context> textContexts(const TextState& state) {
   return contexts;
 }
 
-}  // namespace silpack::samba
+}  // namespace silpack::text
