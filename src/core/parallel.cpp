@@ -1,0 +1,92 @@
+#include "core/parallel.h"
+
+namespace silpack {
+
+WorkerPool::WorkerPool(std::size_t threads) {
+  try {
+    for (std::size_t i = 1; i < threads; ++i) threads_.emplace_back([this] { serve(); });
+  } catch (...) {
+    stop();
+    throw;
+  }
+}
+
+WorkerPool::~WorkerPool() { stop(); }
+
+void WorkerPool::stop() {
+  open(kStop);
+  for (std::thread& thread : threads_) thread.join();
+}
+
+void WorkerPool::open(std::uint64_t batch) {
+  // Either this sees a thread that is about to sleep, or that thread sees the batch.
+  batch_.store(batch);
+  if (sleepers_.load() == 0) return;
+  wakeups_.fetch_add(1);
+  wakeups_.notify_all();
+}
+
+void WorkerPool::run(std::size_t count, const Work& work) {
+  if (count == 0) return;
+  if (count == 1) return work(0);
+  work_ = &work;
+  count_ = count;
+  next_.store(0, std::memory_order_relaxed);
+  open(++batches_);
+  takeParts();
+  // All parts are taken. Whoever has not joined yet is too late, and the others finish theirs.
+  batch_.store(kClosed);
+  Patience patience;
+  while (const std::size_t left = inside_.load()) {
+    if (patience.isOver())
+      inside_.wait(left);
+    else
+      patience.wait();
+  }
+  if (failure_) std::rethrow_exception(std::exchange(failure_, nullptr));
+}
+
+void WorkerPool::serve() {
+  std::uint64_t seen = kClosed;
+  while (true) {
+    std::uint64_t batch = batch_.load();
+    for (Patience patience; (batch == seen || batch == kClosed) && !patience.isOver();) {
+      patience.wait();
+      batch = batch_.load();
+    }
+    if (batch == kStop) return;
+    if (batch == seen || batch == kClosed) {
+      const std::uint32_t before = wakeups_.load();
+      sleepers_.fetch_add(1);
+      const std::uint64_t now = batch_.load();
+      if (now == seen || now == kClosed) wakeups_.wait(before);
+      sleepers_.fetch_sub(1);
+      continue;
+    }
+    // Once inside, the batch stays as it is, unless it was closed just before.
+    inside_.fetch_add(1);
+    if (batch_.load() == batch) {
+      seen = batch;
+      takeParts();
+    }
+    inside_.fetch_sub(1);
+    inside_.notify_one();
+  }
+}
+
+void WorkerPool::takeParts() {
+  const Busy busy;
+  for (std::size_t part; (part = next_.fetch_add(1, std::memory_order_relaxed)) < count_;) {
+    try {
+      (*work_)(part);
+    } catch (...) {
+      const std::lock_guard lock(mutex_);
+      if (!failure_ || part < failedPart_) {
+        failedPart_ = part;
+        failure_ = std::current_exception();
+      }
+    }
+  }
+}
+
+}  // namespace silpack

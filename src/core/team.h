@@ -76,6 +76,23 @@ class Team {
   std::vector<std::thread> threads_;
 };
 
+/// How many threads can run at full speed. Processors that share a core count once, and those that
+/// are slow to save energy do not count.
+std::size_t fastProcessors();
+
+// For waiting for something that is probably going to happen within microseconds.
+class Patience {
+ public:
+  /// Waits for a moment. When it has taken long already, others may have the processor.
+  void wait();
+  /// Whether it is time to go to sleep instead.
+  bool isOver() const { return waits_ >= kWaits; }
+
+ private:
+  static constexpr int kWaits = 20000;
+  int waits_ = 0;
+};
+
 /// The team of the calling thread.
 Team& myTeam();
 

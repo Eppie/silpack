@@ -6,15 +6,16 @@
 #if defined(__x86_64__) || defined(__i386__)
 #include <immintrin.h>
 #endif
+#if defined(__APPLE__)
+#include <sys/sysctl.h>
+#endif
 
 namespace silpack {
 namespace {
 
-constexpr int kSpins = 20000;  // looks before letting others have the processor
 constexpr std::size_t kMaxTeam = 4;
 
-// Two logical processors often share one core.
-const std::size_t kProcessors = std::max(std::thread::hardware_concurrency() / 2, 1u);
+const std::size_t kProcessors = fastProcessors();
 std::atomic<std::size_t> busyThreads{0};
 thread_local bool isBusy = false;
 
@@ -27,6 +28,23 @@ void relax() {
 }
 
 }  // namespace
+
+std::size_t fastProcessors() {
+#if defined(__APPLE__)
+  int count = 0;
+  std::size_t size = sizeof(count);
+  if (sysctlbyname("hw.perflevel0.physicalcpu", &count, &size, nullptr, 0) == 0 && count > 0)
+    return static_cast<std::size_t>(count);
+#endif
+  // Two logical processors often share one core.
+  return std::max(std::thread::hardware_concurrency() / 2, 1u);
+}
+
+void Patience::wait() {
+  if (isOver()) return std::this_thread::yield();
+  ++waits_;
+  relax();
+}
 
 Busy::Busy() : counts_(!isBusy) {
   if (!counts_) return;
@@ -96,12 +114,7 @@ void Team::finish(std::size_t shares) {
     }
   }
   for (std::size_t i = 1; i < shares; ++i) {
-    for (int spin = 0; members_[i].finished.load(std::memory_order_acquire) != piece; ++spin) {
-      if (spin < kSpins)
-        relax();
-      else
-        std::this_thread::yield();
-    }
+    for (Patience patience; members_[i].finished.load(std::memory_order_acquire) != piece;) patience.wait();
   }
 }
 
@@ -109,8 +122,8 @@ void Team::serve(std::size_t member) {
   std::uint64_t seen = 0;
   while (true) {
     std::uint64_t piece = piece_.load(std::memory_order_acquire);
-    for (int i = 0; piece == seen && i < kSpins; ++i) {
-      relax();
+    for (Patience patience; piece == seen && !patience.isOver();) {
+      patience.wait();
       piece = piece_.load(std::memory_order_acquire);
     }
     if (piece == seen) {
