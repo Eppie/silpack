@@ -6,6 +6,9 @@ same built-in rules and learn as they go. No external model, dictionary or other
 file is needed to decode an archive. The source is available under the
 [MIT License](LICENSE).
 
+**[How silpack works](https://eppie.github.io/silpack/)** describes the shared core and the
+model for each file, with interactive examples.
+
 ## Silesia results
 
 The 12 archives total **19,508,675 bytes**. The models are tuned to this corpus. In particular, the
@@ -634,7 +637,11 @@ systems. The build keeps the compiler from fusing multiplications and additions 
 
 ## Explainers
 
-`docs/index.html` explains the shared core and how each of the 12 files is compressed, with
-examples from the files themselves. Open it in a browser; it needs no network. Add a file name
-to link to its section, such as `docs/index.html#sao`. Its sizes and costs are those of
-revision 53c0007.
+[eppie.github.io/silpack](https://eppie.github.io/silpack/) explains the shared core and how each
+of the 12 files is compressed, with examples from the files themselves. Add a file name to link
+to its section, such as [`#sao`](https://eppie.github.io/silpack/#sao). The source is
+`docs/index.html`, a single file that also works offline.
+
+Its archive sizes and times are those of commit 572885e, the same as in the table above. The costs
+of the parts within each file were measured at commit 53c0007, unless the page says otherwise, so
+they don't add up exactly to the archive sizes.
