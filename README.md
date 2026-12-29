@@ -29,8 +29,8 @@ calculates the hash in each record from the molecule.
 | `xml` | 5,345,280 | 210,519 | 3.94% | 1:33 | 1:33 |
 | **Total** | **211,938,580** | **19,508,675** | **9.20%** | **27:44** | **27:21** |
 
-Times are in minutes and seconds, for one file at a time on an Apple M4 Max with 128 GB of memory,
-and include reading and writing the files. Every file comes back byte for byte. The archives are
+Times are in minutes and seconds, for one file at a time on one fast multi-core computer, and
+include reading and writing the files. Every file comes back byte for byte. The archives are
 the same on ARM and x86 processors. The time depends on the number of cores, their speed and, for
 `webster` above all, the speed of the memory.
 
@@ -106,8 +106,8 @@ CMake looks for corpus files in the parent directory by default. Set
 
 Most files keep four or more cores busy. `osdb` and `sao` need only one. The number of cores
 changes how long a file takes, but not the archive. The larger models use several gigabytes
-of memory per file. With nine workers at the same time, `webster` used up to 35.2 GB on an
-Apple M4 Max. Run the corpus tests one at a time on a machine with enough memory.
+of memory per file. With nine workers at the same time, `webster` used up to 35.2 GB.
+Run the corpus tests one at a time on a machine with enough memory.
 
 With one archive per input in the corpus directory, this Bash or Zsh command
 counts the compressed bytes without running the codec.
