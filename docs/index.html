@@ -1085,7 +1085,7 @@ $('ov-chance').oninput=chance;chance();
 $('ov-kind0').innerHTML=KINDS[0];$('ov-kind1').innerHTML=KINDS[1];$('ov-kind2').innerHTML=KINDS[2];
 $('ov-nets').innerHTML='<thead><tr><th>File</th><th>What its networks forecast</th><th>Cells</th></tr></thead><tbody>'+NETS.map(([f,t,c])=>`<tr><td><a href="#${f}"><code>${f}</code></a></td><td class="dim">${t}</td><td style="white-space:nowrap">${c}</td></tr>`).join('')+'</tbody>';
 // The predictor at a few places in xml.
-const N=[["Not really noise","A comment in <code>tpc.xml</code>. It looks random, and almost every part is lost. But one square, “TPC data”, recreates the text and is certain. The mixers have learned to trust it."],
+const N=[["Not really noise","A comment in <code>tpc.xml</code> that looks random. Almost none of the contexts and networks can predict it. The exception is the square “TPC data”: it runs the generator that made the comment, so it knows the next letter. The mixers have learned to trust it."],
 ["Another edition","The specification of XML is in the file three times. This edition has other tags, and its lines break in other places, so the match models on the raw bytes expect something else. The ones that skip the tags know better: after “XML processor” came “and may”."],
 ["A word across a line","The sentence is “it hath made me mad”, split over two lines. Contexts that skip the tags still know “hath” came before."],
 ["Mark Antony","“Mark” is nearly always followed by “Antony”, but the last byte is a line break, and after those an A is rare. The contexts that only see plain text, and the networks, outvote the rest."],
