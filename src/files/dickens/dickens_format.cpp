@@ -1,10 +1,12 @@
 #include "files/all_formats.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <string_view>
 #include <type_traits>
 
 #include "core/array.h"
@@ -43,13 +45,38 @@ Bytes withCarriageReturns(ByteView text, std::size_t size) {
   return input;
 }
 
+/// Whether at least one word in 12 is among the most common ones in English. In novels it is one in 6.
+bool isEnglish(ByteView input) {
+  constexpr std::array<std::string_view, 6> kCommon = {"the", "and", "of", "to", "a", "in"};
+  constexpr std::size_t kLongest = 3;
+  std::size_t words = 0, common = 0, length = 0;
+  std::array<char, kLongest> word{};
+  const auto finish = [&] {
+    if (length == 0) return;
+    ++words;
+    if (length <= kLongest) common += std::ranges::count(kCommon, std::string_view(word.data(), length)) != 0;
+    length = 0;
+  };
+  for (const std::uint8_t c : input) {
+    const auto lower = static_cast<std::uint8_t>(c >= 'A' && c <= 'Z' ? c + 32 : c);
+    if ((lower < 'a' || lower > 'z') && c < 128) {
+      finish();
+      continue;
+    }
+    if (length < kLongest) word[length] = static_cast<char>(lower);
+    ++length;
+  }
+  finish();
+  return words > 0 && common * 12 >= words;
+}
+
 bool matches(ByteView input) {
   if (std::find(input.begin(), input.end(), '\n') == input.end()) return false;
   for (std::size_t i = 0; i < input.size(); ++i) {
     const bool lineEnd = i + 1 < input.size() && input[i + 1] == '\n';
     if ((input[i] == '\r') != lineEnd) return false;
   }
-  return input.front() != '\n';
+  return input.front() != '\n' && isEnglish(input);
 }
 
 template <bool encode>
@@ -127,7 +154,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
 }  // namespace
 
 // The Silesia file `dickens`: novels by Charles Dickens, as plain text from Project Gutenberg,
-// with lines wrapped to a width and ended by CR LF. Any text with CR LF line ends works.
+// with lines wrapped to a width and ended by CR LF. Any English text with CR LF line ends works.
 const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::dickens

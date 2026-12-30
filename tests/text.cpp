@@ -334,6 +334,7 @@ void roundTripText(Suite& suite) {
       paragraph += b;
       paragraph += ' ';
     }
+    paragraph += "the ";  // so that it counts as English
   }
   paragraph += "\r\n";
   const std::string book = paragraph + paragraph;
