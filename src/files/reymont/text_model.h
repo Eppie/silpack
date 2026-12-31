@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -26,7 +27,18 @@ class TextModel final : public TextForecast {
   void next(std::uint8_t byte) override;
   std::vector<Context> refinerContexts() const override;
 
+  LearningRates learningRates() const override {
+    auto rates = TextForecast::learningRates();
+    rates.feedback = 0.75f;
+    rates.normalize = true;
+    return rates;
+  }
   bool calibrate() const override { return true; }
+  // The forecasts have different strengths when a new word starts,
+  // after one or two letters and when its ending is taking shape.
+  std::size_t predictionRole() const override {
+    return 1 + std::min<std::size_t>(forms_.length(), 3);
+  }
   std::size_t byteForecasts() const override { return 5; }
   std::span<const float> byteForecast(std::size_t which) const override {
     if (which == 4) return historyModel_.chances().empty() ? review_.chances() : historyModel_.chances();
