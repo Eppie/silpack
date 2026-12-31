@@ -5,6 +5,7 @@
 #include <barrier>
 #include <cstdint>
 #include <memory>
+#include <numeric>
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
@@ -14,6 +15,7 @@
 #include "core/parallel.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
+#include "core/text/token_correction.h"
 #include "files/webster/dictionary_model.h"
 #include "files/webster/heading_model.h"
 #include "files/webster/lexicon.h"
@@ -156,40 +158,46 @@ class Sections {
   using Coder = std::conditional_t<encode, ArithmeticEncoder, ArithmeticDecoder>;
 
   struct Section {
-    Section(Bytes& coded, const Lexicon& lexicon, const CommonWords& common, Headings::Cursor start)
+    Section(Bytes& coded, const Lexicon& lexicon, const CommonWords& common, Headings::Cursor start,
+            std::size_t first)
         : coder(coded),
           predictor(makeModel<DictionaryModel>),
           dictionary(static_cast<DictionaryModel&>(predictor.model())),
-          cursor(start) {
+          cursor(start),
+          origin(first) {
+      correction.beginFile(0);
       dictionary.use(lexicon, common);
     }
 
     void code(Sections& all, std::size_t begin, std::size_t end) {
       const Bytes& spelling = all.headings_.spelling;
+      // Only this worker's decoded bytes are available to its correction.
+      // Keep its history across blocks, including the leader's prefix.
+      const ByteView local = ByteView(all.text_).subspan(origin, end - origin);
       for (auto at = begin; at < end; ++at) {
-        // Train on a headword in its original position, even though its
-        // contents have already been transmitted.
-        if (cursor.inside) {
-          if (cursor.offset >= spelling.size()) throw std::invalid_argument("missing headword");
-          const auto byte = spelling[cursor.offset];
-          if constexpr (!encode) all.text_[at] = byte;
-          for (int bit = 7; bit >= 0; --bit) predictor.update((byte >> bit) & 1);
-          cursor.accept(byte);
-          continue;
-        }
+        correction.beginByte(local.first(at - origin));
+        // The separately coded headwords train both predictors for free.
+        const bool supplied = cursor.inside;
+        if (supplied && cursor.offset >= spelling.size()) throw std::invalid_argument("missing headword");
         std::uint8_t byte = 0;
         for (int bit = 7; bit >= 0; --bit) {
+          const Probability base = predictor.p1();
+          const auto p = std::midpoint(base, correction.predict(base));
           int value;
-          if constexpr (encode) {
+          if (supplied) {
+            value = (spelling[cursor.offset] >> bit) & 1;
+          } else if constexpr (encode) {
             value = (all.text_[at] >> bit) & 1;
-            coder.encode(value, predictor.p1());
+            coder.encode(value, p);
           } else {
-            value = coder.decode(predictor.p1());
-            byte = static_cast<std::uint8_t>(byte * 2 + value);
+            value = coder.decode(p);
           }
           predictor.update(value);
+          correction.learn(value);
+          if constexpr (!encode) byte = static_cast<std::uint8_t>(byte * 2 + value);
         }
         if constexpr (!encode) all.text_[at] = byte;
+        correction.endByte(local.first(at - origin + 1));
         cursor.accept(all.text_[at]);
       }
     }
@@ -198,10 +206,13 @@ class Sections {
     BlendedPredictor predictor;
     DictionaryModel& dictionary;
     Headings::Cursor cursor;
+    const std::size_t origin;
+    text::TokenCorrection correction;
   };
 
   void create(std::size_t i) {
-    sections_[i] = std::make_unique<Section>(coded_[i], lexicon_, headings_.common, headings_.starts[i]);
+    const auto origin = i == 0 ? 0 : prefix_ + (text_.size() - prefix_) * i / count_;
+    sections_[i] = std::make_unique<Section>(coded_[i], lexicon_, headings_.common, headings_.starts[i], origin);
     predictors_[i] = &sections_[i]->predictor;
     spelling_[i] = &sections_[i]->dictionary.spelling();
     lexical_[i] = &sections_[i]->dictionary.lexical();

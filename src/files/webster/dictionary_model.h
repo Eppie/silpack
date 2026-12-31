@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <string_view>
 #include <vector>
@@ -44,6 +45,15 @@ class DictionaryModel final : public FileModel {
 
   void next(std::uint8_t byte) override;
   bool calibrate() const override { return true; }
+  // The dictionary and grammatical forecasts help at different positions.
+  // Separate ordinary word beginnings and continuations from tagged text.
+  std::size_t predictionRole() const override {
+    if (state_.element() == Element::kHeadword) return 8;
+    if (state_.inlineElement() != Element::kNone)
+      return state_.inlineElement() == Element::kItalic ? 6 : 7;
+    if (state_.insideBrackets()) return 5;
+    return 1 + std::min<std::size_t>(state_.words().length(), 3);
+  }
   std::size_t byteForecasts() const override { return 6; }
   std::span<const float> byteForecast(std::size_t which) const override {
     if (which == 5) return derivatives_.chances();
