@@ -21,6 +21,15 @@ class WordForecast {
   std::span<const float> cache() const { return cache_.chances(); }
 
   void next(std::uint8_t byte);
+  /// What the next coded byte represents, known before any of its bits arrive.
+  std::size_t role() const {
+    if (place_ == Place::kAfterClass) return wordClass_ < kClasses ? 5 : 8;
+    if (place_ == Place::kSecondNumber) return 6;
+    if (place_ == Place::kSpelling) return 7;
+    if (lastByte_ == ' ') return 1;
+    if (lastByte_ == kCapital) return 2;
+    return lastByte_ >= kCodeStart ? 3 : 4;
+  }
   /// The chance of each value of the next byte.
   std::span<const float> chances() const { return chances_; }
   /// The most likely next byte, and how sure the forecast is of it, from 0 to 7.

@@ -31,6 +31,7 @@ class EnglishModel final : public FileModel {
   std::vector<Aspect> mainAspects() const override;
   std::uint64_t currentUnit() const override { return words_.current(); }
   bool calibrate() const override { return true; }
+  std::size_t predictionRole() const override { return wordForecast_.role(); }
   std::size_t byteForecasts() const override { return 5; }
   std::span<const float> byteForecast(std::size_t which) const override {
     if (which == 4) return extra_.chances();

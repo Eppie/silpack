@@ -298,7 +298,7 @@ void BlendedPredictor::predict() {
   if (calibration_) {
     const auto n = contextPredictors_.size() * ContextPredictor::kInputs;
     calibration_->begin(p_, at_.partialByte, knownLengths(), longestMatch(), std::span(inputs_).first(n),
-                        firstResults);
+                        firstResults, model_->predictionRole(), history_.lastBytes() & 255);
     const std::size_t bits = 8 - at_.bitsSeen;
     const std::size_t lo = (at_.partialByte << bits) & 255;
     const std::size_t hi = lo + (1u << bits);

@@ -14,6 +14,7 @@
 #include "core/text/pdf_page.h"
 #include "core/text/text_state.h"
 #include "core/text/token_match.h"
+#include "files/dickens/book_style.h"
 #include "files/dickens/word_classes.h"
 #include "files/dickens/word_codes.h"
 #include "files/mozilla/text_model.h"
@@ -252,6 +253,19 @@ void roundTripText(Suite& suite) {
   paragraph += "\r\n";
   const std::string book = paragraph + paragraph;
   suite.roundTrip("repeated paragraph", Bytes(book.begin(), book.end()));
+  std::string books = "Project Gutenberg\r\n*END*\r\n";
+  for (int i = 0; i < 24; ++i)
+    books += "'Please don't stop--continue.'  Why?  Just a minute.  Yes.\r\n";
+  books += "\r\nProject Gutenberg\r\n*END*\r\n";
+  for (int i = 0; i < 36; ++i) books += "`Hello, friend!' I said. Hello - again.\r\n";
+  const Bytes input(books.begin(), books.end());
+  std::vector<unsigned> styles;
+  silpack::dickens::book::transform(input, false, [&](silpack::ByteView body) {
+    styles.push_back(silpack::dickens::book::style(body));
+    return styles.back();
+  });
+  suite.check(styles.size() == 2 && (styles[0] & 4) && (styles[1] & 2), "two distinct book styles");
+  suite.roundTrip("book boundaries, apostrophes, quotes and spacing", input);
 
   const std::string dictionary =
       "1913 Webster Unabridged Dictionary\n"

@@ -55,6 +55,8 @@ class FileModel {
   };
   /// Review the combined bit prediction against the surviving byte forecasts.
   virtual bool calibrate() const { return false; }
+  /// Optional extra calibration by symbol type (1 to 8). Zero disables it.
+  virtual std::size_t predictionRole() const { return 0; }
   virtual LearningRates learningRates() const { return {}; }
 
   // What these return may refer to this object, and is evaluated again for every byte.

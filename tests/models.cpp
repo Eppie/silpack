@@ -338,6 +338,30 @@ bool fieldCorrections() {
          corrected.size() < write(false).size();
 }
 
+bool roleCalibration() {
+  silpack::ForecastCalibration model(1);
+  const auto predict = [](auto& table, std::size_t role) {
+    table.begin(0.5f, 1, 0, 0, {}, {}, role, 255);
+    table.consider(2.f, 1.f, 0.9f);
+    return table.prediction();
+  };
+  // The expert is useful in one role but misleading in the other.
+  for (int i = 0; i < 600; ++i) {
+    const int bit = i & 1;
+    const float p = predict(model, bit ? 8 : 1);
+    model.learn(bit, p);
+  }
+  auto copy = model;
+  // Beginning a byte advances the record of the preceding byte's mass.
+  // Compare the copies at the same point in the stream.
+  const auto high = predict(model, 8);
+  if (high <= 0.8f || high != predict(copy, 8)) return false;
+  model.learn(1, high);
+  copy.learn(1, high);
+  const auto low = predict(model, 1);
+  return low < 0.2f && low == predict(copy, 1);
+}
+
 bool forecastCalibration() {
   silpack::ForecastCalibration model(1);
   // The base predictor always expects a one. When the favorite byte has
@@ -367,6 +391,7 @@ void testModels(Suite& suite) {
   suite.check(replay(), "repeatable review of past training windows");
   suite.check(forecastCalibration(),
               "calibration by surviving byte probability and copying the learned table");
+  suite.check(roleCalibration(), "opposite forecasts in two word roles and copying the learned weights");
   suite.check(chanceTree(), "sums of chances by leading bits");
   suite.check(fieldHistory(), "whole-value history at multiple field widths");
   suite.check(packedCounters(), "compact upper and lower nibble histories");

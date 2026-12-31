@@ -5,9 +5,11 @@
 #include <limits>
 #include <memory>
 #include <stdexcept>
+#include <vector>
 
 #include "core/coding/byte_stream.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/dickens/book_style.h"
 #include "files/dickens/english_model.h"
 #include "files/dickens/line_wrap.h"
 #include "files/dickens/word_codes.h"
@@ -50,11 +52,29 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   if (!matches(input)) return false;
   const Bytes text = withoutCarriageReturns(input);
   const Bytes unwrapped = unwrap(text);
-  const Bytes coded = encodeWords(unwrapped);
+  std::vector<unsigned> styles;
+  Bytes normalized = book::transform(unwrapped, false, [&](ByteView body) {
+    styles.push_back(book::style(body));
+    return styles.back();
+  });
+  // The reader finds the body markers again after decoding the words.
+  // Verify the same boundaries and every exchange, even on atypical input.
+  std::size_t used = 0;
+  const auto check = [&](ByteView) {
+    const auto i = used++;
+    return i < styles.size() ? styles[i] : 0u;
+  };
+  if (normalized.size() >= input.size() || book::transform(normalized, true, check) != unwrapped ||
+      used != styles.size()) {
+    normalized = unwrapped;
+    std::ranges::fill(styles, 0u);
+  }
+  const Bytes coded = encodeWords(normalized);
   if (coded.size() > std::numeric_limits<std::uint32_t>::max()) return false;
   SymbolEncoder symbols(encoder);
   symbols.codeEvenly(static_cast<std::uint32_t>(coded.size()), 32);
   encodeBytes(coded, encoder, makeModel<EnglishModel>);
+  for (const auto style : styles) symbols.codeEvenly(style, 4);
   WrapCoder(symbols).code(unwrapped, text, text.size());
   return true;
 }
@@ -66,7 +86,10 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   // The original text also contains at least one removed carriage return.
   if (!codedSize || (std::uint64_t{codedSize} + 3) / 4 >= size)
     throw std::runtime_error("invalid Dickens word stream size");
-  const Bytes unwrapped = decodeWords(decodeBytes(decoder, codedSize, makeModel<EnglishModel>), size - 1);
+  const Bytes normalized = decodeWords(decodeBytes(decoder, codedSize, makeModel<EnglishModel>), size - 1);
+  const Bytes unwrapped =
+      book::transform(normalized, true, [&](ByteView) { return symbols.codeEvenly(0, 4); });
+  if (unwrapped.size() >= size) throw std::runtime_error("invalid Dickens body length");
   return withCarriageReturns(WrapCoder(symbols).code(unwrapped, {}, size - 1), size);
 }
 

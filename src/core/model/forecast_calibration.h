@@ -23,7 +23,14 @@ class ForecastCalibration {
       : weights_((kShared + kPerForecast * forecasts) * kBins), keys_(kShared + kPerForecast * forecasts) {}
 
   void begin(float probability, std::size_t prefix, std::size_t known, std::size_t match,
-             std::span<const float> inputs, std::span<const float> mixers) {
+             std::span<const float> inputs, std::span<const float> mixers, std::size_t role = 0,
+             std::size_t last = 0) {
+    role_ = role;
+    if (role_) {
+      prefix_ = prefix;
+      last_ = last;
+      if (opinions_.empty()) opinions_.resize((keys_.size() - kShared) / kPerForecast);
+    }
     original_ = probability;
     sign_ = probability > 0.5f ? 1.0f : -1.0f;
     strength_ = sign_ * logit(probability);
@@ -53,6 +60,7 @@ class ForecastCalibration {
   void consider(float logOdds, float mass, float highest) {
     const auto a = surprise(mass), b = surprise(highest);
     const auto opinion = static_cast<std::size_t>(std::clamp(8 + sign_ * logOdds, 0.0f, 15.0f));
+    if (role_) opinions_[(used_ - kShared) / kPerForecast] = {logOdds, a};
     add(confidence_ * 16 + opinion);
     add(a * 16 + opinion);
     add(b * 16 + opinion);
@@ -61,9 +69,25 @@ class ForecastCalibration {
     add(confidence_ * 256 + a * 16 + opinion);
   }
 
-  float prediction() const { return logistic(sign_ * std::clamp(strength_ + correction_, -15.0f, 15.0f)); }
+  float prediction() {
+    const auto odds = sign_ * std::clamp(strength_ + correction_, -15.0f, 15.0f);
+    const float base = logistic(odds);
+    if (!role_) return base;
+    beforeRole_ = base;
+    return refine(odds);
+  }
 
   void learn(int bit, float prediction) {
+    if (role_) {
+      for (std::size_t j = 0; j < active_; ++j) {
+        const auto [key, factor] = terms_[j];
+        auto& w = extra_[key];
+        const auto difference = factor * (static_cast<float>(bit) - prediction);
+        w.square += difference * difference;
+        w.value += 0.015f * difference / std::sqrt(4 + w.square);
+      }
+      prediction = beforeRole_;
+    }
     const float error = (static_cast<float>(bit) - prediction) * sign_;
     mass_ *= bit ? original_ : 1 - original_;
     for (std::size_t i = 0; i < used_; ++i) {
@@ -103,6 +127,52 @@ class ForecastCalibration {
   struct Weight {
     float value = 0, square = 0;
   };
+  // Different forecasts help choose a word, spell it and select its number.
+  // Measure how useful each disagreement with the original prediction has
+  // been in the current role. Train the underlying calibration independently.
+  float refine(float odds) {
+    constexpr std::size_t width = 8 * 256;
+    if (terms_.empty()) {
+      terms_.resize(3 + 5 * opinions_.size());
+      extra_.resize(terms_.size() * width);
+    }
+    active_ = 0;
+    float result = odds;
+    const auto term = [&](std::size_t index, float factor) {
+      assert(index < width);
+      const auto key = active_ * width + index;
+      terms_[active_++] = {key, factor};
+      result += extra_[key].value * factor;
+    };
+    const auto role = (role_ - 1) & 7;
+    const auto bit = static_cast<std::size_t>(std::bit_width(prefix_) - 1);
+    const auto strength = std::min<std::size_t>(10, static_cast<std::size_t>(std::abs(odds) * 1.5f));
+    term(role * 256 + prefix_, 1);
+    term(role * 16 + bit, std::clamp(odds, -3.f, 3.f));
+    term(role * 32 + strength, odds > 0 ? 1.f : -1.f);
+    for (const auto& [opinion, level] : opinions_) {
+      const float difference = std::clamp(opinion - odds, -3.f, 3.f);
+      term(role * 8 + bit, difference);
+      term(role * 16 + strength, difference);
+      term(role * 16 + level, difference);
+      term(last_, difference);
+      term(role * 256 + prefix_, difference);
+    }
+    return logistic(std::clamp(result, -15.f, 15.f));
+  }
+  struct Opinion {
+    float odds;
+    std::size_t level;
+  };
+  struct Term {
+    std::size_t index;
+    float factor;
+  };
+  std::vector<Opinion> opinions_;
+  std::vector<Weight> extra_;
+  std::vector<Term> terms_;
+  std::size_t role_ = 0, prefix_ = 0, last_ = 0, active_ = 0;
+  float beforeRole_ = 0;
   void add(std::size_t index, float scale = 1.0f) {
     assert(index < kBins && used_ < keys_.size());
     const auto key = used_ * kBins + index;
