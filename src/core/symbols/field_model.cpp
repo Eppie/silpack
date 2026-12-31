@@ -240,7 +240,15 @@ void FieldModel::correctForecast(float* inputs) {
 }
 
 void FieldModel::update(int bit) {
-  if (calibration_) calibration_->learn(bit, p_);
+  float feedback = 0.0f, combined = 0.5f, rate = kRate;
+  if (calibration_) {
+    calibration_->learn(bit, p_);
+    // Only fields with a forecast or candidate scores use this adjustment.
+    // Let the error from their joint prediction guide half of each update.
+    feedback = 0.5f;
+    combined = logistic(opinions_[0]);
+    rate *= Mixer::inputScale(inputs_);
+  }
   partial_ = partial_ << 1 | static_cast<std::uint32_t>(bit);
   const bool ends = ++bitsSeen_ == options_.bits;
   // ContextPredictor expects whole bytes: the symbol makes up the top bits.
@@ -253,7 +261,8 @@ void FieldModel::update(int bit) {
     const Range some = share < users ? shareOf(mixers_.size(), share, users) : Range{0, 0};
     for (std::size_t i = some.begin; i < some.end; ++i) {
       const auto trained = static_cast<float>(mixers_[i].timesTrained());
-      mixers_[i].update(inputs_, bit, kRate * (1.0f + kNewSetBoost / (1.0f + trained / kNewSetFade)));
+      const float step = rate * (1.0f + kNewSetBoost / (1.0f + trained / kNewSetFade));
+      mixers_[i].update(inputs_, bit, step, feedback, combined);
       if (!ends) mixers_[i].prefetch(bitSlot(sets_[i]));
     }
     const Range contexts = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
