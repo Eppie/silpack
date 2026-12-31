@@ -101,7 +101,10 @@ class ForecastCalibration {
  private:
   static constexpr std::size_t kShared = 11;
   static constexpr std::size_t kPerForecast = 6;
-  static constexpr std::size_t kBins = 4096;
+  // Otherwise the stride between contexts is an exact multiple of 16 KiB.
+  // Offset neighboring rows by a cache line to spread simultaneous lookups.
+  static constexpr std::size_t kPadding = 16;
+  static constexpr std::size_t kBins = 4096 + kPadding;
   static std::size_t bin(float value) { return static_cast<std::size_t>(std::clamp(value, 0.0f, 31.0f)); }
   static std::size_t surprise(float chance) {
     const auto exponent = std::bit_cast<std::uint32_t>(std::clamp(chance, 0.0f, 1.0f)) >> 23;
@@ -131,7 +134,7 @@ class ForecastCalibration {
   // Measure how useful each disagreement with the original prediction has
   // been in the current role. Train the underlying calibration independently.
   float refine(float odds) {
-    constexpr std::size_t width = 8 * 256;
+    constexpr std::size_t width = 8 * 256 + kPadding;
     if (terms_.empty()) {
       terms_.resize(3 + 5 * opinions_.size());
       extra_.resize(terms_.size() * width);
