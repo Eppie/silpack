@@ -13,6 +13,7 @@
 #include "core/text/code_state.h"
 #include "core/text/pdf_page.h"
 #include "core/text/text_state.h"
+#include "core/text/token_correction.h"
 #include "core/text/token_match.h"
 #include "files/dickens/book_style.h"
 #include "files/dickens/word_classes.h"
@@ -21,7 +22,6 @@
 #include "files/samba/header_list.h"
 #include "files/samba/package.h"
 #include "files/samba/scope_forecast.h"
-#include "files/samba/token_correction.h"
 #include "files/samba/word_memory.h"
 #include "files/webster/common_words.h"
 #include "symbols.h"
@@ -230,7 +230,7 @@ bool sambaCorrection() {
   const Bytes input(source.begin(), source.end());
   constexpr silpack::Probability half = 1u << 31;
   const auto code = [&](silpack::SymbolCoder& coder, bool reading) {
-    silpack::samba::TokenCorrection model;
+    silpack::text::TokenCorrection model;
     Bytes seen;
     bool changed = false;
     for (std::size_t i = 0; i < input.size(); ++i) {

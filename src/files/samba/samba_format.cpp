@@ -8,17 +8,16 @@
 #include <span>
 #include <stdexcept>
 #include <thread>
-#include <type_traits>
 #include <utility>
 #include <vector>
 
 #include "core/coding/byte_stream.h"
 #include "core/input/tar.h"
-#include "core/model/blended_predictor.h"
 #include "core/parallel.h"
 #include "core/progress.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
+#include "core/text/token_stream.h"
 #include "files/samba/code_page_coder.h"
 #include "files/samba/frame_coder.h"
 #include "files/samba/header_list.h"
@@ -27,7 +26,6 @@
 #include "files/samba/screenshot_coder.h"
 #include "files/samba/screenshot_finder.h"
 #include "files/samba/text_model.h"
-#include "files/samba/token_correction.h"
 
 namespace silpack::samba {
 namespace {
@@ -39,43 +37,6 @@ ModelFactory textModel(std::vector<text::Section> sections) {
 }
 
 using Sections = std::span<const text::Section>;
-
-// The main text stream keeps the usual predictor intact. Train the extra
-// correction separately on its final probabilities in both directions.
-template <typename Coder>
-void codeMainText(Bytes& bytes, const ModelFactory& model, Sections sections, Coder& coder) {
-  constexpr bool kReading = std::is_same_v<Coder, ArithmeticDecoder>;
-  if constexpr (kReading) coder.checkedSize(bytes.size());
-  progress::Stream progress(bytes.size());
-  BlendedPredictor predictor(model);
-  TokenCorrection correction;
-  std::size_t at = 0;
-  for (const auto& section : sections) {
-    if (section.end < at || section.end > bytes.size()) throw std::runtime_error("bad Samba text section");
-    correction.beginFile(at);
-    while (at < section.end) {
-      correction.beginByte(ByteView(bytes).first(at));
-      int value = 0;
-      for (int shift = 7; shift >= 0; --shift) {
-        const auto probability = correction.predict(predictor.p1());
-        int bit;
-        if constexpr (kReading) {
-          bit = coder.decode(probability);
-          value = (value << 1) | bit;
-        } else {
-          bit = (bytes[at] >> shift) & 1;
-          coder.encode(bit, probability);
-        }
-        predictor.update(bit);
-        correction.learn(bit);
-      }
-      if constexpr (kReading) bytes[at] = static_cast<std::uint8_t>(value);
-      correction.endByte(ByteView(bytes).first(++at));
-      progress.advance();
-    }
-  }
-  if (at != bytes.size()) throw std::runtime_error("incomplete Samba text sections");
-}
 
 // Codes symbols and text into one stream, in either direction.
 class StreamCoder {
@@ -94,7 +55,7 @@ class StreamEncoder final : public StreamCoder {
     if (sections.empty())
       encodeBytes(text, encoder_, model);
     else
-      codeMainText(text, model, sections, encoder_);
+      text::codeTokens(text, model, sections, encoder_);
   }
 
  private:
@@ -110,7 +71,7 @@ class StreamDecoder final : public StreamCoder {
     if (sections.empty())
       text = decodeBytes(decoder_, text.size(), model);
     else
-      codeMainText(text, model, sections, decoder_);
+      text::codeTokens(text, model, sections, decoder_);
   }
 
  private:

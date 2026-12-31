@@ -12,7 +12,7 @@
 #include "core/coding/predictor.h"
 #include "core/model/logistic.h"
 
-namespace silpack::samba {
+namespace silpack::text {
 
 // Adjust the final bit odds using the different ways earlier words might
 // continue. A familiar fragment can complete a new compound name. A repeated
@@ -322,4 +322,4 @@ class TokenCorrection {
   float prediction_ = 0.5f;
 };
 
-}  // namespace silpack::samba
+}  // namespace silpack::text
