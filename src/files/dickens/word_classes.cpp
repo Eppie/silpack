@@ -9,10 +9,10 @@
 namespace silpack::dickens {
 namespace {
 
-constexpr int kRounds = 6;
+constexpr int kRounds = 9;
 // Ranking a word requires scoring its whole class. Penalize the expected
 // number of comparisons as well as the log loss of the class pairs.
-constexpr double kComparisonCost = 0.00025;
+constexpr double kComparisonCost = 0.00006;
 // Count once-only and twice-used words separately from the learned classes.
 constexpr std::size_t kRare = 2;
 
