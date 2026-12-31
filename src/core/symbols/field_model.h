@@ -13,6 +13,7 @@
 #include "core/memory.h"
 #include "core/model/chance_tree.h"
 #include "core/model/context_predictor.h"
+#include "core/model/forecast_calibration.h"
 #include "core/model/learned_chance.h"
 #include "core/model/logit_correction.h"
 #include "core/model/mixer.h"
@@ -106,6 +107,8 @@ class FieldModel {
   AlignedVector<float> opinions_;
   Mixer lastMixer_;
   float p_ = 0.5f;
+  std::optional<ForecastCalibration> calibration_;
+  float highest_ = 0;
 
   std::span<const float> forecast_;
   ChanceTree forecastTree_;

@@ -41,6 +41,7 @@ FieldModel::FieldModel(Options options)
       refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
       opinions_(Mixer::kLanes),
       lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)) {
+  if (options_.usesForecast || options_.scorer) calibration_.emplace(4);
   if (options_.correctForecast) correction_.emplace(kCorrectionBits, kCorrectionRate);
 }
 
@@ -74,7 +75,10 @@ void FieldModel::allocate(const Situation& situation) {
 
 void FieldModel::begin(const Situation& situation, std::span<const float> forecast) {
   forecast_ = forecast;
-  if (options_.usesForecast && !forecast.empty()) forecastTree_.set(forecast);
+  if (options_.usesForecast && !forecast.empty()) {
+    forecastTree_.set(forecast);
+    highest_ = *std::max_element(forecast.begin(), forecast.end());
+  }
   if (mixers_.empty()) allocate(situation);
 
   const std::uint64_t* const contexts = situation.contexts.begin();
@@ -154,6 +158,7 @@ void FieldModel::predict() {
     scorer->predict(next);
     next += scorer->inputs();
   }
+  const float* const predictions = next;
   if (options_.usesForecast) {
     readForecast(next);
     if (options_.correctForecast) {
@@ -189,6 +194,29 @@ void FieldModel::predict() {
         logit(std::clamp(refiners_[i].refine(blend, situations[i]), kMinRefined, 1.0f - kMinRefined));
   }
   p_ = std::clamp(logistic(lastMixer_.mix(opinions_, partial_)), kMinProbability, 1.0f - kMinProbability);
+  if (calibration_) {
+    const auto n = contexts_.size() * ContextPredictor::kInputs;
+    calibration_->begin(p_, partial_, sets_[sets_.size() - 2], sets_.back(), std::span(inputs_).first(n),
+                        results_);
+    if (options_.usesForecast && !forecast_.empty()) {
+      const float mass = forecastTree_.startingWith(partial_);
+      calibration_->consider(predictions[0], mass, highest_);
+      if (options_.correctForecast) calibration_->consider(predictions[4], mass, highest_);
+    }
+    if (options_.scorer) {
+      // Each candidate feature gives two inputs, followed by one joint pair.
+      // Compare their net support with the odds from scoring them together.
+      const auto scorer = std::span(predictions - options_.scorer->inputs(), options_.scorer->inputs());
+      const std::size_t features = scorer.size() / 2 - 1;
+      float agreement = 0.0f;
+      for (std::size_t i = 0; i < features; ++i) agreement += scorer[2 * i];
+      const float odds = scorer[features * 2];
+      const float uncertainty = 1 / (1 + std::abs(agreement));
+      calibration_->consider(odds, uncertainty, logistic(std::abs(odds)));
+      calibration_->consider(agreement * 0.1f, uncertainty, logistic(std::abs(odds)));
+    }
+    p_ = std::clamp(calibration_->prediction(), kMinProbability, 1.0f - kMinProbability);
+  }
 }
 
 void FieldModel::readForecast(float* inputs) const {
@@ -212,6 +240,7 @@ void FieldModel::correctForecast(float* inputs) {
 }
 
 void FieldModel::update(int bit) {
+  if (calibration_) calibration_->learn(bit, p_);
   partial_ = partial_ << 1 | static_cast<std::uint32_t>(bit);
   const bool ends = ++bitsSeen_ == options_.bits;
   // ContextPredictor expects whole bytes: the symbol makes up the top bits.
