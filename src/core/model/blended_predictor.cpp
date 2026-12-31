@@ -68,6 +68,7 @@ BlendedPredictor::BlendedPredictor(const ModelFactory& create, ByteView example)
       refinerContextValues_(refinerContexts_.size()),
       refiners_(kRefiners + refinerContexts_.size(), Refiner(std::size_t{1} << kRefinerBits, rates_.refiner)),
       lastMixer_(Mixer::kLanes, 256, 1.0f / static_cast<float>(1 + refiners_.size())) {
+  if (model_->calibrate()) calibration_.emplace(forecasts_.size());
   beginByte();
   predict();
   for (const auto byte : example) {
@@ -172,6 +173,7 @@ void BlendedPredictor::continueFrom(const BlendedPredictor& other) {
   each(refiners_, other.refiners_);
   firstLayer_.continueFrom(other.firstLayer_);
   secondLayer_.continueFrom(other.secondLayer_);
+  calibration_ = other.calibration_;
   forecasts_ = other.forecasts_;
   contextValues_ = other.contextValues_;
   inputs_ = other.inputs_;
@@ -196,6 +198,7 @@ Probability BlendedPredictor::p1() const {
 }
 
 void BlendedPredictor::update(int bit) {
+  if (calibration_) calibration_->learn(bit, p_);
   const auto bytes = static_cast<float>(history_.bytes().size());
   const float slowing = (rates_.first - rates_.firstLate) / (1.0f + bytes / rates_.firstHalfway);
   const float firstRate = (rates_.firstLate + slowing) * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
@@ -292,6 +295,23 @@ void BlendedPredictor::predict() {
   }
   p_ = std::clamp(logistic(lastMixer_.mix(opinions_, at_.partialByte)), kMinProbability,
                   1.0f - kMinProbability);
+  if (calibration_) {
+    const auto n = contextPredictors_.size() * ContextPredictor::kInputs;
+    calibration_->begin(p_, at_.partialByte, knownLengths(), longestMatch(), std::span(inputs_).first(n),
+                        firstResults);
+    const std::size_t bits = 8 - at_.bitsSeen;
+    const std::size_t lo = (at_.partialByte << bits) & 255;
+    const std::size_t hi = lo + (1u << bits);
+    const float* odds =
+        inputs_.data() + n + (matches_.size() + plainTextMatches_.size()) * MatchModel::kInputs;
+    for (const Forecast& forecast : forecasts_) {
+      const auto& sums = forecast.sums;
+      const float mass = sums[256] > 0 ? (sums[hi] - sums[lo]) / sums[256] : 0;
+      calibration_->consider(*odds, mass, forecast.highest);
+      odds += kForecastInputs;
+    }
+    p_ = std::clamp(calibration_->prediction(), kMinProbability, 1.0f - kMinProbability);
+  }
 }
 
 std::size_t BlendedPredictor::mixTime() const { return firstLayer_.size() * inputs_.size() / 40; }

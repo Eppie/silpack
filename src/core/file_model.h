@@ -53,6 +53,8 @@ class FileModel {
     float firstSetHalfway = 1.0f;
     float refiner = 0.02f;
   };
+  /// Review the combined bit prediction against the surviving byte forecasts.
+  virtual bool calibrate() const { return false; }
   virtual LearningRates learningRates() const { return {}; }
 
   // What these return may refer to this object, and is evaluated again for every byte.

@@ -4,6 +4,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <span>
 #include <vector>
 
@@ -14,6 +15,7 @@
 #include "core/memory.h"
 #include "core/model/aspect.h"
 #include "core/model/context_predictor.h"
+#include "core/model/forecast_calibration.h"
 #include "core/model/match_model.h"
 #include "core/model/mixer.h"
 #include "core/model/mixer_layer.h"
@@ -106,13 +108,14 @@ class BlendedPredictor final : public Predictor {
   AlignedVector<float> nextInputs_;  // those from the contexts are ready early
   MixerLayer firstLayer_;
   MixerLayer secondLayer_;
-  std::vector<Context> refinerContexts_;            // of the FileModel
+  std::vector<Context> refinerContexts_;             // of the FileModel
   std::vector<std::uint64_t> refinerContextValues_;  // for the current byte
   std::vector<Refiner> refiners_;
   std::array<float, Mixer::kLanes> opinions_{};
   Mixer lastMixer_;
   float p_ = 0.5f;
 
+  std::optional<ForecastCalibration> calibration_;
   BitPosition at_;
 };
 

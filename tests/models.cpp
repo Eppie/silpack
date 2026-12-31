@@ -13,6 +13,7 @@
 #include "core/model/byte_network.h"
 #include "core/model/chance_tree.h"
 #include "core/model/context_predictor.h"
+#include "core/model/forecast_calibration.h"
 #include "core/model/match_model.h"
 #include "core/model/mixer_layer.h"
 #include "core/model/review_network.h"
@@ -337,6 +338,26 @@ bool fieldCorrections() {
          corrected.size() < write(false).size();
 }
 
+bool forecastCalibration() {
+  silpack::ForecastCalibration model(1);
+  // The base predictor always expects a one. When the favorite byte has
+  // already been ruled out, the next bit in this fixture is instead a zero.
+  const auto predict = [](auto& table, float support) {
+    table.begin(0.75f, 2, 0, 0, {}, {});
+    table.consider(2.0f, support, 0.9f);
+    return table.prediction();
+  };
+  for (int i = 0; i < 1000; ++i) {
+    const int bit = i & 1;
+    const float p = predict(model, bit ? 0.95f : 0.02f);
+    model.learn(bit, p);
+  }
+  auto copy = model;
+  const float likely = predict(model, 0.95f);
+  const float unlikely = predict(copy, 0.02f);
+  return likely > 0.75f && unlikely < 0.5f && unlikely == predict(model, 0.02f);
+}
+
 }  // namespace
 
 void testModels(Suite& suite) {
@@ -344,6 +365,8 @@ void testModels(Suite& suite) {
   suite.check(sharedCounters(), "shared counters with a pending byte");
   suite.check(partialGradientBatch(), "recurrent gradients across partial and complete batches");
   suite.check(replay(), "repeatable review of past training windows");
+  suite.check(forecastCalibration(),
+              "calibration by surviving byte probability and copying the learned table");
   suite.check(chanceTree(), "sums of chances by leading bits");
   suite.check(fieldHistory(), "whole-value history at multiple field widths");
   suite.check(packedCounters(), "compact upper and lower nibble histories");
