@@ -1,4 +1,4 @@
-#include "files/mozilla/code_coder.h"
+#include "files/mozilla/alpha_instruction_coder.h"
 
 #include <algorithm>
 #include <bit>
@@ -13,7 +13,7 @@ using std::uint64_t;
 
 // The role of the previous operation, live temporaries and incoming arguments
 // distinguish otherwise similar sequences of register numbers.
-void CodeCoder::addRoleContexts() {
+void AlphaInstructionCoder::addRoleContexts() {
   const auto& r = registers_.roles();
   const uint64_t a = current_.units[1], b = current_.units[2];
   const uint64_t label = current_.isLabel + current_.resolved * 2u, place = address_ / 4 % 4;
@@ -41,7 +41,7 @@ void CodeCoder::addRoleContexts() {
   contexts_.add({r.recent(4), a, b});
 }
 
-std::array<std::size_t, 5> CodeCoder::unitAspects(std::span<const Hint> hints) const {
+std::array<std::size_t, 5> AlphaInstructionCoder::unitMixerContextIds(std::span<const Hint> hints) const {
   std::size_t matched = 0;  // the length of the longest match that has a guess
   for (std::size_t i = 0; i < kMatches; ++i) {
     if (hints[i].value) matched = i * 32 + std::min<std::size_t>(matches_[i].length, 31);
@@ -49,13 +49,13 @@ std::array<std::size_t, 5> CodeCoder::unitAspects(std::span<const Hint> hints) c
   return {current_.count == 0 ? past(1).units[0] : std::size_t{current_.units[0]}, matched,
           current_.count < 2 ? address_ / 4 % 4 + (std::min<std::size_t>(sinceCall_, 7)) * 4
                              : std::size_t{current_.units[1] & 31u},
-          hashOf({past(1).operation, current_.count}) >> 56,
+          hashOf({past(1).operationHash, current_.count}) >> 56,
           hashOf({past(1).units[0], past(2).units[0], current_.count}) >> 56};
 }
 
 // Unlike the full context models, the correction needs only two floats
 // per slot. Include individual register and instruction clues here.
-std::array<uint64_t, 34> CodeCoder::fieldClues() const {
+std::array<uint64_t, 34> AlphaInstructionCoder::fieldClues() const {
   const auto& p1 = past(1);
   const auto& p2 = past(2);
   const auto& p3 = past(3);
@@ -101,7 +101,7 @@ std::array<uint64_t, 34> CodeCoder::fieldClues() const {
           hashOf({last, p2.units[0], p3.units[0]})};
 }
 
-std::span<const float> CodeCoder::forecastRegister(Unit unit) {
+std::span<const float> AlphaInstructionCoder::forecastRegister(Unit unit) {
   const uint32_t op = current_.units[0];
   const bool hasFunction = isInteger(op) || isFloat(op) || op == kJump;
   const uint32_t function = hasFunction ? current_.units[1] : 0;
@@ -121,14 +121,14 @@ std::span<const float> CodeCoder::forecastRegister(Unit unit) {
 
 // For loads, stores and address arithmetic, aligned displacements are much more
 // common. Judge the 64 multiples of four, and let the other models fill in the rest.
-std::span<const float> CodeCoder::forecastOffset() {
+std::span<const float> AlphaInstructionCoder::forecastOffset() {
   const uint32_t op = current_.units[0];
   const uint32_t a = current_.units[2], b = current_.units[1];
   const uint32_t high = uint32_t{current_.units[3]} << 8;
-  const bool stack = b == kStack;
+  const bool stack = b == kStackPointer;
   const bool memory = op >= kLoadLong;
   const bool store = op >= kStoreLong;
-  const uint64_t family = hashOf({op, stack, a == kProcedure});
+  const uint64_t family = hashOf({op, stack, a == kProcedureValue});
   const uint32_t previous = lastConstant_[b];
   const uint32_t interval = std::min(static_cast<uint32_t>(sinceCall_), 12u);
   const uint32_t start = std::min(static_cast<uint32_t>(sinceStart_), 20u);
@@ -160,10 +160,10 @@ std::span<const float> CodeCoder::forecastOffset() {
                     start,
                     arguments_,
                     kind,
-                    past(1).operation,
+                    past(1).operationHash,
                     past(1).registers,
                     base,
-                    slots_.recent()[0],
+                    gotReferences_.recent()[0],
                     lastOp,
                     secondOp,
                     parent.op,
@@ -285,7 +285,7 @@ std::span<const float> CodeCoder::forecastOffset() {
                          hashOf({family, offset, lastOp, b}),
                          hashOf({family, offset, arguments_}),
                          hashOf({family, offset, base, a}),
-                         hashOf({family, offset, procedure_.method}),
+                         hashOf({family, offset, procedure_.methodNameHash}),
                          hashOf({family, offset, previousDelta_[b]}),
                          hashOf({family, adjacent, count, align}),
                          hashOf({family, neighbors, align}),
@@ -308,16 +308,16 @@ std::span<const float> CodeCoder::forecastOffset() {
                          hashOf({family, relative, lastOp}),
                          hashOf({family, regNear, a}),
                          hashOf({family, offset, roles.origins[b]}),
-                         hashOf({family, offset, procedure_.owner}),
-                         hashOf({family, offset, procedure_.family, a}),
-                         hashOf({family, offset, base, procedure_.owner})},
+                         hashOf({family, offset, procedure_.classNameHash}),
+                         hashOf({family, offset, procedure_.methodPrefixHash, a}),
+                         hashOf({family, offset, base, procedure_.classNameHash})},
                         interaction);
   };
   offsetScores_.scoreAll(64, offsetMatch_.kTime, score);
   return offsetScores_.probabilities(4);
 }
 
-void CodeCoder::learnOffset(uint32_t value) {
+void AlphaInstructionCoder::learnOffset(uint32_t value) {
   offsetMatch_.learnWith(offsetScores_, value, 0.15f);
   const uint32_t offset = (uint32_t{current_.units[3]} << 8) | value;
   // A memory instruction now names the base first. Remember the stride
@@ -325,7 +325,7 @@ void CodeCoder::learnOffset(uint32_t value) {
   const uint32_t base = current_.units[1], data = current_.units[2];
   Offset& record = offsets_[(offset / 4) & 1023];
   record = {values_[base], offset, static_cast<uint32_t>(sinceStart_ + 1), current_.units[0], data};
-  if (base == kStack) {
+  if (base == kStackPointer) {
     Slot& slot = stackSlots_[(offset / 4) & 255];
     if (slot.access.offset != offset) slot = {};
     ++slot.count;
@@ -345,7 +345,7 @@ void CodeCoder::learnOffset(uint32_t value) {
 
 // At the start of an instruction none of its operand fields have arrived yet.
 // Use the roles and register dependencies of previous instructions instead.
-std::array<uint64_t, 56> CodeCoder::operationClues() const {
+std::array<uint64_t, 56> AlphaInstructionCoder::operationClues() const {
   const auto &p1 = past(1), &p2 = past(2), &p3 = past(3);
   const uint64_t label = current_.isLabel + current_.resolved * 2u;
   const uint64_t start = std::min<std::size_t>(sinceStart_, 40), call = std::min<std::size_t>(sinceCall_, 16);
@@ -417,7 +417,7 @@ std::array<uint64_t, 56> CodeCoder::operationClues() const {
 // Estimate the chance of each complete value before predicting its bits.
 // The method name and parameter types can identify a similar implementation
 // in a different class, even before there is much matching code.
-std::span<const float> CodeCoder::forecastFromHistory(Unit unit, std::span<const float> base) {
+std::span<const float> AlphaInstructionCoder::forecastFromHistory(Unit unit, std::span<const float> base) {
   const auto contexts = contexts_.values();
   std::array<uint64_t, 48 + 20> clues;
   for (std::size_t i = 0; i < contexts.size(); ++i) clues[i] = hashOf({i, contexts[i].value_or(0)});
@@ -430,17 +430,17 @@ std::span<const float> CodeCoder::forecastFromHistory(Unit unit, std::span<const
   };
   const auto& r = registers_.roles();
   const auto order = r.recent(3);
-  const auto slot = slots_.recent()[0];
+  const auto slot = gotReferences_.recent()[0];
   const auto at = std::min<std::size_t>(sinceStart_, 100);
-  add({procedure_.signature, procedure_.family, at});
-  add({procedure_.signature, procedure_.owner, at});
-  add({procedure_.signature, order, at});
-  add({procedure_.method, at});
-  add({procedure_.method, order});
-  add({procedure_.owner, order});
-  add({procedure_.owner, values_[current_.units[1] & 31]});
-  add({procedure_.family, at, order});
-  add({procedure_.family, order});
+  add({procedure_.parameterTypesHash, procedure_.methodPrefixHash, at});
+  add({procedure_.parameterTypesHash, procedure_.classNameHash, at});
+  add({procedure_.parameterTypesHash, order, at});
+  add({procedure_.methodNameHash, at});
+  add({procedure_.methodNameHash, order});
+  add({procedure_.classNameHash, order});
+  add({procedure_.classNameHash, values_[current_.units[1] & 31]});
+  add({procedure_.methodPrefixHash, at, order});
+  add({procedure_.methodPrefixHash, order});
   add({procedure_.arity, order, r.inputs});
   add({procedure_.arity, r.inputs, at, r.recent(1)});
   add({slot, order});
@@ -453,10 +453,10 @@ std::span<const float> CodeCoder::forecastFromHistory(Unit unit, std::span<const
   add({at, arguments_, r.inputs, frameSize_});
   add({at, frameSize_, lastWritten_});
   valueMemory_[unit].begin(std::span(clues).first(count), base);
-  return valueMemory_[unit].chances();
+  return valueMemory_[unit].probabilities();
 }
 
-std::span<const float> CodeCoder::forecastOperation() {
+std::span<const float> AlphaInstructionCoder::forecastOpcodeToken() {
   const Past& p = past(1);
   const auto& r = registers_.roles();
   std::array<uint32_t, 24> tokens{};
@@ -466,7 +466,7 @@ std::span<const float> CodeCoder::forecastOperation() {
                                                       p.units[2],
                                                       p.units[3],
                                                       p.units[4],
-                                                      p.operation,
+                                                      p.operationHash,
                                                       p.registers,
                                                       unread_[0],
                                                       unread_[1],
@@ -492,7 +492,7 @@ std::span<const float> CodeCoder::forecastOperation() {
   return operationNetwork_.forecast(operationOutput_);
 }
 
-std::span<const float> CodeCoder::forecast(Unit unit) {
+std::span<const float> AlphaInstructionCoder::forecast(Unit unit) {
   tokens_.push_back(kUnits * kValues + static_cast<uint32_t>(unit));
   const auto opcode = current_.units[0];
   const auto& role = registers_.roles();

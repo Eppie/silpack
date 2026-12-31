@@ -9,15 +9,15 @@
 #include <string_view>
 #include <vector>
 
-#include "core/coding/predictor.h"
+#include "core/coding/bit_predictor.h"
 #include "core/memory.h"
-#include "core/model/chance_tree.h"
+#include "core/model/prefix_probability_tree.h"
 #include "core/model/context_predictor.h"
 #include "core/model/forecast_calibration.h"
-#include "core/model/learned_chance.h"
-#include "core/model/logit_correction.h"
+#include "core/model/adaptive_bit_probability.h"
+#include "core/model/log_odds_correction.h"
 #include "core/model/mixer.h"
-#include "core/model/refiner.h"
+#include "core/model/adaptive_probability_map.h"
 #include "core/symbols/candidate_scorer.h"
 #include "core/symbols/value_history.h"
 #include "core/team.h"
@@ -74,7 +74,7 @@ class FieldModel {
   /// stay as it is until the end of the symbol.
   void begin(const Situation& situation, std::span<const float> forecast = {});
   /// For each bit of the symbol, highest first.
-  Probability p1() const;
+  BitProbability32 p1() const;
   void update(int bit);
 
  private:
@@ -87,23 +87,23 @@ class FieldModel {
   void readForecast(float* inputs) const;
   void correctForecast(float* inputs);
   std::size_t correctionTime() const;
-  std::optional<LogitCorrection> correction_;
+  std::optional<LogOddsCorrection> correction_;
   std::vector<std::uint64_t> clues_;
   ValueHistory values_;
   float corrected_ = 0.5f;
   std::size_t bitSlot(std::size_t set) const { return (set << options_.bits) + partial_; }
 
-  static constexpr std::size_t kRefiners = 3;
+  static constexpr std::size_t kApmCount = 3;
 
   Options options_;
   std::vector<ContextPredictor> contexts_;
-  std::vector<LearnedChance> guessChances_;
+  std::vector<AdaptiveBitProbability> guessProbabilities_;
   AlignedVector<float> inputs_;
   AlignedVector<float> nextInputs_;  // those from the contexts are ready early
   std::vector<Mixer> mixers_;
   AlignedVector<float> results_;
   std::vector<Mixer> secondMixers_;
-  std::vector<Refiner> refiners_;
+  std::vector<AdaptiveProbabilityMap> apms_;
   AlignedVector<float> opinions_;
   Mixer lastMixer_;
   float p_ = 0.5f;
@@ -111,9 +111,9 @@ class FieldModel {
   float highest_ = 0;
 
   std::span<const float> forecast_;
-  ChanceTree forecastTree_;
+  PrefixProbabilityTree forecastTree_;
   std::vector<Guess> guesses_;
-  std::vector<LearnedChance*> usedGuesses_;
+  std::vector<AdaptiveBitProbability*> usedGuesses_;
   std::vector<std::size_t> sets_;
   std::array<std::uint64_t, 2> mainContexts_{};
   std::uint32_t partial_ = 1;  // the bits of the symbol so far, after a leading 1

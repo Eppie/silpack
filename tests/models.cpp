@@ -11,16 +11,16 @@
 #include <vector>
 
 #include "core/model/byte_network.h"
-#include "core/model/chance_tree.h"
+#include "core/model/prefix_probability_tree.h"
 #include "core/model/context_predictor.h"
 #include "core/model/dense_layer.h"
 #include "core/model/forecast_calibration.h"
 #include "core/model/match_model.h"
 #include "core/model/mixer_layer.h"
-#include "core/model/refiner.h"
-#include "core/model/review_network.h"
-#include "core/model/sequence_network.h"
-#include "core/symbols/blended_symbol_model.h"
+#include "core/model/adaptive_probability_map.h"
+#include "core/model/replay_network.h"
+#include "core/model/gru_predictor.h"
+#include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/value_history.h"
 #include "symbols.h"
 
@@ -69,10 +69,10 @@ bool sharedCounters() {
   };
   const auto finish = [](ContextPredictor& model, std::uint8_t byte) {
     std::uint32_t partial = 1;
-    float chances[ContextPredictor::kInputs];
+    float probabilities[ContextPredictor::kInputs];
     for (int shift = 7; shift >= 0; --shift) {
       const auto bit = (byte >> shift) & 1;
-      model.predict(partial, chances);
+      model.predict(partial, probabilities);
       model.update(bit);
       partial = partial * 2 + static_cast<std::uint32_t>(bit);
     }
@@ -101,10 +101,10 @@ bool sharedCounters() {
 // Extending a window by steps with no loss leaves its gradients unchanged.
 // The extension shifts the boundaries between batches when going backward.
 bool partialGradientBatch() {
-  using silpack::SequenceNetwork;
-  SequenceNetwork a({.tokens = 16, .cells = 32, .horizon = 11});
-  SequenceNetwork b({.tokens = 16, .cells = 32, .horizon = 16});
-  const auto outA = a.addOutput(7), outB = b.addOutput(7);
+  using silpack::GruPredictor;
+  GruPredictor a({.tokenCount = 16, .hiddenSize = 32, .bpttWindow = 11});
+  GruPredictor b({.tokenCount = 16, .hiddenSize = 32, .bpttWindow = 16});
+  const auto outA = a.addOutputHead(7), outB = b.addOutputHead(7);
   constexpr std::array<std::uint32_t, 3> items = {0, 1, 3};
   for (std::uint32_t pass = 0; pass < 5; ++pass) {
     for (std::uint32_t i = 0; i < 11; ++i) {
@@ -114,14 +114,14 @@ bool partialGradientBatch() {
       if (!std::ranges::equal(a.forecast(outA), b.forecast(outB))) return false;
       a.learn(i % 7);
       b.learn(i % 7);
-      if (!std::ranges::equal(a.forecastAmong(items), b.forecastAmong(items))) return false;
-      a.learnAmong(i % 3);
-      b.learnAmong(i % 3);
+      if (!std::ranges::equal(a.predictCandidates(items), b.predictCandidates(items))) return false;
+      a.updateCandidates(i % 3);
+      b.updateCandidates(i % 3);
     }
     for (int i = 0; i < 5; ++i) b.advance({});
     silpack::AlignedVector<float> emptyA, emptyB;
-    a.exchangeState(emptyA);
-    b.exchangeState(emptyB);
+    a.swapHiddenState(emptyA);
+    b.swapHiddenState(emptyB);
   }
   return true;
 }
@@ -129,13 +129,13 @@ bool partialGradientBatch() {
 // With zero passes the wrapper must forecast exactly like the original
 // network. With replay enabled two independent runs must still agree.
 bool replay() {
-  const silpack::SequenceNetwork::Options options{.tokens = 256, .cells = 16, .horizon = 8};
-  silpack::SequenceNetwork plain(options);
-  const auto output = plain.addOutput(256);
+  const silpack::GruPredictor::Options options{.tokenCount = 256, .hiddenSize = 16, .bpttWindow = 8};
+  silpack::GruPredictor plain(options);
+  const auto output = plain.addOutputHead(256);
   plain.forecast(output);
-  silpack::ReviewNetwork<2> once(options, 0), a(options, 2), b(options, 2);
+  silpack::ReplayNetwork<2> once(options, 0), a(options, 2), b(options, 2);
   // Keep one model on the current stream after two training windows.
-  silpack::ReviewNetwork<2> limited(options, 2, 16), noReview(options, 2, 0);
+  silpack::ReplayNetwork<2> limited(options, 2, 16), noReview(options, 2, 0);
   bool changed = false;
   bool diverged = false;
   for (std::uint8_t i = 0; i < 64; ++i) {
@@ -148,28 +148,30 @@ bool replay() {
       network->learn(i);
       network->advance(inputs);
     }
-    if (!std::ranges::equal(once.chances(), expected) || !std::ranges::equal(a.chances(), b.chances()))
+    if (!std::ranges::equal(once.probabilities(), expected) ||
+        !std::ranges::equal(a.probabilities(), b.probabilities()))
       return false;
-    if (!std::ranges::equal(noReview.chances(), expected)) return false;
-    const bool differs = !std::ranges::equal(a.chances(), limited.chances());
+    if (!std::ranges::equal(noReview.probabilities(), expected)) return false;
+    const bool differs = !std::ranges::equal(a.probabilities(), limited.probabilities());
     if (i < 24 && differs) return false;
     diverged |= differs;
-    changed |= !std::ranges::equal(a.chances(), expected);
+    changed |= !std::ranges::equal(a.probabilities(), expected);
   }
   return changed && diverged;
 }
 
 // Compare with sums over all values that begin with the same bits.
-bool chanceTree() {
-  std::vector<float> chances(32);
-  for (std::size_t i = 0; i < chances.size(); ++i) chances[i] = static_cast<float>(i * i % 7);
-  silpack::ChanceTree tree;
-  tree.set(chances);
+bool prefixProbabilityTree() {
+  std::vector<float> probabilities(32);
+  for (std::size_t i = 0; i < probabilities.size(); ++i) probabilities[i] = static_cast<float>(i * i % 7);
+  silpack::PrefixProbabilityTree tree;
+  tree.set(probabilities);
   for (int bits = 0; bits <= 5; ++bits) {
     for (std::uint32_t start = 0; start < 1u << bits; ++start) {
       float sum = 0;
-      for (std::size_t i = 0; i < chances.size(); ++i) sum += i >> (5 - bits) == start ? chances[i] : 0;
-      if (tree.startingWith(1u << bits | start) != sum) return false;
+      for (std::size_t i = 0; i < probabilities.size(); ++i)
+        sum += i >> (5 - bits) == start ? probabilities[i] : 0;
+      if (tree.prefixMass(1u << bits | start) != sum) return false;
     }
   }
   return true;
@@ -239,26 +241,27 @@ bool packedCounters() {
   return true;
 }
 
-bool copyPendingRefinement() {
-  silpack::Refiner leader(17), follower(17);
+bool copyPendingApmUpdate() {
+  silpack::AdaptiveProbabilityMap leader(17), follower(17);
   // Use the last row, with both interpolation weights nonzero.
-  const float before = leader.refine(0.375f, 16);
+  const float before = leader.predict(0.375f, 16);
   follower.continueFrom(leader);
   follower.update(1);
-  const float after = follower.refine(0.375f, 16);
-  if (after <= before || leader.refine(0.375f, 16) != before) return false;
+  const float after = follower.predict(0.375f, 16);
+  if (after <= before || leader.predict(0.375f, 16) != before) return false;
   leader.update(1);
-  return leader.refine(0.375f, 16) == after && follower.refine(0.375f, 0) == before;
+  return leader.predict(0.375f, 16) == after && follower.predict(0.375f, 0) == before;
 }
 
 // Exercise both sets trained by several participants and sets used by just
 // one. Publishing slices in reverse order must reproduce a serial merge.
 bool sharedMixers(float feedback = 0) {
-  using silpack::Aspect;
+  using silpack::MixerContext;
   using silpack::MixerLayer;
   std::size_t set = 0;
-  const std::vector<Aspect> aspects{{"test", 23, [&] { return set; }, Aspect::Detail::kNone}};
-  const auto make = [&] { return MixerLayer(aspects, 16, 0.02f); };
+  const std::vector<MixerContext> mixerContexts{
+      {"test", 23, [&] { return set; }, MixerContext::Detail::kNone}};
+  const auto make = [&] { return MixerLayer(mixerContexts, 16, 0.02f); };
   auto a = make(), b = make(), c = make(), d = make(), e = make(), f = make();
   std::array<MixerLayer*, 3> serial{&a, &b, &c}, split{&d, &e, &f};
   MixerLayer::share(serial);
@@ -277,7 +280,7 @@ bool sharedMixers(float feedback = 0) {
           if (feedback == 0 && layer == serial[participant])
             layer->update(inputs, bit, 0.003f);
           else
-            layer->update(inputs, bit, 0.003f, 0.0f, {.feedback = feedback, .combined = 0.25f});
+            layer->update(inputs, bit, 0.003f, 0.0f, {.feedbackFraction = feedback, .combined = 0.25f});
         }
       }
     }
@@ -298,22 +301,23 @@ bool sharedMixers(float feedback = 0) {
 
 bool sharedWeights() {
   using silpack::ByteNetwork;
-  using silpack::SequenceNetwork;
-  const SequenceNetwork::Options options{.tokens = 3, .cells = 16, .horizon = 4};
+  using silpack::GruPredictor;
+  const GruPredictor::Options options{.tokenCount = 3, .hiddenSize = 16, .bpttWindow = 4};
   ByteNetwork a(options), b(options), c(options), d(options);
-  std::array<SequenceNetwork*, 2> serial{&a.network(), &b.network()};
-  std::array<SequenceNetwork*, 2> split{&c.network(), &d.network()};
+  std::array<GruPredictor*, 2> serial{&a.network(), &b.network()};
+  std::array<GruPredictor*, 2> split{&c.network(), &d.network()};
   for (std::uint8_t i = 0; i < 32; ++i) {
     a.next(i);
     b.next(31 - i);
     c.next(i);
     d.next(31 - i);
-    if (!std::ranges::equal(a.chances(), c.chances()) || !std::ranges::equal(b.chances(), d.chances()))
+    if (!std::ranges::equal(a.probabilities(), c.probabilities()) ||
+        !std::ranges::equal(b.probabilities(), d.probabilities()))
       return false;
     if (i % 7 == 6) {
-      SequenceNetwork::synchronize(serial);
+      GruPredictor::averageParameters(serial);
       // Reversing the slices must give the same predictions as a single pass.
-      for (std::size_t j = 3; j > 0; --j) SequenceNetwork::synchronize(split, j - 1, 3);
+      for (std::size_t j = 3; j > 0; --j) GruPredictor::averageParameters(split, j - 1, 3);
       // For later blocks, an input row is shared only by streams that trained it.
       if (i == 6) {
         for (auto* network : serial) network->prepareSharing();
@@ -329,21 +333,21 @@ bool sharedWeights() {
 bool fieldCorrections() {
   using namespace silpack;
   const auto code = [](SymbolCoder& coder, bool correct, bool reading) {
-    BlendedSymbolModel model({.bits = 3,
-                              .contexts = 1,
-                              .aspects = {2},
-                              .tableBits = 10,
-                              .forecasts = 2,
-                              .correctForecast = correct});
+    ContextMixingSymbolModel model({.bits = 3,
+                                    .contexts = 1,
+                                    .mixerContextSizes = {2},
+                                    .tableBits = 10,
+                                    .forecasts = 2,
+                                    .correctForecast = correct});
     std::mt19937 keys(12345);
     const std::array<float, 8> biased = {0.3f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f, 0.1f};
     const std::array<std::span<const float>, 2> forecasts = {biased, std::span<const float>{}};
     for (std::size_t i = 0; i < 4096; ++i) {
       const std::array<std::optional<std::uint64_t>, 1> contexts = {i % 5};
-      const std::array<std::size_t, 1> aspects = {i % 2};
+      const std::array<std::size_t, 1> mixerContexts = {i % 2};
       const std::array<std::uint64_t, 1> clues = {keys() % 64};
       const auto value = static_cast<std::uint32_t>((clues[0] * 17 + 5) % 8);
-      model.begin(contexts, {}, aspects, forecasts, clues);
+      model.begin(contexts, {}, mixerContexts, forecasts, clues);
       if (coder.codeWith(model, reading ? 0 : value) != value) return false;
     }
     return true;
@@ -391,27 +395,27 @@ bool denseBatches(std::size_t inputs, std::size_t outputs, std::size_t first) {
   std::generate(x.begin(), x.end(), sample);
   std::generate(slope.begin(), slope.end(), sample);
   auto output = slope, reference = output;
-  layer.run(x.data(), output.data(), count);
+  layer.forward(x.data(), output.data(), count);
   for (std::size_t e = 0; e < count; e += step)
-    layer.run(x.data() + e * inputs, reference.data() + e * outputs, step);
+    layer.forward(x.data() + e * inputs, reference.data() + e * outputs, step);
   if (output != reference) return false;
 
-  std::vector<float> gradient(layer.weights(), 0.03f);
+  std::vector<float> gradient(layer.parameterCount(), 0.03f);
   auto slow = gradient;
   const silpack::Range blocks{0, layer.blocks()};
   const silpack::Range rows{first, inputs};
-  layer.addGradient(blocks, rows, x.data(), slope.data(), count, gradient.data());
+  layer.accumulateParameterGradients(blocks, rows, x.data(), slope.data(), count, gradient.data());
   for (std::size_t e = 0; e < count; e += step)
-    layer.addGradient(blocks, rows, x.data() + e * (inputs - first), slope.data() + e * outputs,
-                      step, slow.data());
+    layer.accumulateParameterGradients(blocks, rows, x.data() + e * (inputs - first),
+                                       slope.data() + e * outputs, step, slow.data());
   if (gradient != slow) return false;
 
   const auto width = (inputs - first) / 16 * 16;
   const silpack::Range backward{first, first + width};
   auto actual = x, expected = x;
-  layer.addInputSlopes(backward, slope.data(), actual.data(), count);
+  layer.accumulateInputGradients(backward, slope.data(), actual.data(), count);
   for (std::size_t e = 0; e < count; e += step)
-    layer.addInputSlopes(backward, slope.data() + e * outputs, expected.data() + e * width, step);
+    layer.accumulateInputGradients(backward, slope.data() + e * outputs, expected.data() + e * width, step);
   return actual == expected;
 }
 
@@ -447,10 +451,10 @@ void testModels(Suite& suite) {
   suite.check(forecastCalibration(),
               "calibration by surviving byte probability and copying the learned table");
   suite.check(roleCalibration(), "opposite forecasts in two word roles and copying the learned weights");
-  suite.check(chanceTree(), "sums of chances by leading bits");
+  suite.check(prefixProbabilityTree(), "sums of chances by leading bits");
   suite.check(fieldHistory(), "whole-value history at multiple field widths");
   suite.check(packedCounters(), "compact upper and lower nibble histories");
-  suite.check(copyPendingRefinement(), "independent pending probability updates after copying a refiner");
+  suite.check(copyPendingApmUpdate(), "independent pending probability updates after copying a refiner");
   suite.check(sharedMixers(0.75f), "shared mixer weights with partial error feedback");
   suite.check(sharedMixers(), "shared mixer weights in different worker orders");
   suite.check(sharedWeights(), "weight averaging in different worker orders");

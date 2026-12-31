@@ -64,7 +64,7 @@ class Scanner {
 };
 
 /// How much a row or column at some distance counts when interpolating.
-constexpr float interpolationWeight(float distance) {
+constexpr float cubicKernelWeight(float distance) {
   const float d = distance < 0.0f ? -distance : distance;
   if (d < 1.0f) return (d - 2.0f) * d * d + 1.0f;
   if (d < 2.0f) return ((5.0f - d) * d - 8.0f) * d + 4.0f;

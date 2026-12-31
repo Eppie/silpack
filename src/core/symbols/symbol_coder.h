@@ -69,7 +69,8 @@ class SymbolCoder {
     while (end - begin > 1) {
       const std::size_t middle = begin + (end - begin) / 2;
       const double p1 = (sums[end] - sums[middle]) / (sums[end] - sums[begin]);
-      const int bit = codeBit(choice >= middle, static_cast<Probability>(std::clamp(p1, 1e-7, 1.0 - 1e-7) * 4294967296.0));
+      const int bit = codeBit(choice >= middle,
+                              static_cast<BitProbability32>(std::clamp(p1, 1e-7, 1.0 - 1e-7) * 4294967296.0));
       (bit ? begin : end) = middle;
     }
     return begin;
@@ -86,10 +87,10 @@ class SymbolCoder {
   }
 
   /// Codes a single bit, given the probability that it is 1.
-  virtual int codeBit(int bit, Probability p1) = 0;
+  virtual int codeBit(int bit, BitProbability32 p1) = 0;
 
  private:
-  static constexpr Probability kEven = Probability{1} << 31;
+  static constexpr BitProbability32 kEven = BitProbability32{1} << 31;
 };
 
 class SymbolEncoder final : public SymbolCoder {
@@ -105,7 +106,7 @@ class SymbolEncoder final : public SymbolCoder {
     progress::addCoded(-static_cast<std::int64_t>(bytes.size()));
   }
 
-  int codeBit(int bit, Probability p1) override {
+  int codeBit(int bit, BitProbability32 p1) override {
     encoder_.encode(bit, p1);
     return bit;
   }
@@ -131,7 +132,7 @@ class SymbolDecoder final : public SymbolCoder {
     return bytes;
   }
 
-  int codeBit(int /*bit*/, Probability p1) override { return decoder_.decode(p1); }
+  int codeBit(int /*bit*/, BitProbability32 p1) override { return decoder_.decode(p1); }
 
  private:
   ArithmeticDecoder& decoder_;

@@ -9,7 +9,7 @@
 
 #include "core/bytes.h"
 #include "core/memory.h"
-#include "core/model/learned_chance.h"
+#include "core/model/adaptive_bit_probability.h"
 
 namespace silpack {
 
@@ -70,8 +70,8 @@ class MatchModel {
   std::size_t length_ = 0;
   int misses_ = 0;
   std::optional<std::uint8_t> expected_;
-  std::vector<LearnedChance> reliability_;  // by length and misses
-  LearnedChance* situation_ = nullptr;
+  std::vector<AdaptiveBitProbability> reliability_;  // by length and misses
+  AdaptiveBitProbability* situation_ = nullptr;
 };
 
 }  // namespace silpack

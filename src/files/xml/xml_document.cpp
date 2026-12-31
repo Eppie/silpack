@@ -9,7 +9,7 @@
 
 namespace silpack::xml {
 
-void ValueHistory::next(const XmlState& xml, std::uint8_t byte) {
+void XmlValueHistory::next(const XmlState& xml, std::uint8_t byte) {
   static const std::uint64_t kSpeaker = hashText("SPEAKER");
 
   const bool ends = byte == '<' || (xml.insideAttribute() && static_cast<char>(byte) == xml.terminator());

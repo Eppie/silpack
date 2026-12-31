@@ -15,7 +15,7 @@ namespace silpack::ooffice {
 /// The places in the table, if writing them again gives the same table.
 std::optional<std::vector<std::uint32_t>> readRelocations(ByteView table);
 
-/// `places` must be sorted.
-Bytes writeRelocations(const std::vector<std::uint32_t>& places);
+/// `relocationRvas` must be sorted.
+Bytes writeRelocations(const std::vector<std::uint32_t>& relocationRvas);
 
 }  // namespace silpack::ooffice

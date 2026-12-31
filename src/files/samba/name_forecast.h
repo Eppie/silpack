@@ -7,7 +7,7 @@
 #include <span>
 
 #include "core/hash.h"
-#include "core/model/prefix_network.h"
+#include "core/model/word_prefix_predictor.h"
 #include "core/text/text_state.h"
 #include "files/samba/scope_forecast.h"
 #include "files/samba/word_memory.h"
@@ -22,10 +22,10 @@ class NameForecast {
  public:
   void next(std::uint8_t byte, const text::TextState& state, std::uint64_t style) {
     spell(byte, state, style);
-    words_.next(state, chances(), scope_);
+    words_.next(state, probabilities(), scope_);
   }
 
-  std::span<const float> wordChances() const { return words_.chances(); }
+  std::span<const float> wordProbabilities() const { return words_.probabilities(); }
 
  private:
   void spell(std::uint8_t byte, const text::TextState& state, std::uint64_t style) {
@@ -52,7 +52,7 @@ class NameForecast {
       }
       ++length_;
       network_.next(byte, name_, {});
-      if (parse) scope_.forecast(state.history().bytes(), network_.chances());
+      if (parse) scope_.forecast(state.history().bytes(), network_.probabilities());
       return;
     }
 
@@ -84,28 +84,31 @@ class NameForecast {
     tokens[n++] = 576u + static_cast<std::uint32_t>(std::min<std::size_t>(code.indent(), 63));
     tokens[n++] = 65536u + static_cast<std::uint32_t>(hashOf({style & 0xFFFFFu}) >> 52);
     network_.next(byte, 0, std::span(tokens).first(n));
-    if (parse) scope_.forecast(state.history().bytes(), network_.chances());
+    if (parse) scope_.forecast(state.history().bytes(), network_.probabilities());
     name_ = part_ = firstPart_ = length_ = 0;
   }
 
  public:
-  std::span<const float> chances() const {
+  std::span<const float> probabilities() const {
     static constexpr auto uniform = [] {
-      std::array<float, 256> probabilities{};
-      probabilities.fill(1.0f / 256);
-      return probabilities;
+      std::array<float, 256> values{};
+      values.fill(1.0f / 256);
+      return values;
     }();
-    return hidden_ ? std::span<const float>(uniform) : network_.chances();
+    return hidden_ ? std::span<const float>(uniform) : network_.probabilities();
   }
 
-  std::span<const float> scopeChances() const { return scope_.chances(); }
+  std::span<const float> scopeProbabilities() const { return scope_.probabilities(); }
 
  private:
   WordMemory words_;
   ScopeForecast scope_;
   std::size_t section_ = 0;
-  PrefixNetwork network_{
-      {.tokens = 65536 + 4096, .cells = 160, .horizon = 80, .rate = 0.002f, .outputRate = 0.025f}};
+  WordPrefixPredictor network_{{.tokenCount = 65536 + 4096,
+                                .hiddenSize = 160,
+                                .bpttWindow = 80,
+                                .recurrentLearningRate = 0.002f,
+                                .outputLearningRate = 0.025f}};
   std::uint64_t name_ = 0;
   std::uint64_t part_ = 0;
   std::uint64_t firstPart_ = 0;

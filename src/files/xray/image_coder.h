@@ -6,10 +6,10 @@
 #include "core/parallel.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/xray/calibration.h"
-#include "files/xray/image.h"
+#include "files/xray/pixel_history.h"
 #include "files/xray/interference.h"
 #include "files/xray/pixel_coder.h"
-#include "files/xray/spread_model.h"
+#include "files/xray/residual_scale_model.h"
 #include "files/xray/stage.h"
 
 namespace silpack::xray {
@@ -26,8 +26,8 @@ class ImageCoder {
 
  private:
   Interference interference_;
-  Image image_;  // without that
-  SpreadModel firstSpread_;
+  PixelHistory image_;  // without that
+  ResidualScaleModel firstSpread_;
   std::vector<Stage> stages_;
   std::vector<Regression*> regressions_;  // of all stages, those with the most terms first
   WorkerPool workers_;

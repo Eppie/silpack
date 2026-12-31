@@ -19,29 +19,29 @@ constexpr std::uint32_t kItemTokensStart = kHashTokensStart + kWordTokens;
 constexpr std::uint32_t kByteTokensStart = kItemTokensStart + kItemTokens;
 constexpr std::uint32_t kTokens = kByteTokensStart + 256;
 
-constexpr SequenceNetwork::Options kNetwork = {
-    .tokens = kTokens, .cells = 192, .horizon = 128, .outputRate = 0.04f};
+constexpr GruPredictor::Options kNetwork = {
+    .tokenCount = kTokens, .hiddenSize = 192, .bpttWindow = 128, .outputLearningRate = 0.04f};
 
-constexpr float kLeastChance = 1e-5f;    // of any byte
+constexpr float kMinProbability = 1e-5f;  // of any byte
 constexpr float kCapitalLetters = 0.1f;  // how much less likely than small ones to start a new word
 
 }  // namespace
 
 WordForecast::WordForecast(bool extra)
     : extra_(extra),
-      network_(extra ? SequenceNetwork::Options{.tokens = kTokens + 4096,
-                                                .cells = 224,
-                                                .horizon = 80,
-                                                .rate = 0.003f,
-                                                .outputRate = 0.014f}
+      network_(extra ? GruPredictor::Options{.tokenCount = kTokens + 4096,
+                                             .hiddenSize = 224,
+                                             .bpttWindow = 80,
+                                             .recurrentLearningRate = 0.003f,
+                                             .outputLearningRate = 0.014f}
                      : kNetwork,
                2, extra ? 1600000 : 384000),
-      chances_(256, 1.0f / 256),
+      probabilities_(256, 1.0f / 256),
       item_(kItemTokens),
       // Item numbers below kClasses stand for a new word of that class.
       nextItem_(kClasses) {
-  const std::span<const float> chances = network_.chances();
-  byteChances_.assign(chances.begin(), chances.end());
+  const std::span<const float> probabilities = network_.probabilities();
+  byteProbabilities_.assign(probabilities.begin(), probabilities.end());
 }
 
 void WordForecast::next(std::uint8_t byte) {
@@ -62,17 +62,17 @@ void WordForecast::next(std::uint8_t byte) {
       const std::array<std::uint32_t, 4> tokens = {byte, 256u + static_cast<std::uint32_t>(wordClass_),
                                                    384u + std::min(letters_, 10u), 400u + capital_};
       spelling_.advance(tokens);
-      const auto chances = spelling_.chances();
-      std::copy(chances.begin(), chances.end(), chances_.begin());
+      const auto probabilities = spelling_.probabilities();
+      std::copy(probabilities.begin(), probabilities.end(), probabilities_.begin());
       ++letters_;
     } else {
-      std::fill(chances_.begin(), chances_.end(), 1.0f / 256);
+      std::fill(probabilities_.begin(), probabilities_.end(), 1.0f / 256);
     }
   } else {
-    for (std::size_t b = 0; b < 256; ++b) chances_[b] = byteChances_[b] + kLeastChance;
+    for (std::size_t b = 0; b < 256; ++b) probabilities_[b] = byteProbabilities_[b] + kMinProbability;
   }
-  const auto best = std::max_element(chances_.begin(), chances_.end());
-  favorite_ = static_cast<std::uint8_t>(best - chances_.begin());
+  const auto best = std::max_element(probabilities_.begin(), probabilities_.end());
+  favorite_ = static_cast<std::uint8_t>(best - probabilities_.begin());
   sureness_ = std::min<std::size_t>(static_cast<std::size_t>(*best * 8.0f), 7);
 }
 
@@ -149,9 +149,9 @@ void WordForecast::startWord(std::size_t wordClass) {
   if (wordClass < kClasses) {
     items_ = members_[wordClass];
     items_.push_back(static_cast<std::uint32_t>(wordClass));
-    const std::span<const float> chances = network_.forecastAmong(items_);
-    itemChances_.assign(chances.begin(), chances.end());
-    if (!extra_) cache_.forecast(wordClass, lastByte_ == kCapital, itemChances_);
+    const std::span<const float> probabilities = network_.predictCandidates(items_);
+    candidateProbabilities_.assign(probabilities.begin(), probabilities.end());
+    if (!extra_) cache_.forecast(wordClass, lastByte_ == kCapital, candidateProbabilities_);
   } else {
     // A single word: the network reads it now, though letters follow the first time.
     finishWord();
@@ -163,7 +163,7 @@ void WordForecast::chooseItem(std::size_t item, bool spelling) {
   // learn an item that would require a first number byte beyond 0xFF.
   if (spelling ? item >= kMaxMembers : item >= members_[wordClass_].size())
     throw std::runtime_error("invalid Dickens word index");
-  network_.learnAmong(item);
+  network_.updateCandidates(item);
   if (!extra_) cache_.learn(item);
   if (!spelling) {
     item_ = items_[item];
@@ -191,29 +191,30 @@ void WordForecast::finishWord() {
 
 void WordForecast::advance(std::span<const std::uint32_t> tokens) {
   network_.advance(tokens);
-  const std::span<const float> chances = network_.chances();
-  byteChances_.assign(chances.begin(), chances.end());
+  const std::span<const float> probabilities = network_.probabilities();
+  byteProbabilities_.assign(probabilities.begin(), probabilities.end());
 }
 
 void WordForecast::forecastItems() {
-  std::fill(chances_.begin(), chances_.end(), kLeastChance);
+  std::fill(probabilities_.begin(), probabilities_.end(), kMinProbability);
   const std::size_t known = items_.size() - 1;
   for (std::size_t i = 0; i < known; ++i) {
     const std::size_t byte = i < kShortNumbers ? kCodeStart + i : 0xC0 + (i - kShortNumbers) / 128;
-    chances_[byte] += itemChances_[i];
+    probabilities_[byte] += candidateProbabilities_[i];
   }
-  const float newWord = itemChances_[known] / (26 * (1.0f + kCapitalLetters));
+  const float newWord = candidateProbabilities_[known] / (26 * (1.0f + kCapitalLetters));
   for (std::size_t letter = 0; letter < 26; ++letter) {
-    chances_['a' + letter] += newWord;
-    chances_['A' + letter] += newWord * kCapitalLetters;
+    probabilities_['a' + letter] += newWord;
+    probabilities_['A' + letter] += newWord * kCapitalLetters;
   }
 }
 
 void WordForecast::forecastBlock(std::size_t block) {
-  std::fill(chances_.begin(), chances_.end(), kLeastChance);
+  std::fill(probabilities_.begin(), probabilities_.end(), kMinProbability);
   const std::size_t first = kShortNumbers + block * 128;
   const std::size_t end = std::min(items_.size() - 1, first + 128);
-  for (std::size_t i = first; i < end; ++i) chances_[kCodeStart + i - first] += itemChances_[i];
+  for (std::size_t i = first; i < end; ++i)
+    probabilities_[kCodeStart + i - first] += candidateProbabilities_[i];
 }
 
 }  // namespace silpack::dickens

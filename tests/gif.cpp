@@ -5,7 +5,7 @@
 
 #include "core/gif/gif.h"
 #include "files/mozilla/gif.h"
-#include "files/samba/gif.h"
+#include "files/samba/samba_gif.h"
 
 namespace tests {
 namespace {
@@ -29,7 +29,7 @@ bool interlaced() {
   if (!raw || raw->pictures.size() != 1 || !ordered || ordered->frames.size() != 1) return false;
   const auto& picture = raw->pictures.front();
   const auto& frame = ordered->frames.front();
-  if (picture.pixels != Bytes{0, 1, 2, 3, 0} || frame.pixels != Bytes{0, 3, 2, 0, 1}) return false;
+  if (picture.pixels != Bytes{0, 1, 2, 3, 0} || frame.colorIndices != Bytes{0, 3, 2, 0, 1}) return false;
   if (!frame.isInterlaced || frame.palette.size() != 4 || frame.palette[1] != 0x010203 ||
       frame.palette[2] != mozilla::GifFrame::kTransparent || picture.colors.size() != 12)
     return false;
@@ -83,7 +83,7 @@ bool truncated() {
   // A phrase whose last pixel overlaps the start of its own output.
   file.insert(file.end(), {0x2C, 0, 0, 0, 0, 1, 0, 3, 0, 0, 2, 2, 0x84, 0x0B, 0, 0x3B});
   const auto image = mozilla::unpackGif(file);
-  if (!image || image->frames.size() != 1 || image->frames[0].pixels != Bytes{0, 0, 0}) return false;
+  if (!image || image->frames.size() != 1 || image->frames[0].colorIndices != Bytes{0, 0, 0}) return false;
   for (std::size_t n = 0; n < file.size(); ++n) {
     const auto prefix = ByteView(file).first(n);
     if (mozilla::unpackGif(prefix) || samba::unpackGif(prefix)) return false;

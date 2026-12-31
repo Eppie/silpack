@@ -9,7 +9,7 @@
 
 #include "core/hash.h"
 #include "core/model/activation.h"
-#include "core/model/float4.h"
+#include "core/model/float32x4.h"
 #include "core/team.h"
 
 namespace silpack::mozilla {
@@ -59,17 +59,17 @@ class FieldScores {
   /// operand field of an integer instruction has three more bits after it.
   std::span<const float> probabilities(std::size_t stride) {
     stride_ = stride;
-    toChances(std::span(scores_).first(active_), 30.0f);
-    chances_.fill(0.0f);
-    for (std::size_t i = 0; i < active_; ++i) chances_[i * stride_] = scores_[i];
-    return std::span(chances_).first(count * stride_);
+    softmaxInPlace(std::span(scores_).first(active_), 30.0f);
+    probabilities_.fill(0.0f);
+    for (std::size_t i = 0; i < active_; ++i) probabilities_[i * stride_] = scores_[i];
+    return std::span(probabilities_).first(count * stride_);
   }
 
   /// The candidates whose chances were off, now that the value is known.
   std::span<const FieldError> errors(std::uint32_t value) {
     std::size_t found = 0;
     for (std::uint32_t i = 0; i < active_ && value % stride_ == 0; ++i) {
-      const float error = (i * stride_ == value ? 1.0f : 0.0f) - chances_[i * stride_];
+      const float error = (i * stride_ == value ? 1.0f : 0.0f) - probabilities_[i * stride_];
       if (std::abs(error) >= 0.0001f) errors_[found++] = {i, error};
     }
     return std::span(errors_).first(found);
@@ -93,10 +93,10 @@ class FieldScores {
           values[i] = weights[i]->value;
           squares[i] = weights[i]->squares;
         }
-        const Float4 total =
-            (Float4::load(squares.data()) + Float4::all(error * error)).atMost(Float4::all(400.0f));
-        const Float4 step = Float4::all(rate * error) / (Float4::all(0.5f) + total).squareRoot();
-        (Float4::load(values.data()) + step).store(values.data());
+        const Float32x4 total =
+            (Float32x4::load(squares.data()) + Float32x4::all(error * error)).atMost(Float32x4::all(400.0f));
+        const Float32x4 step = Float32x4::all(rate * error) / (Float32x4::all(0.5f) + total).squareRoot();
+        (Float32x4::load(values.data()) + step).store(values.data());
         total.store(squares.data());
         for (std::size_t i = 0; i < kGroup; ++i) *weights[i] = {values[i], squares[i]};
       }
@@ -140,7 +140,7 @@ class FieldScores {
   std::array<std::array<std::uint32_t, kGroups * kGroup>, count> indices_{};
   std::array<std::array<float, count>, kGroups> sums_{};
   std::array<float, count> scores_{};
-  std::array<float, kValues> chances_{};
+  std::array<float, kValues> probabilities_{};
   std::array<FieldError, count> errors_{};
   std::size_t stride_ = 1;
   std::size_t active_ = count;

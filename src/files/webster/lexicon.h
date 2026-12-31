@@ -108,9 +108,9 @@ class Lexicon {
 // Follow each word through the lexicon, starting with its first letter.
 class LexiconForecast {
  public:
-  LexiconForecast() { chances_.fill(1.f / 256); }
+  LexiconForecast() { probabilities_.fill(1.f / 256); }
   void use(const Lexicon& words) { words_ = &words; }
-  std::span<const float> chances() const { return chances_; }
+  std::span<const float> probabilities() const { return probabilities_; }
   void next(std::uint8_t byte, const EntryState& state) {
     if (!words_) return;
     const auto c = Lexicon::letter(byte);
@@ -133,7 +133,7 @@ class LexiconForecast {
       node_ = words_->at(node_).next[c - 'a'];
     }
     if (node_ <= 0 || state.element() == Element::kHeadword) {
-      chances_.fill(1.f / 256);
+      probabilities_.fill(1.f / 256);
       return;
     }
     const auto& node = words_->at(node_);
@@ -149,20 +149,20 @@ class LexiconForecast {
     float total = w[26];
     for (std::size_t i = 0; i < 26; ++i) total += w[i];
     if (total == 0) {
-      chances_.fill(1.f / 256);
+      probabilities_.fill(1.f / 256);
       return;
     }
-    chances_.fill(.005f / 256);
+    probabilities_.fill(.005f / 256);
     const float scale = .995f / total;
-    for (std::size_t i = 0; i < 26; ++i) chances_['a' + i] += w[i] * scale;
+    for (std::size_t i = 0; i < 26; ++i) probabilities_['a' + i] += w[i] * scale;
     auto end = w[26] * scale;
     if (state.inlineElement() != Element::kNone) {
-      chances_[closingTag(state.inlineElement())] += .7f * end;
+      probabilities_[closingTag(state.inlineElement())] += .7f * end;
       end *= .3f;
     }
-    chances_[' '] += .7f * end;
-    chances_[','] += .16f * end;
-    chances_['.'] += .14f * end;
+    probabilities_[' '] += .7f * end;
+    probabilities_[','] += .16f * end;
+    probabilities_['.'] += .14f * end;
   }
 
  private:
@@ -202,7 +202,7 @@ class LexiconForecast {
     }
   }
   const Lexicon* words_ = nullptr;
-  std::array<float, 256> chances_;
+  std::array<float, 256> probabilities_;
   int node_ = 0;
 };
 }  // namespace silpack::webster

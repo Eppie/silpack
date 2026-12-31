@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <utility>
 
-#include "core/model/float16.h"
-#include "core/model/logistic.h"
-#include "files/xray/equations.h"
+#include "core/model/float32x16.h"
+#include "core/model/stretch_squash.h"
+#include "files/xray/normal_equations.h"
 
 namespace silpack::xray {
 namespace {

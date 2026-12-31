@@ -7,9 +7,9 @@ namespace silpack::gif {
 namespace {
 
 constexpr std::uint8_t kExtension = 0x21, kImage = 0x2C, kTrailer = 0x3B;
-constexpr std::uint8_t kPictureControl = 0xF9;
+constexpr std::uint8_t kGraphicControlExtension = 0xF9;
 
-std::size_t paletteSize(std::uint8_t flags) {
+std::size_t colorTableBytes(std::uint8_t flags) {
   return (flags & 0x80) != 0 ? std::size_t{6} << (flags & 7) : 0;
 }
 
@@ -32,12 +32,12 @@ bool Reader::header(Signature signature) {
   const auto bytes = copy(13);
   if (bytes.empty() || bytes[0] != 'G' || bytes[1] != 'I' || bytes[2] != 'F') return false;
   if (signature == Signature::kGif8 && bytes[3] != '8') return false;
-  const auto size = paletteSize(bytes[10]);
-  sharedColors_ = copy(size);
-  return signature == Signature::kGif || sharedColors_.size() == size;
+  const auto size = colorTableBytes(bytes[10]);
+  globalColorTable_ = copy(size);
+  return signature == Signature::kGif || globalColorTable_.size() == size;
 }
 
-bool Reader::transferBlocks(Blocks* blocks, bool control) {
+bool Reader::transferBlocks(DataSubBlocks* blocks, bool control) {
   while (!input_.empty()) {
     const std::uint8_t size = input_.front();
     const auto block = blocks ? take(size + 1u) : copy(size + 1u);
@@ -64,7 +64,7 @@ std::optional<Image> Reader::nextImage() {
     }
     if (mark == kExtension) {
       const auto extension = copy(2);
-      if (extension.empty() || !transferBlocks(nullptr, extension[1] == kPictureControl)) break;
+      if (extension.empty() || !transferBlocks(nullptr, extension[1] == kGraphicControlExtension)) break;
       continue;
     }
     if (mark != kImage) break;
@@ -72,10 +72,10 @@ std::optional<Image> Reader::nextImage() {
     if (descriptor.empty()) break;
     const auto number = [&](std::size_t i) { return std::size_t{descriptor[i]} + 256 * descriptor[i + 1]; };
     const auto flags = descriptor[9];
-    const auto local = copy(paletteSize(flags));
+    const auto local = copy(colorTableBytes(flags));
     const auto bits = copy(1);
     if (bits.empty() || bits[0] < 2 || bits[0] > 8) break;
-    return Image{number(5),    number(7), (flags & 0x40) != 0, local.empty() ? sharedColors_ : local,
+    return Image{number(5),    number(7), (flags & 0x40) != 0, local.empty() ? globalColorTable_ : local,
                  transparent_, bits[0]};
   }
   return std::nullopt;
@@ -83,8 +83,8 @@ std::optional<Image> Reader::nextImage() {
 
 namespace {
 
-struct Codes {
-  explicit Codes(int bits) : clear(1u << bits), end(clear + 1), firstNew(clear + 2) {}
+struct LzwCodes {
+  explicit LzwCodes(int bits) : clear(1u << bits), end(clear + 1), firstNew(clear + 2) {}
 
   // The first phrase has no predecessor. Each subsequent phrase adds a
   // code until all twelve bits are in use.
@@ -100,7 +100,7 @@ struct Codes {
 // traversal compares a file's choices with ours and replays them later.
 template <typename Choose, typename Emit>
 void encode(ByteView pixels, int bits, std::uint32_t limit, Choose choose, Emit emit) {
-  const Codes codes(bits);
+  const LzwCodes codes(bits);
   std::unordered_map<std::uint32_t, std::uint32_t> longer;
   std::uint32_t next = codes.firstNew;
   emit(codes.clear, bits + 1);
@@ -140,7 +140,7 @@ void encode(ByteView pixels, int bits, std::uint32_t limit, Choose choose, Emit 
 }  // namespace
 
 std::optional<Bytes> decodeLzw(ByteView packed, const Image& image, LzwTrace* trace) {
-  const Codes codes(image.pixelBits);
+  const LzwCodes codes(image.lzwMinimumCodeSize);
   const auto expected = image.width * image.height;
   // An entry is the preceding phrase and the pixel after it. Copy from
   // the decoded output, allowing that last pixel to overlap the new phrase.
@@ -194,12 +194,12 @@ std::optional<Bytes> decodeLzw(ByteView packed, const Image& image, LzwTrace* tr
       if (length != usual) trace->exceptions.push_back({step, length});
       return length;
     };
-    encode(pixels, image.pixelBits, kMaxCodes, compare, [](std::uint32_t, int) {});
+    encode(pixels, image.lzwMinimumCodeSize, kMaxCodes, compare, [](std::uint32_t, int) {});
   }
   return pixels;
 }
 
-Bytes encodeLzw(ByteView pixels, int pixelBits, std::uint32_t limit,
+Bytes encodeLzw(ByteView pixels, int lzwMinimumCodeSize, std::uint32_t limit,
                 std::span<const LzwException> exceptions) {
   const auto choose = [&](std::uint32_t step, std::uint32_t usual) {
     if (exceptions.empty() || exceptions.front().step != step) return usual;
@@ -210,7 +210,7 @@ Bytes encodeLzw(ByteView pixels, int pixelBits, std::uint32_t limit,
   Bytes packed;
   std::uint32_t buffer = 0;
   int buffered = 0;
-  encode(pixels, pixelBits, limit, choose, [&](std::uint32_t code, int width) {
+  encode(pixels, lzwMinimumCodeSize, limit, choose, [&](std::uint32_t code, int width) {
     buffer |= code << buffered;
     for (buffered += width; buffered >= 8; buffered -= 8, buffer >>= 8)
       packed.push_back(static_cast<std::uint8_t>(buffer));

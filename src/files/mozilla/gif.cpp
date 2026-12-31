@@ -66,7 +66,7 @@ GifFrame makeFrame(const gif::Image& image) {
   const auto bytes = image.colors;
   for (std::size_t i = 0; i + 3 <= bytes.size(); i += 3)
     frame.palette.push_back(static_cast<std::uint32_t>(bytes[i] << 16 | bytes[i + 1] << 8 | bytes[i + 2]));
-  frame.palette.resize(std::size_t{1} << image.pixelBits);
+  frame.palette.resize(std::size_t{1} << image.lzwMinimumCodeSize);
   if (image.transparent && *image.transparent < frame.palette.size())
     frame.palette[*image.transparent] = GifFrame::kTransparent;
   return frame;
@@ -74,18 +74,18 @@ GifFrame makeFrame(const gif::Image& image) {
 
 bool unpackFrame(gif::Reader& reader, const gif::Image& image, Gif& result) {
   const ByteView before = reader.rest();
-  gif::Blocks blocks;
+  gif::DataSubBlocks blocks;
   if (!reader.readBlocks(blocks)) return false;
   const auto& [sizes, data] = blocks;
   auto frame = makeFrame(image);
-  const int bits = image.pixelBits;
+  const int bits = image.lzwMinimumCodeSize;
   const auto pixels = gif::decodeLzw(data, image);
   if (!pixels) return false;
   const std::vector<std::size_t> rows = rowOrder(frame);
-  frame.pixels.resize(pixels->size());
+  frame.colorIndices.resize(pixels->size());
   for (std::size_t i = 0; i < rows.size(); ++i)
     std::copy_n(pixels->begin() + static_cast<std::ptrdiff_t>(i * frame.width), frame.width,
-                frame.pixels.begin() + static_cast<std::ptrdiff_t>(rows[i] * frame.width));
+                frame.colorIndices.begin() + static_cast<std::ptrdiff_t>(rows[i] * frame.width));
 
   // Finds out how the program worked.
   Habits habits;
@@ -137,7 +137,7 @@ void walkOutline(gif::Reader& reader, VisitPixels visitPixels) {
       sizes = reader.take(static_cast<std::size_t>(end - rest.begin()));
       reader.take(1);
     }
-    visitPixels(makeFrame(*image), image->pixelBits, habits, sizes);
+    visitPixels(makeFrame(*image), image->lzwMinimumCodeSize, habits, sizes);
   }
 }
 
@@ -173,11 +173,11 @@ Bytes packGif(const Gif& image) {
   gif::Reader reader(image.outline, &file);
   auto next = image.frames.begin();
   walkOutline(reader, [&](const GifFrame& frame, int bits, const Habits& habits, ByteView sizes) {
-    if (next == image.frames.end() || next->pixels.size() != frame.width * frame.height)
+    if (next == image.frames.end() || next->colorIndices.size() != frame.width * frame.height)
       throw std::runtime_error("missing Mozilla GIF pixels");
     Bytes pixels;
     for (const std::size_t row : rowOrder(frame)) {
-      const auto start = next->pixels.begin() + static_cast<std::ptrdiff_t>(row * frame.width);
+      const auto start = next->colorIndices.begin() + static_cast<std::ptrdiff_t>(row * frame.width);
       pixels.insert(pixels.end(), start, start + static_cast<std::ptrdiff_t>(frame.width));
     }
     ++next;

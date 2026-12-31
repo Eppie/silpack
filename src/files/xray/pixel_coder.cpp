@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack::xray {
 namespace {
@@ -160,7 +160,7 @@ PixelCoder::PixelCoder(SymbolCoder& coder)
   }
 }
 
-int PixelCoder::code(int pixel, Estimate estimate, Estimate uncorrected, const Mixture& mixture,
+int PixelCoder::code(int pixel, Estimate estimate, Estimate uncorrected, const GaussianMixture& mixture,
                      std::span<const float, kExperts> others, std::size_t mirror) {
   estimate_ = estimate;
   uncorrected_ = uncorrected;
@@ -216,7 +216,7 @@ int PixelCoder::code(int pixel, Estimate estimate, Estimate uncorrected, const M
   return low;
 }
 
-void PixelCoder::findChances(float threshold) {
+void PixelCoder::computeProbabilities(float threshold) {
   const float scale = 1.0f / estimate_.spread;
   const float z = (threshold - 0.5f - estimate_.center) * scale;
   Range* range = ranges_.data();
@@ -236,7 +236,7 @@ void PixelCoder::findChances(float threshold) {
 }
 
 bool PixelCoder::isAtLeast(int threshold, int pixel, std::size_t step, std::size_t depth) {
-  findChances(static_cast<float>(threshold));
+  computeProbabilities(static_cast<float>(threshold));
   for (std::size_t i = 0; i < kShapes; ++i) {
     const float above = std::max(ranges_[i].belowHigh - ranges_[i].belowThreshold, 0.0f) + kMinShare;
     const float below = std::max(ranges_[i].belowThreshold - ranges_[i].belowLow, 0.0f) + kMinShare;
@@ -251,11 +251,11 @@ bool PixelCoder::isAtLeast(int threshold, int pixel, std::size_t step, std::size
                                                  step * 8 + situations_[4],
                                                  step * Stage::kMirrors + situations_[5]};
   for (std::size_t i = 0; i < kMixers; ++i) results_[i] = mixers_[i].mix(inputs_, sets[i]);
-  const auto p = static_cast<double>(logistic(lastMixer_.mix(results_, step)));
+  const auto p = static_cast<double>(squash(lastMixer_.mix(results_, step)));
   const bool answer =
       coder_.codeBit(pixel >= threshold,
-                     static_cast<Probability>(std::clamp(p, kMinProbability, 1.0 - kMinProbability) *
-                                              4294967296.0)) != 0;
+                     static_cast<BitProbability32>(std::clamp(p, kMinProbability, 1.0 - kMinProbability) *
+                                                   4294967296.0)) != 0;
 
   for (Mixer& mixer : mixers_) mixer.update(inputs_, answer, rate(mixer, kRate, kNewSetRate));
   lastMixer_.update(results_, answer, rate(lastMixer_, kLastRate, kNewLastRate));

@@ -7,14 +7,14 @@
 #include "core/symbols/field_coder.h"
 #include "core/symbols/field_model.h"
 #include "files/ooffice/address_book.h"
-#include "files/ooffice/code_state.h"
+#include "files/ooffice/x86_instruction_state.h"
 
 namespace silpack::ooffice {
 
 // Codes the numbers in an instruction, other than addresses: displacements and immediates.
 class OperandCoder {
  public:
-  OperandCoder(FieldCoder& coder, const CodeState& state, const PeImage& layout, ByteView outline);
+  OperandCoder(FieldCoder& coder, const X86InstructionState& state, const PeImage& layout, ByteView outline);
 
   /// The displacement of an operand in the stack frame, of 1 or 4 bytes. It is coded as an offset
   /// from the return address, which stays the same for a variable while the stack pointer moves.
@@ -51,7 +51,7 @@ class OperandCoder {
   Guess guessByte(std::size_t match, std::uint32_t soFar, int byte, Value value) const;
 
   FieldCoder& coder_;
-  const CodeState& state_;
+  const X86InstructionState& state_;
   AddressBook addressBook_;
   CandidateScorer variables_;
   CandidateScorer addresses_;

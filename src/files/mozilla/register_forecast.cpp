@@ -49,7 +49,7 @@ enum Role : uint32_t {
 Role classify(uint32_t word, uint32_t saved) {
   const uint32_t op = word >> 26, a = field(word, 21, 5), b = field(word, 16, 5);
   if (word == kNoOperation1 || word == kNoOperation2) return kPadding;
-  if (op == kBranchToProcedure || (op == kJump && field(word, 14, 2) == kCall)) return kInvoke;
+  if (op == kBranchToSubroutine || (op == kJump && field(word, 14, 2) == kCall)) return kInvoke;
   if (op == kJump) return kIndirect;
   if (op >= kFirstBranch) return op == kBranch ? kGoTo : kConditional;
   if (isInteger(op)) {
@@ -62,17 +62,17 @@ Role classify(uint32_t word, uint32_t saved) {
     return static_cast<Role>(kArithmetic + (op - kFirstInteger));
   }
   if (isFloat(op)) return kFloating;
-  if (op == kStoreQuad && b == kStack && (a == kReturn || group(a) == 2)) return kSave;
+  if (op == kStoreQuad && b == kStackPointer && (a == kReturnAddress || group(a) == 2)) return kSave;
   if ((op >= 0x0D && op <= 0x0F) || (op >= 0x24 && op < 0x28) || op >= kStoreLong)
-    return b == kStack ? kSpill : kStore;
+    return b == kStackPointer ? kSpill : kStore;
   if (op == kLoadAddress || op == kLoadAddressHigh) {
-    if (a == kGlobal) return kSetGlobal;
-    if (a == kStack) return kSetStack;
+    if (a == kGlobalPointer) return kSetGlobal;
+    if (a == kStackPointer) return kSetStack;
     return b == kZero ? kSetConstant : kAddress;
   }
-  if (b == kStack) return op == kLoadQuad && ((saved >> a) & 1u) ? kRestore : kReload;
-  if (b == kGlobal) return kGlobalLoad;
-  if (a == kProcedure) return kCalleeLoad;
+  if (b == kStackPointer) return op == kLoadQuad && ((saved >> a) & 1u) ? kRestore : kReload;
+  if (b == kGlobalPointer) return kGlobalLoad;
+  if (a == kProcedureValue) return kCalleeLoad;
   return op == kLoadQuad ? kQuad : kOtherLoad;
 }
 
@@ -180,12 +180,12 @@ void RegisterForecast::observe(uint32_t word) {
     else
       roles_.operand += 1u << 10;  // literal instead of a second source
     write(field(word, 0, 5));
-  } else if (op == kJump || op == kBranchToProcedure) {
+  } else if (op == kJump || op == kBranchToSubroutine) {
     if (op == kJump)
       read(b);
     else if (a != kZero)
       roles_.operand = group(a);  // link register of a direct call
-    if (op == kBranchToProcedure || field(word, 14, 2) == kCall) {
+    if (op == kBranchToSubroutine || field(word, 14, 2) == kCall) {
       roles_.pending = 0;
       roles_.called = true;
       lastCall_ = clock_;
@@ -198,7 +198,7 @@ void RegisterForecast::observe(uint32_t word) {
     read(a);
   } else if (!isFloat(op)) {
     read(b);
-    if (op == kStoreQuad && b == kStack) saved_ |= 1u << a;
+    if (op == kStoreQuad && b == kStackPointer) saved_ |= 1u << a;
     if ((op >= 0x0D && op <= 0x0F) || (op >= 0x24 && op < 0x28) || op >= 0x2C)
       read(a);
     else

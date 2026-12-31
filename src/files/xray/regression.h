@@ -5,7 +5,7 @@
 #include <vector>
 
 #include "core/memory.h"
-#include "files/xray/equations.h"
+#include "files/xray/normal_equations.h"
 #include "files/xray/network.h"
 
 namespace silpack::xray {
@@ -35,7 +35,7 @@ class Regression {
   const float* example(std::size_t x) const { return &examples_[x * equations_.width()]; }
 
   std::size_t width_;
-  Equations equations_;
+  NormalEquations equations_;
   AlignedVector<float> importance_;
 
  private:
@@ -58,7 +58,7 @@ class LocalRegression final : public Regression {
 
  private:
   // Weights are found for groups of columns. In between, they change gradually.
-  static constexpr std::size_t kGroup = Equations::kBatch;
+  static constexpr std::size_t kGroup = NormalEquations::kBatch;
 
   Options options_;
   std::size_t groups_;

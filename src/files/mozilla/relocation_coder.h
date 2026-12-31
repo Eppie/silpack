@@ -10,7 +10,7 @@
 
 #include "core/bytes.h"
 #include "core/hash.h"
-#include "core/symbols/blended_symbol_model.h"
+#include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/guessed_number.h"
 #include "files/mozilla/library.h"
@@ -95,7 +95,7 @@ class RelocationCoder {
   struct Bias {
     std::uint64_t right = 1, total = 2;
     bool code(SymbolCoder& coder, bool same) {
-      const bool hit = coder.codeBit(same, static_cast<Probability>((right << 32) / total));
+      const bool hit = coder.codeBit(same, static_cast<BitProbability32>((right << 32) / total));
       right += hit;
       ++total;
       if (total >= 65536) {
@@ -112,7 +112,7 @@ class RelocationCoder {
   void codeUnused(Relocation& relocation);
   void codeValue(Relocation& relocation, const ClassLinks& links);
   std::uint64_t codePointer(const Relocation& relocation, const Section& section, const ClassLinks& links);
-  std::uint32_t codeUnit(BlendedSymbolModel& model, std::uint32_t value,
+  std::uint32_t codeUnit(ContextMixingSymbolModel& model, std::uint32_t value,
                          std::initializer_list<std::uint64_t> contexts,
                          std::array<std::optional<std::uint32_t>, kMatches> hints);
   void finish(const Relocation& relocation);
@@ -124,10 +124,11 @@ class RelocationCoder {
   void codePermutation(std::vector<Relocation>& records, const std::vector<Relocation>& ordered,
                        const std::vector<std::uint32_t>& ranks, std::span<const std::uint32_t> entries,
                        std::uint32_t first);
-  BlendedSymbolModel orderModel_{{.bits = 8, .contexts = 12, .aspects = {16, 16, 33}, .tableBits = 15}};
+  ContextMixingSymbolModel orderModel_{
+      {.bits = 8, .contexts = 12, .mixerContextSizes = {16, 16, 33}, .tableBits = 15}};
 
   SymbolCoder& coder_;
-  BlendedSymbolModel gaps_, sections_, kinds_, steps_;
+  ContextMixingSymbolModel gaps_, sections_, kinds_, steps_;
   GuessedNumber places_{{.guesses = 1, .contexts = 1}};
   GuessedNumber symbols_{{.guesses = 6, .contexts = 3, .tableBits = 18}};
   GuessedNumber types_{{.guesses = 1, .contexts = 1}};

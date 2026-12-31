@@ -4,7 +4,7 @@
 #include <cstdint>
 
 #include "core/bytes.h"
-#include "core/coding/predictor.h"
+#include "core/coding/bit_predictor.h"
 
 namespace silpack {
 
@@ -18,7 +18,7 @@ class ArithmeticEncoder {
   explicit ArithmeticEncoder(Bytes& output) : output_(output) {}
 
   /// Encodes `bit`, given the probability that it is 1.
-  void encode(int bit, Probability p1);
+  void encode(int bit, BitProbability32 p1);
 
   /// Writes the last byte. Call once, after the last bit.
   void finish();
@@ -45,7 +45,7 @@ class ArithmeticDecoder {
   void finish() const;
 
   /// Decodes one bit. `p1` must equal the value the encoder used for this bit.
-  int decode(Probability p1);
+  int decode(BitProbability32 p1);
 
  private:
   std::uint8_t nextByte();

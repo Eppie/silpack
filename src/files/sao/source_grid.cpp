@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
-#include "core/model/float16.h"
-#include "core/model/logistic.h"
+#include "core/model/float32x16.h"
+#include "core/model/stretch_squash.h"
 #include "files/sao/angles.h"
 
 namespace silpack::sao {
@@ -52,12 +52,12 @@ constexpr float kForgetCorrection = 1.2e-4f;
 constexpr float kDoubt = 0.1f;            // added to all chances before learning from them
 constexpr double kMaxSpreadTotal = 4000;  // stars. More are forgotten gradually
 
-template <typename Chances>
-void normalize(Chances& chances) {
+template <typename Probabilities>
+void normalize(Probabilities& probabilities) {
   float sum = 0.0f;
-  for (const float x : chances) sum += x;
+  for (const float x : probabilities) sum += x;
   const float scale = 1.0f / sum;
-  for (float& x : chances) x *= scale;
+  for (float& x : probabilities) x *= scale;
 }
 
 /// Splits an offset, in steps, from its multiples of 10 units.
@@ -78,15 +78,15 @@ void fillWithPeak(Offsets& offsets, double stepsPerDigit, double width, double h
 }
 
 /// Moves some of each chance to the ones next to it.
-template <typename Chances>
-void drift(Chances& chances, float share, bool wrapsAround) {
-  const std::size_t n = chances.size();
-  const float first = chances[0];
-  float previous = wrapsAround ? chances[n - 1] : 0.0f;
+template <typename Probabilities>
+void drift(Probabilities& probabilities, float share, bool wrapsAround) {
+  const std::size_t n = probabilities.size();
+  const float first = probabilities[0];
+  float previous = wrapsAround ? probabilities[n - 1] : 0.0f;
   for (std::size_t i = 0; i < n; ++i) {
-    const float next = i + 1 < n ? chances[i + 1] : wrapsAround ? first : 0.0f;
-    const float current = chances[i];
-    chances[i] = current * (1.0f - 2 * share) + share * (previous + next);
+    const float next = i + 1 < n ? probabilities[i + 1] : wrapsAround ? first : 0.0f;
+    const float current = probabilities[i];
+    probabilities[i] = current * (1.0f - 2 * share) + share * (previous + next);
     previous = current;
   }
 }
@@ -110,31 +110,31 @@ class FromPlace {
 // the inner loop can update several offsets at once, in the same order.
 template <std::size_t N>
 std::array<float, N> combine(const std::array<float, N>& a, const std::array<float, N>& b, bool infer) {
-  static_assert(N % Float4::kSize == 0);
+  static_assert(N % Float32x4::kSize == 0);
   std::array<float, 2 * N> repeated;
   std::copy(b.begin(), b.end(), repeated.begin());
   std::copy(b.begin(), b.end(), repeated.begin() + N);
-  constexpr std::size_t kLarge = N / Float16::kSize;
-  constexpr std::size_t kSmall = N % Float16::kSize / Float4::kSize;
-  std::array<Float16, kLarge> large;
-  std::array<Float4, kSmall> small;
-  large.fill(Float16::zero());
-  small.fill(Float4::zero());
+  constexpr std::size_t kLarge = N / Float32x16::kSize;
+  constexpr std::size_t kSmall = N % Float32x16::kSize / Float32x4::kSize;
+  std::array<Float32x16, kLarge> large;
+  std::array<Float32x4, kSmall> small;
+  large.fill(Float32x16::zero());
+  small.fill(Float32x4::zero());
   for (std::size_t i = 0; i < N; ++i) {
     if (a[i] == 0.0f) continue;
     const float* const from = &repeated[infer ? i : N - i];
     for (std::size_t j = 0; j < kLarge; ++j) {
-      large[j] = large[j].plusProduct(Float16::all(a[i]), Float16::load(from + j * Float16::kSize));
+      large[j] = large[j].plusProduct(Float32x16::all(a[i]), Float32x16::load(from + j * Float32x16::kSize));
     }
     for (std::size_t j = 0; j < kSmall; ++j) {
-      small[j] = small[j].plusProduct(Float4::all(a[i]),
-                                      Float4::load(from + kLarge * Float16::kSize + j * Float4::kSize));
+      small[j] = small[j].plusProduct(
+          Float32x4::all(a[i]), Float32x4::load(from + kLarge * Float32x16::kSize + j * Float32x4::kSize));
     }
   }
   std::array<float, N> result;
-  for (std::size_t j = 0; j < kLarge; ++j) large[j].store(&result[j * Float16::kSize]);
+  for (std::size_t j = 0; j < kLarge; ++j) large[j].store(&result[j * Float32x16::kSize]);
   for (std::size_t j = 0; j < kSmall; ++j)
-    small[j].store(&result[kLarge * Float16::kSize + j * Float4::kSize]);
+    small[j].store(&result[kLarge * Float32x16::kSize + j * Float32x4::kSize]);
   return result;
 }
 
@@ -185,13 +185,13 @@ double motionCenter(SignedNumber motion, double scale) {
 
 }  // namespace
 
-void SourceGrid::DigitExpectation::set(const std::array<float, 10>& chances) {
+void SourceGrid::DigitDistribution::set(const std::array<float, 10>& probabilities) {
   float total = 0.0f;
-  for (const float chance : chances) total += chance;
+  for (const float probability : probabilities) total += probability;
   float sum = 0.0f;
   for (std::size_t i = 0; i < 10; ++i) {
     below_[i] = sum / total;
-    sum += chances[i];
+    sum += probabilities[i];
   }
 }
 
@@ -287,7 +287,7 @@ void SourceGrid::begin(const Star& star) {
   }
 }
 
-const Expectation& SourceGrid::expect(Coordinate coordinate) {
+const DiscreteDistribution& SourceGrid::distribution(Coordinate coordinate) {
   const auto which = static_cast<std::size_t>(coordinate);
   const Offsets& curve = curves_[which][static_cast<std::size_t>(degrees_ / kCurveZone)];
   spread_ = &spreads_[which][zoneIndex_ * kKinds + kind_];
@@ -324,12 +324,12 @@ const Expectation& SourceGrid::expect(Coordinate coordinate) {
   Offsets weights;
   std::ranges::transform(spread_->weights, weights.begin(), [](double w) { return static_cast<float>(w); });
   const FromPlace weightsFrom(weights);
-  std::array<float, 10> chances;
+  std::array<float, 10> probabilities;
   for (std::size_t digit = 0; digit < 10; ++digit) {
-    chances[digit] = dotProduct(total_.data(), weightsFrom(places_[digit]), kOffsets);
+    probabilities[digit] = dotProduct(total_.data(), weightsFrom(places_[digit]), kOffsets);
   }
-  expectation_.set(chances);
-  return expectation_;
+  distribution_.set(probabilities);
+  return distribution_;
 }
 
 void SourceGrid::learn(Coordinate coordinate, int digit) {

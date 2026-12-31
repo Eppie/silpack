@@ -17,10 +17,10 @@ struct Image {
   bool interlaced;
   ByteView colors;
   std::optional<std::uint8_t> transparent;
-  int pixelBits;
+  int lzwMinimumCodeSize;
 };
 
-struct Blocks {
+struct DataSubBlocks {
   Bytes sizes;
   Bytes data;
 };
@@ -36,17 +36,17 @@ class Reader {
   std::optional<Image> nextImage();
   bool ended() const { return ended_; }
 
-  bool readBlocks(Blocks& blocks) { return transferBlocks(&blocks, false); }
+  bool readBlocks(DataSubBlocks& blocks) { return transferBlocks(&blocks, false); }
   bool copyBlocks() { return transferBlocks(nullptr, false); }
   ByteView rest() const { return input_; }
   ByteView take(std::size_t count);
 
  private:
   ByteView copy(std::size_t count);
-  bool transferBlocks(Blocks* blocks, bool control);
+  bool transferBlocks(DataSubBlocks* blocks, bool control);
   ByteView input_;
   Bytes* output_;
-  ByteView sharedColors_;
+  ByteView globalColorTable_;
   std::optional<std::uint8_t> transparent_;
   bool ended_ = false;
 };
@@ -79,7 +79,7 @@ struct LzwTrace {
 
 /// Returns pixels in file order. Recording exceptions requires an initial clear.
 std::optional<Bytes> decodeLzw(ByteView packed, const Image& image, LzwTrace* trace = nullptr);
-Bytes encodeLzw(ByteView pixels, int pixelBits, std::uint32_t limit = kMaxCodes,
+Bytes encodeLzw(ByteView pixels, int lzwMinimumCodeSize, std::uint32_t limit = kMaxCodes,
                 std::span<const LzwException> exceptions = {});
 
 }  // namespace silpack::gif

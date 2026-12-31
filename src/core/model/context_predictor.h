@@ -9,7 +9,7 @@
 #include <vector>
 
 #include "core/memory.h"
-#include "core/model/learned_chance.h"
+#include "core/model/adaptive_bit_probability.h"
 #include "core/team.h"
 
 namespace silpack {
@@ -52,15 +52,15 @@ class alignas(kCacheLine) ContextPredictor {
   /// Writes kInputs probabilities for the next bit. As logits, they are inputs for a mixer,
   /// after multiplying the first one by the number that this returns: how far to trust it.
   /// `partialByte` holds the bits of the byte so far after a leading 1.
-  float predict(std::uint32_t partialByte, float* chances) {
+  float predict(std::uint32_t partialByte, float* probabilities) {
     if (partialByte >= 16 && partialByte < 32) beginSecondHalf();
     findCounter(partialByte);
-    return judge(partialByte, chances);
+    return judge(partialByte, probabilities);
   }
   /// The same for several, each of which writes its result to `trust`. This is faster, since
   /// it asks for the memory that the next few need.
   static void predictAll(std::span<ContextPredictor> predictors, std::uint32_t partialByte, float* trust,
-                         float* chances);
+                         float* probabilities);
   /// The same for some of the predictors, turned into inputs for a mixer. Different threads can do
   /// different ones. `inputs` are those of all predictors.
   static void prepareInputs(std::span<ContextPredictor> predictors, Range some, std::uint32_t partialByte,
@@ -121,7 +121,7 @@ class alignas(kCacheLine) ContextPredictor {
 
   /// The two parts of predict().
   void findCounter(std::uint32_t partialByte);
-  float judge(std::uint32_t partialByte, float* chances);
+  float judge(std::uint32_t partialByte, float* probabilities);
 
   /// The bits so far, with a small letter turned into a capital one if case does not matter.
   std::uint32_t foldCase(std::uint32_t bits, std::uint32_t caseBit, std::uint32_t letterBit) const;
@@ -150,12 +150,12 @@ class alignas(kCacheLine) ContextPredictor {
   Counter* counter_ = nullptr;
 
   // What each kind of evidence turned out to be worth, and which of it is in use.
-  AlignedVector<LearnedChance> byBitHistory_;  // one set for each combination of bits so far
-  std::vector<LearnedChance> byConfidence_;
-  std::vector<LearnedChance> byRepeats_;
-  LearnedChance* bitHistory_ = nullptr;
-  LearnedChance* confidence_ = nullptr;
-  LearnedChance* repeats_ = nullptr;
+  AlignedVector<AdaptiveBitProbability> byBitHistory_;  // one set for each combination of bits so far
+  std::vector<AdaptiveBitProbability> byConfidence_;
+  std::vector<AdaptiveBitProbability> byRepeats_;
+  AdaptiveBitProbability* bitHistory_ = nullptr;
+  AdaptiveBitProbability* confidence_ = nullptr;
+  AdaptiveBitProbability* repeats_ = nullptr;
 };
 
 }  // namespace silpack

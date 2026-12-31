@@ -4,7 +4,7 @@
 #include <array>
 
 #include "core/hash.h"
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack {
 namespace {
@@ -14,7 +14,7 @@ constexpr float kNewSetBoost = 6.0f;   // extra rate for weights that had little
 constexpr float kNewSetFade = 300.0f;  // bits
 constexpr float kLastRate = 0.002f;
 constexpr float kBias = 0.4f;
-constexpr float kRefinedShare = 0.4f;
+constexpr float kApmWeight = 0.4f;
 constexpr float kMinProbability = 1.0f / (1 << 20);
 
 constexpr std::array<std::size_t, 2> kGuideValues = {64, 256};
@@ -29,7 +29,7 @@ SymbolModel::SymbolModel(const Options& options)
       inputs_(roundUp(options.contexts * ContextPredictor::kInputs + 1)),
       results_(Mixer::kLanes),
       lastMixer_(Mixer::kLanes, 256, 1.0f / static_cast<float>(2 + options.guides)),
-      refiner_(kGuideValues[0] * 256),
+      apm_(kGuideValues[0] * 256),
       learningRate_(options.learningRate),
       guides_(options.guides) {
   for (std::size_t i = 0; i < options.contexts; ++i) contexts_.emplace_back(false, options.tableBits);
@@ -53,15 +53,15 @@ void SymbolModel::begin(std::span<const std::uint64_t> contexts) {
   predict();
 }
 
-Probability SymbolModel::p1() const {
-  return static_cast<Probability>(static_cast<double>(p_) * 4294967296.0);
+BitProbability32 SymbolModel::p1() const {
+  return static_cast<BitProbability32>(static_cast<double>(p_) * 4294967296.0);
 }
 
 void SymbolModel::predict() {
   float* next = inputs_.data();
   ContextPredictor::predictAll(contexts_, partial_, trust_.data(), next);
   next += contexts_.size() * ContextPredictor::kInputs;
-  toLogits(std::span(inputs_).first(trust_.size() * ContextPredictor::kInputs));
+  stretchInPlace(std::span(inputs_).first(trust_.size() * ContextPredictor::kInputs));
   for (std::size_t i = 0; i < trust_.size(); ++i) inputs_[i * ContextPredictor::kInputs] *= trust_[i];
   *next = kBias;
 
@@ -72,8 +72,8 @@ void SymbolModel::predict() {
     results_[2 + i] = mixers_[2 + i].mix(inputs_, guides_[i] * 8 + position);
   }
   blend_ = lastMixer_.mix(results_, partial_);
-  const float refined = refiner_.refine(blend_, guides_[0] * 256 + partial_);
-  p_ = std::clamp(logistic(blend_) * (1.0f - kRefinedShare) + refined * kRefinedShare, kMinProbability,
+  const float mappedProbability = apm_.predict(blend_, guides_[0] * 256 + partial_);
+  p_ = std::clamp(squash(blend_) * (1.0f - kApmWeight) + mappedProbability * kApmWeight, kMinProbability,
                   1.0f - kMinProbability);
 }
 
@@ -83,7 +83,7 @@ void SymbolModel::update(int bit) {
     mixer.update(inputs_, bit, learningRate_ * (1.0f + kNewSetBoost / (1.0f + trained / kNewSetFade)));
   }
   lastMixer_.update(results_, bit, kLastRate);
-  refiner_.update(bit);
+  apm_.update(bit);
   for (ContextPredictor& context : contexts_) context.update(bit);
 
   partial_ = partial_ << 1 | static_cast<std::uint32_t>(bit);

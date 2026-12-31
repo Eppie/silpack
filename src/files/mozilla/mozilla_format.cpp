@@ -10,7 +10,7 @@
 #include <vector>
 
 #include "core/coding/byte_stream.h"
-#include "core/model/blended_predictor.h"
+#include "core/model/context_mixing_predictor.h"
 #include "core/parallel.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
@@ -24,10 +24,10 @@
 #include "files/mozilla/name_model.h"
 #include "files/mozilla/name_order.h"
 #include "files/mozilla/object_coder.h"
-#include "files/mozilla/package.h"
-#include "files/mozilla/picture_coder.h"
+#include "files/mozilla/mozilla_package.h"
+#include "files/mozilla/palette_pixel_coder.h"
 #include "files/mozilla/png.h"
-#include "files/mozilla/text_model.h"
+#include "files/mozilla/mozilla_text_model.h"
 #include "files/mozilla/training_examples.h"
 #include "files/mozilla/type_library.h"
 
@@ -124,26 +124,26 @@ void putOther(ByteView stream, const std::vector<File*>& files) {
 
 // The manifest tells us where each file ends, and whether to expect code or markup.
 ModelFactory textModel(const std::vector<File*>& files) {
-  return [&files](const History& history) { return std::make_unique<TextModel>(history, files); };
+  return [&files](const History& history) { return std::make_unique<MozillaTextModel>(history, files); };
 }
 
-Bytes encodeText(Package& package) {
+Bytes encodeText(MozillaPackage& package) {
   const auto files = package.filesOf(Kind::kText);
   Bytes output;
   ArithmeticEncoder encoder(output);
   auto bytes = join(files);
-  text::codeTokens(bytes, textModel(files), TextModel::sections(files), encoder);
+  text::codeTokens(bytes, textModel(files), MozillaTextModel::sections(files), encoder);
   encoder.finish();
   return output;
 }
 
-void decodeText(Package& package, ArithmeticDecoder& decoder) {
+void decodeText(MozillaPackage& package, ArithmeticDecoder& decoder) {
   const auto files = package.filesOf(Kind::kText);
   std::size_t size = 0;
   for (const File* file : files) size += file->contents.size();
   decoder.checkedSize(size);
   Bytes bytes(size);
-  text::codeTokens(bytes, textModel(files), TextModel::sections(files), decoder);
+  text::codeTokens(bytes, textModel(files), MozillaTextModel::sections(files), decoder);
   split(bytes, files);
 }
 
@@ -156,7 +156,7 @@ Bytes encodeStream(const Bytes& bytes, Part part, ByteView example = {}) {
   if (part == kNamePart) {
     SymbolEncoder writer(encoder);
     progress::Stream progress(bytes.size());
-    BlendedPredictor predictor(makeModel<NameModel>, example);
+    ContextMixingPredictor predictor(makeModel<NameModel>, example);
     NameOrder order;
     for (const auto byte : bytes) {
       order.code(writer, predictor, byte);
@@ -191,7 +191,7 @@ void decodeStage(ArithmeticDecoder& decoder, Stage stage) {
   stage(symbols);
 }
 
-Bytes encodePictures(Package& package, Part part) {
+Bytes encodePictures(MozillaPackage& package, Part part) {
   std::vector<Gif> pictures;
   for (const File* file : package.filesOf(Kind::kPicture))
     pictures.push_back(unpackGif(file->contents).value());
@@ -202,17 +202,17 @@ Bytes encodePictures(Package& package, Part part) {
     return encodeStream(outlines, part);
   }
   return encodeStage([&](SymbolCoder& symbols) {
-    PictureCoder coder(symbols);
+    PalettePixelCoder coder(symbols);
     for (Gif& picture : pictures) {
       for (GifFrame& frame : picture.frames) coder.code(frame);
     }
   });
 }
 
-void decodePictures(Package& package, ArithmeticDecoder& outlinePart, ArithmeticDecoder& pixelPart) {
+void decodePictures(MozillaPackage& package, ArithmeticDecoder& outlinePart, ArithmeticDecoder& pixelPart) {
   const Bytes outlines = decodeStream(outlinePart, kOutlinePart);
   decodeStage(pixelPart, [&](SymbolCoder& symbols) {
-    PictureCoder coder(symbols);
+    PalettePixelCoder coder(symbols);
     ByteView rest = outlines;
     for (File* file : package.filesOf(Kind::kPicture)) {
       Gif picture = readOutline(rest);
@@ -223,7 +223,7 @@ void decodePictures(Package& package, ArithmeticDecoder& outlinePart, Arithmetic
   });
 }
 
-std::vector<TypeLibrary> readTypeLibraries(Package& package) {
+std::vector<TypeLibrary> readTypeLibraries(MozillaPackage& package) {
   std::vector<TypeLibrary> libraries;
   for (const File* file : package.filesOf(Kind::kInterfaces))
     libraries.push_back(readTypeLibrary(file->contents).value());
@@ -241,14 +241,14 @@ void codeIds(SymbolCoder& symbols, std::vector<TypeLibrary>& libraries, ByteView
   for (TypeLibrary& library : libraries) coder.code(library);
 }
 
-Bytes constantExamples(Package& package, const std::vector<CharsetTable>& tables) {
+Bytes constantExamples(MozillaPackage& package, const std::vector<CharsetTable>& tables) {
   Bytes examples = listWords(join(package.filesOf(Kind::kText)));
   const Bytes grids = reverseGrids(tables);
   examples.insert(examples.end(), grids.begin(), grids.end());
   return examples;
 }
 
-Bytes encodePart(Package& package, Part part) {
+Bytes encodePart(MozillaPackage& package, Part part) {
   switch (part) {
     case kTextPart: return encodeText(package);
     case kOtherPart: return encodeStream(takeOther(package.filesOf(Kind::kOther)), part);
@@ -307,7 +307,7 @@ bool matches(ByteView input) {
 bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   if (!matches(input)) return false;
   SymbolEncoder symbols(encoder);
-  std::optional<Package> package = unpack(input);
+  std::optional<MozillaPackage> package = unpack(input);
   symbols.codeEvenly(package.has_value(), 1);
   if (!package) {
     encodeBytes(input, encoder);
@@ -325,7 +325,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder symbols(decoder);
   if (symbols.codeEvenly(0, 1) == 0) return decodeBytes(decoder, size);
 
-  Package package;
+  MozillaPackage package;
   ManifestCoder(symbols).code(package, size);
   // Each part has its own arithmetic register. Keep the backing bytes alive
   // until the last worker has joined and all terminators have been checked.
@@ -381,7 +381,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
     NameOrder order;
     std::size_t left = names.checkedSize(reader.codeEvenly(0, kSizeBits));
     progress::Stream progress(left);
-    BlendedPredictor predictor(makeModel<NameModel>, methods);
+    ContextMixingPredictor predictor(makeModel<NameModel>, methods);
     const auto read = [&](std::span<std::uint8_t> section) {
       if (left < section.size()) throw std::runtime_error("missing Mozilla symbol names");
       left -= section.size();

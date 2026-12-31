@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "core/memory.h"
-#include "core/model/learned_chance.h"
+#include "core/model/adaptive_bit_probability.h"
 
 namespace silpack {
 
@@ -22,7 +22,7 @@ class CandidateScorer {
   struct Options {
     std::size_t features = 1;       // how many describe each candidate, at most kMaxFeatures
     std::size_t situations = 1;     // in how many the chance is tracked that no candidate is right
-    float firstChance = 1.0f / 16;  // of a candidate with a feature that was never seen before
+    float initialProbability = 1.0f / 16;  // of a candidate with a feature that was never seen before
     int tableBits = 18;
   };
   static constexpr std::size_t kMaxFeatures = 32;
@@ -51,7 +51,7 @@ class CandidateScorer {
   // How often a candidate with this feature was the right one.
   struct Score {
     std::uint16_t owner = 0;
-    std::uint16_t chance = 0;  // scaled by 2^16
+    std::uint16_t scaledProbability = 0;  // scaled by 2^16
     std::uint8_t count = 0;
   };
 
@@ -75,8 +75,8 @@ class CandidateScorer {
   Options options_;
   ZeroedArray<Weight> coefficients_;
   std::vector<Score> table_;
-  std::vector<LearnedChance> missChances_;
-  std::vector<LearnedChance> reliability_;
+  std::vector<AdaptiveBitProbability> missProbabilities_;
+  std::vector<AdaptiveBitProbability> reliability_;
 
   std::vector<std::uint32_t> candidates_;
   std::vector<std::uint64_t> features_;
@@ -85,7 +85,7 @@ class CandidateScorer {
   std::vector<Score*> scores_;
   std::vector<float> weights_;
   std::vector<float> missWeights_;
-  std::vector<LearnedChance*> usedReliability_;
+  std::vector<AdaptiveBitProbability*> usedReliability_;
   std::uint32_t soFar_ = 0;
   int bits_ = 0;
   int bitsLeft_ = 0;

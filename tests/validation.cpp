@@ -19,12 +19,12 @@
 #include "files/mozilla/manifest_coder.h"
 #include "files/ooffice/pe_image.h"
 #include "files/osdb/test_table.h"
-#include "files/reymont/layout_coder.h"
+#include "files/reymont/pdf_layout_coder.h"
 #include "files/samba/code_page_coder.h"
 #include "files/samba/frame_coder.h"
 #include "files/samba/header_list.h"
 #include "files/samba/manual.h"
-#include "files/samba/package.h"
+#include "files/samba/samba_package.h"
 #include "files/sao/star.h"
 #include "files/webster/markup_codes.h"
 #include "files/xml/member_order.h"
@@ -99,7 +99,7 @@ bool literalStreams() {
 }
 
 bool manifestSizes() {
-  mozilla::Package package;
+  mozilla::MozillaPackage package;
   auto& file = package.entries.emplace_back().file;
   file.name = "test";
   file.contents = {1, 2};
@@ -108,7 +108,7 @@ bool manifestSizes() {
   const auto read = [&](std::size_t size, std::size_t limit) {
     ArithmeticDecoder arithmetic(payload, limit);
     SymbolDecoder decoder(arithmetic);
-    mozilla::Package output;
+    mozilla::MozillaPackage output;
     mozilla::ManifestCoder(decoder).code(output, size);
     arithmetic.finish();
     return output.entries.size() == 1 && output.entries[0].file.contents.size() == 2;
@@ -193,7 +193,7 @@ bool tarMembers() {
   list.first.resize(kTarBlock);
   list.names = {'a', '\n'};
   list.numbers.push_back({.size = 1});
-  samba::Package package;
+  samba::SambaPackage package;
   package.headers = samba::joinHeaders(list);
   samba::planText(package, 2 * kTarBlock, 1);
   if (package.text.size() != 1 || xml::reorderMembers(package.headers)) return false;
@@ -329,7 +329,7 @@ bool textLayout() {
            decodeSymbols(payload, [](SymbolDecoder& decoder) {
              std::vector<reymont::TextBlock> blocks;
              const std::string text = "a\n";
-             reymont::LayoutCoder(decoder, text).code(blocks);
+             reymont::PdfLayoutCoder(decoder, text).code(blocks);
            });
          }) &&
          rejects([] { webster::expandMarkup(Bytes{2}); });

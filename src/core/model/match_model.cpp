@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack {
 namespace {
@@ -12,7 +12,7 @@ constexpr int kTableBits = 22;
 constexpr std::size_t kLongestCompared = 400;
 constexpr std::size_t kLongEnoughToForgive = 32;  // bytes right since the last wrong guess
 constexpr int kMissLevels = 16;
-constexpr float kMinChance = 1e-5f;  // long matches are very reliable
+constexpr float kMinProbability = 1e-5f;  // long matches are very reliable
 
 }  // namespace
 
@@ -141,12 +141,12 @@ void MatchModel::predict(std::uint32_t partialByte, bool active, float* inputs) 
 
   const auto misses = static_cast<std::size_t>(std::min(misses_, kMissLevels - 1));
   situation_ = &reliability_[(lengthLevel() * kMissLevels + misses) * 2 + static_cast<std::size_t>(*bit)];
-  inputs[0] = logit(situation_->p1());
+  inputs[0] = stretch(situation_->p1());
   inputs[1] = (situation_->p1() - 0.5f) * 2.0f;
 }
 
 void MatchModel::update(int bit) {
-  if (situation_) situation_->update(bit, kMinChance);
+  if (situation_) situation_->update(bit, kMinProbability);
 }
 
 }  // namespace silpack

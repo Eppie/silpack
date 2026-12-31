@@ -12,14 +12,14 @@ namespace silpack::reymont {
 // Replaces numbers in the lines of a PDF file by simpler ones, or restores them. The numbers of
 // objects become relative to the last one, and a page number that is one higher than the last
 // becomes an equals sign.
-class NumberShortener {
+class PdfNumberTransform {
  public:
   std::string shorten(std::string_view line) { return convert(line, false); }
   std::string restore(std::string_view line) { return convert(line, true); }
 
  private:
   std::string convert(std::string_view line, bool restores);
-  std::string convertReferences(std::string_view line, bool restores);
+  std::string transformReferenceDeltas(std::string_view line, bool restores);
   std::string convertPageNumber(std::string_view line, bool restores);
 
   std::int64_t lastObject_ = 0;
@@ -28,7 +28,7 @@ class NumberShortener {
 };
 
 // Follows a PDF file line by line, and knows the positions that it contains.
-class PositionFollower {
+class XrefOffsetPredictor {
  public:
   /// Takes in the next line, which starts at `position` in the file.
   void next(std::string_view line, std::size_t position);
@@ -40,7 +40,7 @@ class PositionFollower {
   enum class Place { kElsewhere, kTableStart, kTable, kTableReference };
   Place place_ = Place::kElsewhere;
   std::int64_t entry_ = 0;  // the number of the next one in the table
-  std::size_t tablePosition_ = 0;
+  std::size_t xrefOffset_ = 0;
 };
 
 // Expose the programs of embedded Type 1 fonts for compression. The frame

@@ -54,7 +54,7 @@ void StackAnalysis::readReturns(ByteView image, const CodeListing& listing) {
       popped_[function] = x.immediate & 0xFFFF;
       isOpen = false;
     }
-    if (x.opcode == kPushEcx && readWord(image, x.position + 1) == kComparesWithPage) {
+    if (x.opcode == kPushEcx && readLe32(image, x.position + 1) == kComparesWithPage) {
       popped_[x.position] = Machine::kAllocates;
       if (x.position == function) isOpen = false;
     }
@@ -150,7 +150,7 @@ void StackAnalysis::walk(ByteView image, std::uint32_t base, const CodeListing& 
     } else if (item.startsFunction) {
       forget();
     }
-    isAfterFlowEnd = x.endsFlow();
+    isAfterFlowEnd = x.endsFallthrough();
 
     const int opcode = x.opcode;
     const int reg = x.modRm >= 0 ? x.reg() : 0;
@@ -194,7 +194,7 @@ void StackAnalysis::walk(ByteView image, std::uint32_t base, const CodeListing& 
       const std::uint32_t table = static_cast<std::uint32_t>(x.displacement) - base;
       const auto found = listing.tables.find(table);
       const std::uint32_t entries = found == listing.tables.end() ? 0 : found->second.size;
-      for (std::uint32_t i = 0; i < entries; ++i) jumpTo(readWord(image, table + 4 * i) - base, x.position);
+      for (std::uint32_t i = 0; i < entries; ++i) jumpTo(readLe32(image, table + 4 * i) - base, x.position);
     } else if (isReturn(x.opcode)) {
       equate(depth, Depth{});
     }

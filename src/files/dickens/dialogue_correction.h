@@ -7,8 +7,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "core/coding/predictor.h"
-#include "core/model/logistic.h"
+#include "core/coding/bit_predictor.h"
+#include "core/model/stretch_squash.h"
 #include "files/dickens/word_codes.h"
 
 namespace silpack::dickens {
@@ -63,13 +63,13 @@ class DialogueCorrection {
     cue(kind, punctuation_, cls);
   }
 
-  Probability predict(Probability base) {
+  BitProbability32 predict(BitProbability32 base) {
     used_ = rows_ = 0;
     // Retain the word cache's ranking of items after the first bit.
     if (role_ == kLow || (role_ == kNumber && partial_ > 1)) return base;
     const float p = static_cast<float>(static_cast<double>(base) / 4294967296.);
     if (p <= .0005f || p >= .9995f) return base;
-    const float odds = logit(p);
+    const float odds = stretch(p);
     const float sign = odds > 0 ? 1.f : -1.f;
     const unsigned strength = std::min(7u, static_cast<unsigned>(std::abs(odds)));
     float adjustment = 0;
@@ -98,8 +98,8 @@ class DialogueCorrection {
       add(group + 64 + age, previous);
       add(group + 96 + level, previous);
     }
-    prediction_ = logistic(std::clamp(odds + adjustment, -15.f, 15.f));
-    return static_cast<Probability>(static_cast<double>(prediction_) * 4294967296.);
+    prediction_ = squash(std::clamp(odds + adjustment, -15.f, 15.f));
+    return static_cast<BitProbability32>(static_cast<double>(prediction_) * 4294967296.);
   }
 
   void learn(int bit) {

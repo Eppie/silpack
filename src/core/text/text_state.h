@@ -7,7 +7,7 @@
 #include "core/input/history.h"
 #include "core/input/letter_match.h"
 #include "core/input/word_state.h"
-#include "core/text/code_state.h"
+#include "core/text/source_code_state.h"
 #include "core/text/markup_state.h"
 #include "core/text/pdf_page.h"
 #include "core/text/section.h"
@@ -29,7 +29,7 @@ class TextState {
 
   const History& history() const { return history_; }
   const TokenMatch& tokenMatch() const { return tokenMatch_; }
-  const CodeState& code() const { return code_; }
+  const SourceCodeState& code() const { return code_; }
   const MarkupState& markup() const { return markup_; }
   const WordState& words() const { return words_; }
   const LetterMatch& letters() const { return letters_; }
@@ -59,7 +59,7 @@ class TextState {
   TextKind kind_ = TextKind::kPlain;
 
   TokenMatch tokenMatch_;
-  CodeState code_;
+  SourceCodeState code_;
   MarkupState markup_;
   WordState words_;
   LetterMatch letters_{12, 5};

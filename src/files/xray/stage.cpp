@@ -4,8 +4,8 @@
 #include <cmath>
 #include <iterator>
 
-#include "core/model/float16.h"
-#include "core/model/logistic.h"
+#include "core/model/float32x16.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack::xray {
 namespace {
@@ -89,7 +89,7 @@ Stage::Stage(std::size_t width, std::span<const ExpertOptions> experts, std::siz
   }
 }
 
-Estimate Stage::improve(const Image& image, Estimate estimate, std::span<const float> extraTerms) {
+Estimate Stage::improve(const PixelHistory& image, Estimate estimate, std::span<const float> extraTerms) {
   x_ = image.x();
   before_ = estimate;
   findTerms(image, extraTerms);
@@ -116,7 +116,7 @@ Estimate Stage::improve(const Image& image, Estimate estimate, std::span<const f
   return after_;
 }
 
-void Stage::findTerms(const Image& image, std::span<const float> extraTerms) {
+void Stage::findTerms(const PixelHistory& image, std::span<const float> extraTerms) {
   const float scale = 1.0f / before_.spread;
   for (std::size_t i = 0; i < kPixels.size(); ++i) {
     pixelTerms_[i] = (image.at(kPixels[i].up, kPixels[i].right) - before_.center) * scale *
@@ -136,7 +136,7 @@ void Stage::findTerms(const Image& image, std::span<const float> extraTerms) {
   situation_ = {brightness, brightness * brightness, naturalLog(before_.spread) - 3.0f};
 }
 
-void Stage::consult(Expert& expert, const Image& image) {
+void Stage::consult(Expert& expert, const PixelHistory& image) {
   const ExpertOptions& options = expert.options;
   float* const terms = expert.regression->termsAt(x_);
   float* end = std::copy_n(pixelTerms_.data(), options.pixels, terms);

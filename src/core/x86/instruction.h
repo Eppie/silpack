@@ -57,7 +57,7 @@ inline bool isReturn(std::uint16_t opcode) { return opcode == 0xC2 || opcode == 
 
 struct Instruction {
   std::uint32_t position = 0;
-  std::uint8_t prefixes = 0;  // how many
+  std::uint8_t prefixCount = 0;  // how many
   bool has16BitOperands = false;
   bool hasOtherPrefix = false;
   std::uint16_t opcode = 0;
@@ -70,9 +70,9 @@ struct Instruction {
 
   int opcodeSize() const { return opcode >= kTwoByte ? 2 : 1; }
   /// Where the fields are, relative to the start of the instruction.
-  int displacementAt() const { return prefixes + opcodeSize() + (modRm >= 0) + (sib >= 0); }
-  int immediateAt() const { return displacementAt() + displacementSize; }
-  int length() const { return immediateAt() + immediateSize; }
+  int displacementOffset() const { return prefixCount + opcodeSize() + (modRm >= 0) + (sib >= 0); }
+  int immediateOffset() const { return displacementOffset() + displacementSize; }
+  int length() const { return immediateOffset() + immediateSize; }
 
   int mod() const { return modOf(modRm); }
   int reg() const { return regOf(modRm); }
@@ -81,7 +81,7 @@ struct Instruction {
   bool isIndirectCall() const { return opcode == 0xFF && reg() == 2; }
   bool isIndirectJump() const { return opcode == 0xFF && reg() == 4; }
   /// Whether the next instruction can only be reached from elsewhere.
-  bool endsFlow() const { return isJump(opcode) || isReturn(opcode) || isIndirectJump(); }
+  bool endsFallthrough() const { return isJump(opcode) || isReturn(opcode) || isIndirectJump(); }
   /// Where a relative jump or call goes.
   std::uint32_t target() const {
     return position + static_cast<std::uint32_t>(length()) + static_cast<std::uint32_t>(immediate);

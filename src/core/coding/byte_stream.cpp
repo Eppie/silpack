@@ -2,14 +2,14 @@
 
 #include <algorithm>
 
-#include "core/model/blended_predictor.h"
+#include "core/model/context_mixing_predictor.h"
 #include "core/progress.h"
 
 namespace silpack {
 
 void encodeBytes(ByteView bytes, ArithmeticEncoder& encoder, const ModelFactory& create, ByteView example) {
   progress::Stream progress(bytes.size());
-  BlendedPredictor predictor(create, example);
+  ContextMixingPredictor predictor(create, example);
   for (const std::uint8_t byte : bytes) {
     for (int shift = 7; shift >= 0; --shift) {
       const int bit = (byte >> shift) & 1;
@@ -24,7 +24,7 @@ Bytes decodeBytes(ArithmeticDecoder& decoder, std::size_t size, const ModelFacto
                   ByteView example) {
   decoder.checkedSize(size);
   progress::Stream progress(size);
-  BlendedPredictor predictor(create, example);
+  ContextMixingPredictor predictor(create, example);
   Bytes data(size);
   constexpr std::size_t kBlock = 1024;
   for (std::size_t at = 0; at < size; at += kBlock) {
@@ -35,7 +35,8 @@ Bytes decodeBytes(ArithmeticDecoder& decoder, std::size_t size, const ModelFacto
   return data;
 }
 
-void decodeInto(ArithmeticDecoder& decoder, BlendedPredictor& predictor, std::span<std::uint8_t> output) {
+void decodeInto(ArithmeticDecoder& decoder, ContextMixingPredictor& predictor,
+                std::span<std::uint8_t> output) {
   for (auto& out : output) {
     int byte = 0;
     for (int i = 0; i < 8; ++i) {

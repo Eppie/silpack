@@ -2,8 +2,8 @@
 
 #include <cmath>
 
-#include "core/model/float16.h"
-#include "files/xray/equations.h"
+#include "core/model/float32x16.h"
+#include "files/xray/normal_equations.h"
 
 namespace silpack::xray {
 namespace {

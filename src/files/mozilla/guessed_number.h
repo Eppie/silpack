@@ -6,7 +6,7 @@
 #include <optional>
 #include <vector>
 
-#include "core/symbols/blended_symbol_model.h"
+#include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
 
 namespace silpack::mozilla {
@@ -41,8 +41,8 @@ class GuessedNumber {
   std::uint64_t codeBytes(SymbolCoder& coder, std::uint64_t value, std::size_t bytes,
                           std::initializer_list<std::uint64_t> contexts);
 
-  BlendedSymbolModel choice_;
-  BlendedSymbolModel digits_;
+  ContextMixingSymbolModel choice_;
+  ContextMixingSymbolModel digits_;
   std::vector<std::optional<std::uint64_t>> contexts_;
   std::uint64_t recent_ = 0;    // the latest choices, 4 bits each
   std::uint64_t previous_ = 0;  // the latest number that had to be spelled out

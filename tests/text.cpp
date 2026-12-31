@@ -10,7 +10,7 @@
 #include "core/hash.h"
 #include "core/input/history.h"
 #include "core/input/tar.h"
-#include "core/text/code_state.h"
+#include "core/text/source_code_state.h"
 #include "core/text/pdf_page.h"
 #include "core/text/text_state.h"
 #include "core/text/token_correction.h"
@@ -18,9 +18,9 @@
 #include "files/dickens/book_style.h"
 #include "files/dickens/word_classes.h"
 #include "files/dickens/word_codes.h"
-#include "files/mozilla/text_model.h"
+#include "files/mozilla/mozilla_text_model.h"
 #include "files/samba/header_list.h"
-#include "files/samba/package.h"
+#include "files/samba/samba_package.h"
 #include "files/samba/scope_forecast.h"
 #include "files/samba/word_memory.h"
 #include "files/webster/common_words.h"
@@ -58,11 +58,11 @@ bool websterWords() {
 bool dickensWords() {
   using namespace silpack::dickens;
   // One common word, two words to classify, a double occurrence, and a single one.
-  const auto groups = classifyWords({0, 1, 2, 3, 4, 0, 1, 2, 3, 0, 1, 2, 0}, 5, 4, 1);
+  const auto groups = clusterWordsByExchange({0, 1, 2, 3, 4, 0, 1, 2, 3, 0, 1, 2, 0}, 5, 4, 1);
   if (groups[0] != 4 || groups[1] >= 2 || groups[2] >= 2 || groups[3] != 2 || groups[4] != 3) return false;
   // In this sequence words 1 and 3 have identical predecessors. The
   // other two form the second pair. Both pairs should share a prefix.
-  const auto paired = classifyWords({0, 1, 2, 3, 0, 3, 2, 1, 0, 1, 2, 3, 0, 3, 2, 1}, 4, 4, 4);
+  const auto paired = clusterWordsByExchange({0, 1, 2, 3, 0, 3, 2, 1, 0, 1, 2, 3, 0, 3, 2, 1}, 4, 4, 4);
   if ((paired[1] ^ paired[3]) != 1 || (paired[0] ^ paired[2]) != 1) return false;
   // More recurring words than can have codes of their own.
   Bytes text;
@@ -141,13 +141,13 @@ bool sambaWordMemory() {
       words.next(state, kNeutralOdds, scope);
     }
   }
-  const auto result = words.chances();
+  const auto result = words.probabilities();
   return result['c'] > result['b'] && result['c'] > result['t'];
 }
 
 bool sambaScope() {
   silpack::samba::ScopeForecast scope;
-  silpack::text::CodeState code;
+  silpack::text::SourceCodeState code;
   Bytes bytes;
   std::array<float, 256> base;
   base.fill(1.0f / 256.0f);
@@ -159,7 +159,7 @@ bool sambaScope() {
       scope.forecast(bytes, base);
     }
   };
-  const auto likes = [&](char c) { return scope.chances()[static_cast<std::size_t>(c)] > 1.0f / 256; };
+  const auto likes = [&](char c) { return scope.probabilities()[static_cast<std::size_t>(c)] > 1.0f / 256; };
   feed("struct Point { int x, y; };\nint len(struct Point *p) {\n return p->");
   if (!likes('x') || !likes('y') || likes('p')) return false;
   feed("x + p->y;\n}\nint side(int radius) {\n { int left; return ");
@@ -180,7 +180,7 @@ bool mozillaTokenHistory(bool repeat) {
   const auto sample = repeat ? kRenamed : kRenamed.substr(0, kRenamed.find('(') + 1);
   mozilla::File file{"example.js", mozilla::Kind::kText, Bytes(sample.begin(), sample.end())};
   History history;
-  mozilla::TextModel script(history, {&file});
+  mozilla::MozillaTextModel script(history, {&file});
   text::TextState source(history, {{file.contents.size(), text::TextKind::kCode}},
                          text::TextState::IdentifierMatch::kEnabled);
   for (const auto byte : file.contents) {
@@ -228,7 +228,7 @@ bool sambaCorrection() {
   source += "namePending_2";
   for (int c = 0; c < 256; ++c) source += static_cast<char>(c);
   const Bytes input(source.begin(), source.end());
-  constexpr silpack::Probability half = 1u << 31;
+  constexpr silpack::BitProbability32 half = 1u << 31;
   const auto code = [&](silpack::SymbolCoder& coder, bool reading) {
     silpack::text::TokenCorrection model;
     Bytes seen;

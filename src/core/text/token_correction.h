@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "core/bytes.h"
-#include "core/coding/predictor.h"
-#include "core/model/logistic.h"
+#include "core/coding/bit_predictor.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack::text {
 
@@ -266,17 +266,17 @@ class TokenCorrection {
     shift_ = 7;
   }
 
-  Probability predict(Probability main) {
+  BitProbability32 predict(BitProbability32 main) {
     prediction_ = static_cast<float>(static_cast<double>(main) / 4294967296.0);
     active_ = prediction_ > 0.0001f && prediction_ < 0.9999f;
     if (!active_) return main;
-    const float odds = logit(prediction_);
+    const float odds = stretch(prediction_);
     float correction = 0;
     const Key role = state_.role();
     for (auto& signal : signals_)
       if (signal.count) correction += signal.correct(prefix_, shift_, role, odds);
-    prediction_ = logistic(std::clamp(odds + correction, -15.0f, 15.0f));
-    return static_cast<Probability>(static_cast<double>(prediction_) * 4294967296.0);
+    prediction_ = squash(std::clamp(odds + correction, -15.0f, 15.0f));
+    return static_cast<BitProbability32>(static_cast<double>(prediction_) * 4294967296.0);
   }
 
   void learn(int bit) {

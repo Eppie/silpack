@@ -23,9 +23,9 @@ namespace silpack::webster {
 // and favor candidates that occur in the decoded vocabulary of headwords.
 class DerivativeForecast {
  public:
-  DerivativeForecast() { chances_.fill(1.f / 256); }
+  DerivativeForecast() { probabilities_.fill(1.f / 256); }
   void use(const Lexicon& words) { lexicon_ = &words; }
-  std::span<const float> chances() const { return chances_; }
+  std::span<const float> probabilities() const { return probabilities_; }
 
   void next(std::uint8_t byte, const EntryState& s) {
     if (byte == openingTag(Element::kHeadword)) {
@@ -33,7 +33,7 @@ class DerivativeForecast {
       head_.clear();
       candidates_.clear();
       active_.clear();
-      chances_.fill(1.f / 256);
+      probabilities_.fill(1.f / 256);
     }
     if (s.element() == Element::kHeadword) return;
     if (byte == closingTag(Element::kHeadword)) {
@@ -174,7 +174,7 @@ class DerivativeForecast {
     word_.clear();
   }
   void forecast(const EntryState& state) {
-    chances_.fill(.002f / 256);
+    probabilities_.fill(.002f / 256);
     float total = .002f;
     const auto at = word_.size();
     for (auto i : active_) {
@@ -183,19 +183,19 @@ class DerivativeForecast {
       if (at == c.spelling.size()) {
         const auto tag = state.inlineElement();
         const float end = tag == Element::kNone ? c.weight : c.weight * .2f;
-        if (tag != Element::kNone) chances_[closingTag(tag)] += .8f * c.weight;
-        chances_[' '] += .65f * end;
-        chances_[','] += .12f * end;
-        chances_['.'] += .15f * end;
-        chances_[';'] += .08f * end;
+        if (tag != Element::kNone) probabilities_[closingTag(tag)] += .8f * c.weight;
+        probabilities_[' '] += .65f * end;
+        probabilities_[','] += .12f * end;
+        probabilities_['.'] += .15f * end;
+        probabilities_[';'] += .08f * end;
       } else {
         auto letter = static_cast<std::uint8_t>(c.spelling[at]);
         const auto cap = at == 0 ? .15f * c.weight : 0.f;
-        chances_[letter] += c.weight - cap;
-        if (cap > 0) chances_[letter - 32u] += cap;
+        probabilities_[letter] += c.weight - cap;
+        if (cap > 0) probabilities_[letter - 32u] += cap;
       }
     }
-    for (auto& p : chances_) p /= total;
+    for (auto& p : probabilities_) p /= total;
   }
   const Lexicon* lexicon_ = nullptr;
   std::string head_, word_;
@@ -207,6 +207,6 @@ class DerivativeForecast {
   static constexpr std::array<std::size_t, 3> offsets_ = {0, 512, 512 + 32768};
   std::vector<Counts> counts_{512 + 32768 + 8192};
   Counts base_{};
-  std::array<float, 256> chances_{};
+  std::array<float, 256> probabilities_{};
 };
 }  // namespace silpack::webster

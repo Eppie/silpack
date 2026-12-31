@@ -8,7 +8,7 @@
 #include <utility>
 
 #include "core/text/pdf_page.h"
-#include "files/samba/deflate.h"
+#include "files/samba/zlib_stream.h"
 
 namespace silpack::samba {
 namespace {
@@ -103,7 +103,7 @@ Pdf unpackPdf(ByteView file) {
     follower.next(line, position);
     position += line.size();
     if (!startsStream(line)) continue;
-    auto stream = inflate(file.subspan(position));
+    auto stream = decodeZlibPrefix(file.subspan(position));
     if (!stream || !isStreamMissing(text.substr(position + stream->size))) continue;
     follower.nextStream(stream->size);
     position += stream->size;
@@ -132,7 +132,7 @@ Bytes packPdf(const Pdf& pdf) {
     append(file, line);
     follower.next(line, position);
     if (startsStream(line) && isStreamMissing(rest) && stream != pdf.streams.end()) {
-      const Bytes packed = deflate(page.rewrite(stream->content, false), stream->level);
+      const Bytes packed = encodeZlibStream(page.rewrite(stream->content, false), stream->level);
       ++stream;
       file.insert(file.end(), packed.begin(), packed.end());
       follower.nextStream(packed.size());

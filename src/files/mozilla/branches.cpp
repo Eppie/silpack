@@ -4,7 +4,7 @@
 
 #include "core/hash.h"
 #include "files/mozilla/alpha.h"
-#include "files/mozilla/code_coder.h"
+#include "files/mozilla/alpha_instruction_coder.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -125,7 +125,7 @@ bool CallTargets::beginProcedure(uint32_t choice, uint64_t address, CodeSection&
 // A branch forward does not say where it leads. When the place comes up, it gets a label, and
 // then the branches that lead there are picked from those still pending. This is cheaper,
 // because labels are where one would expect them, such as behind another jump.
-void CodeCoder::codeLabels() {
+void AlphaInstructionCoder::codeLabels() {
   if (pending_.empty()) return;
   const std::size_t here = index();
   const auto leadsHere = [&](std::size_t branch) {
@@ -137,17 +137,17 @@ void CodeCoder::codeLabels() {
   const uint32_t branch = section_->words[pending_.back()] >> 21;
 
   contexts_.start({kLabel});
-  contexts_.add({last.operation});
+  contexts_.add({last.operationHash});
   contexts_.add({operations_[2], here % 4});
   contexts_.add({count, age});
-  contexts_.add({count, last.operation, here % 4});
+  contexts_.add({count, last.operationHash, here % 4});
   for (std::size_t length = 1; length <= 4; ++length) contexts_.add({all_[length]});
-  contexts_.add({age, last.operation});
+  contexts_.add({age, last.operationHash});
   contexts_.add({branch, age});
   contexts_.add({operations_[3], here % 4});
   contexts_.add({arguments_, std::min<std::size_t>(sinceCall_, 12)});
   contexts_.add({branch, age, operations_[2]});
-  contexts_.add({last.operation, last.registers, branch});
+  contexts_.add({last.operationHash, last.registers, branch});
   current_.isLabel = static_cast<std::uint8_t>(codeUnit(kLabel, std::ranges::any_of(pending_, leadsHere)));
   if (!current_.isLabel) return;
 
@@ -162,7 +162,7 @@ void CodeCoder::codeLabels() {
     const uint64_t waiting = std::min<std::size_t>(left, 16);
     contexts_.start({kResolved, found});
     contexts_.add({waiting});
-    contexts_.add({last.operation, waiting});
+    contexts_.add({last.operationHash, waiting});
     contexts_.add({operations_[2]});
     contexts_.add({all_[2]});
     contexts_.add({all_[3]});
@@ -183,13 +183,13 @@ void CodeCoder::codeLabels() {
   }
 }
 
-uint32_t CodeCoder::codeBranch(uint32_t distance, uint32_t operation, uint32_t a) {
+uint32_t AlphaInstructionCoder::codeBranch(uint32_t distance, uint32_t operation, uint32_t a) {
   const Past& p1 = past(1);
   const auto addAll = [&](uint64_t part) {
     const uint64_t start = std::min<std::size_t>(sinceStart_, 20);
     contexts_.add({part});
     contexts_.add({part, a});
-    contexts_.add({part, p1.operation});
+    contexts_.add({part, p1.operationHash});
     contexts_.add({part, operations_[2]});
     contexts_.add({part, a, all_[1]});
     contexts_.add({part, a, all_[2]});
@@ -200,7 +200,7 @@ uint32_t CodeCoder::codeBranch(uint32_t distance, uint32_t operation, uint32_t a
     contexts_.add({part, address_ % 16});
     contexts_.add({part, operations_[3]});
   };
-  if (operation == kBranchToProcedure) {
+  if (operation == kBranchToSubroutine) {
     if (const auto coded = codeCall(distance)) return *coded;
   } else {
     constexpr uint32_t kFarthest = 0x2000;
@@ -226,13 +226,13 @@ uint32_t CodeCoder::codeBranch(uint32_t distance, uint32_t operation, uint32_t a
 
 // Calls inside a library mostly go to procedures that were called before, and soon again. If a
 // procedure is still to come, the call is completed when it does.
-std::optional<uint32_t> CodeCoder::codeCall(uint32_t distance) {
+std::optional<uint32_t> AlphaInstructionCoder::codeCall(uint32_t distance) {
   auto call = calls_.describe(section_->procedures, address_, distance);
   const Past& last = past(1);
   const std::size_t previous = calls_.previous();
   const std::array<uint64_t, 4> situations = {hashOf({all_[2], libraryStart_}), hashOf({all_[1], previous}),
-                                              hashOf({arguments_, last.operation}),
-                                              hashOf({previous, last.operation, arguments_})};
+                                              hashOf({arguments_, last.operationHash}),
+                                              hashOf({previous, last.operationHash, arguments_})};
   std::array<Hint, kMatches> hints;
   for (std::size_t i = 0; i < kMatches; ++i) {
     const std::size_t match = matches_[i ^ 1].position;
@@ -240,14 +240,14 @@ std::optional<uint32_t> CodeCoder::codeCall(uint32_t distance) {
   }
   contexts_.start({kCallee});
   contexts_.add({recentRanks_ & 0xFF});
-  contexts_.add({last.operation, arguments_});
+  contexts_.add({last.operationHash, arguments_});
   contexts_.add({recentRanks_ & 0xFFFF});
   contexts_.add({previous});
   contexts_.add({previous, arguments_});
   contexts_.add({arguments_, std::min<std::size_t>(sinceCall_, 12)});
   contexts_.add({all_[2]});
   contexts_.add({calls_.coming(), std::min<std::size_t>(calls_.called(), 20)});
-  contexts_.add({procedure_.method != 0, recentRanks_ & 0xFF});
+  contexts_.add({procedure_.methodNameHash != 0, recentRanks_ & 0xFF});
   call.choice = codeUnit(kCallee, call.choice, hints);
   recentRanks_ = recentRanks_ << 8 | call.choice;
   if (call.choice == CallTargets::kElsewhere) return std::nullopt;
@@ -256,7 +256,7 @@ std::optional<uint32_t> CodeCoder::codeCall(uint32_t distance) {
       contexts_.start({kRare, kCallee, part});
       contexts_.add({0});
       contexts_.add({all_[1]});
-      contexts_.add({last.operation});
+      contexts_.add({last.operationHash});
       contexts_.add({calls_.uncalled()});
       return codeUnit(kRare, byte);
     };
@@ -279,7 +279,7 @@ std::optional<uint32_t> CodeCoder::codeCall(uint32_t distance) {
 }
 
 // Complete the calls that were waiting for this procedure.
-void CodeCoder::codeCalledHere() {
+void AlphaInstructionCoder::codeCalledHere() {
   uint32_t choice = 0;
   const std::size_t count = calls_.coming();
   if (count != 0) {

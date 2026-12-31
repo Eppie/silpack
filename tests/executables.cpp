@@ -10,11 +10,11 @@
 #include "core/progress.h"
 #include "files/mozilla/alpha.h"
 #include "files/mozilla/charset_tables.h"
-#include "files/mozilla/code_coder.h"
+#include "files/mozilla/alpha_instruction_coder.h"
 #include "files/mozilla/object_coder.h"
-#include "files/mozilla/object_file.h"
+#include "files/mozilla/ecoff_layout.h"
 #include "files/mozilla/relocation_coder.h"
-#include "files/ooffice/code_state.h"
+#include "files/ooffice/x86_instruction_state.h"
 #include "files/ooffice/forward_branches.h"
 #include "files/ooffice/import_ordinals.h"
 #include "files/ooffice/jump_labels.h"
@@ -114,7 +114,7 @@ bool importOrdinals() {
 }
 
 bool backwardBranches() {
-  silpack::ooffice::CodeState state;
+  silpack::ooffice::X86InstructionState state;
   state.enterFunction(100);
   for (auto pos : {100u, 104u, 106u, 113u}) {
     state.beginInstruction(pos);
@@ -169,25 +169,25 @@ bool alphaRegisters() {
     memory(kLoadQuad, r, kFirstArgument, offset);
     memory(kLoadLong, r + 1, r, offset - 16);
     input.words.push_back(kFirstInteger << 26 | r << 21 | (r + 1) << 16 | (r + 2));
-    memory(kStoreQuad, r + 2, kStack, offset);
+    memory(kStoreQuad, r + 2, kStackPointer, offset);
     input.words.push_back(0x39u << 26 | (r + 2) << 21 | 1);  // branch if zero
     memory(kLoadAddress, r, r, 8);
-    memory(kLoadQuad, r + 1, kStack, offset);
+    memory(kLoadQuad, r + 1, kStackPointer, offset);
     memory(kStoreLong, r + 1, r, 4);
   }
   // An incoming argument, a direct dependency and a register save/restore
   // separated by a call. A new procedure must clear the inferred roles.
   input.procedures.push_back(input.address + 4 * input.words.size());
-  memory(kStoreQuad, kReturn, kStack, 0);
+  memory(kStoreQuad, kReturnAddress, kStackPointer, 0);
   memory(kLoadQuad, 8, kFirstArgument, 16);
   memory(kLoadQuad, 2, 8, 8);
-  input.words.push_back(kJump << 26 | kReturn << 21 | kProcedure << 16 | kCall << 14);
-  memory(kLoadQuad, kReturn, kStack, 0);
+  input.words.push_back(kJump << 26 | kReturnAddress << 21 | kProcedureValue << 16 | kCall << 14);
+  memory(kLoadQuad, kReturnAddress, kStackPointer, 0);
   {
     RegisterForecast registers;
     for (auto i = input.words.size() - 5; i < input.words.size() - 2; ++i) registers.observe(input.words[i]);
     const auto& r = registers.roles();
-    if (r.unrestored() != (1u << kReturn) || r.inputs != 1 || r.pending != (1u << 2)) return false;
+    if (r.unrestored() != (1u << kReturnAddress) || r.inputs != 1 || r.pending != (1u << 2)) return false;
     registers.observe(input.words[input.words.size() - 2]);
     if (!r.called || r.pending != 1 || r.branchAge != 0) return false;
     registers.observe(input.words.back());
@@ -203,20 +203,21 @@ bool alphaRegisters() {
     input.procedures.push_back(input.address + 4 * input.words.size());
     const auto reg = 1u + i % 4;
     const auto displacement = (i + 1) * 16;
-    if (i % 2 == 0) memory(kLoadAddress, reg, kStack, displacement);
+    if (i % 2 == 0) memory(kLoadAddress, reg, kStackPointer, displacement);
     memory(kLoadQuad, reg + 1, kFirstArgument, 0);
-    if (i % 2 != 0) memory(kLoadAddress, reg, kStack, displacement);
+    if (i % 2 != 0) memory(kLoadAddress, reg, kStackPointer, displacement);
     memory(kLoadQuad, reg + 2, kFirstArgument, 8);
     memory(kStoreQuad, reg + 1, reg, 0);
     memory(kStoreQuad, reg + 2, reg, 8);
   }
   const auto original = input;
   silpack::progress::Stream progress(2 * 4 * input.words.size());
-  const auto payload = encodeSymbols([&](SymbolCoder& writer) { CodeCoder(writer).code(input, progress); });
+  const auto payload =
+      encodeSymbols([&](SymbolCoder& writer) { AlphaInstructionCoder(writer).code(input, progress); });
   CodeSection decoded;
   decoded.address = original.address;
   decoded.words.resize(original.words.size());
-  decodeSymbols(payload, [&](SymbolCoder& reader) { CodeCoder(reader).code(decoded, progress); });
+  decodeSymbols(payload, [&](SymbolCoder& reader) { AlphaInstructionCoder(reader).code(decoded, progress); });
   return decoded.words == original.words && decoded.procedures == original.procedures;
 }
 
@@ -227,13 +228,13 @@ bool alphaFrames() {
   using std::uint32_t;
   File file;
   auto& bytes = file.contents;
-  constexpr auto code = ObjectLayout::kFixedHeaderSize + 3 * ObjectLayout::kSectionHeaderSize;
+  constexpr auto code = EcoffLayout::kFixedHeaderSize + 3 * EcoffLayout::kSectionHeaderSize;
   constexpr auto data = code + 16;
   constexpr auto table = data + 24;
   bytes.resize(table + 24);
   writeNumber(bytes, 2, 2, 3);
   const auto section = [&](std::size_t n, std::string_view name, std::size_t start, std::size_t count) {
-    const auto header = ObjectLayout::kFixedHeaderSize + n * ObjectLayout::kSectionHeaderSize;
+    const auto header = EcoffLayout::kFixedHeaderSize + n * EcoffLayout::kSectionHeaderSize;
     std::ranges::copy(name, bytes.data() + header);
     writeNumber(bytes, header + 16, 8, start);
     writeNumber(bytes, header + 24, 8, count);
@@ -243,10 +244,10 @@ bool alphaFrames() {
   section(1, ".xdata", data, 24);
   section(2, ".pdata", table, 24);
   const auto word = [&](uint32_t op, uint32_t reg, uint32_t offset) {
-    return op << 26 | reg << 21 | kStack << 16 | offset;
+    return op << 26 | reg << 21 | kStackPointer << 16 | offset;
   };
-  writeNumber(bytes, code, 4, word(kLoadAddress, kStack, 0xFFE0));
-  writeNumber(bytes, code + 4, 4, word(kStoreQuad, kReturn, 0));
+  writeNumber(bytes, code, 4, word(kLoadAddress, kStackPointer, 0xFFE0));
+  writeNumber(bytes, code + 4, 4, word(kStoreQuad, kReturnAddress, 0));
   writeNumber(bytes, code + 8, 4, word(kStoreQuad, 9, 8));
   writeNumber(bytes, code + 12, 4, kJump << 26);
   for (std::size_t at = 0; at < 16; at += 8) {
@@ -285,7 +286,7 @@ bool linkerOrder() {
   std::vector<Relocation> sorted;
   for (std::uint32_t i = 0; i < 521; ++i) {
     const auto place = (i * 73u) % 521u;
-    sorted.push_back({.place = 8 * place, .symbol = i % 2, .section = 1, .value = i});
+    sorted.push_back({.relocationAddress = 8 * place, .symbolIndex = i % 2, .sectionNumber = 1, .value = i});
   }
   sortLikeLinker(sorted);
   const auto guess = findLinkOrder(sorted);
@@ -297,7 +298,7 @@ bool linkerOrder() {
   decodeSymbols(payload, [&](SymbolCoder& reader) { RelocationCoder(reader).codeOrder(restored, {}); });
   sortLikeLinker(restored);
   return std::ranges::equal(sorted, restored, [](const auto& a, const auto& b) {
-    return a.symbol == b.symbol && a.place == b.place && a.value == b.value;
+    return a.symbolIndex == b.symbolIndex && a.relocationAddress == b.relocationAddress && a.value == b.value;
   });
 }
 
@@ -308,14 +309,15 @@ bool descendingAddresses() {
   std::vector<Relocation> sorted;
   for (std::uint32_t i = 0; i < 1301; ++i) {
     const auto section = i < 1290 ? 1u : i < 1292 ? 2u : 3u;
-    sorted.push_back({.place = (1301 - i) * 8, .symbol = 3, .section = section});
+    sorted.push_back({.relocationAddress = (1301 - i) * 8, .symbolIndex = 3, .sectionNumber = section});
   }
   sortLikeLinker(sorted);
   const auto order = findLinkOrder(sorted, {.unwind = 2, .smallData = 3});
   std::vector<Relocation> corrected;
   for (const auto index : order.positions) corrected.push_back(order.records.at(index));
   sortLikeLinker(corrected);
-  return std::ranges::equal(sorted, corrected, {}, &Relocation::place, &Relocation::place);
+  return std::ranges::equal(sorted, corrected, {}, &Relocation::relocationAddress,
+                            &Relocation::relocationAddress);
 }
 
 }  // namespace

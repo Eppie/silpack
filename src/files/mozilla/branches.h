@@ -6,7 +6,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "core/symbols/blended_symbol_model.h"
+#include "core/symbols/context_mixing_symbol_model.h"
 
 namespace silpack::mozilla {
 

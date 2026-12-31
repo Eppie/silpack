@@ -18,7 +18,8 @@ std::uint32_t byteOf(std::uint32_t number, int byte) { return number >> (8 * byt
 
 }  // namespace
 
-OperandCoder::OperandCoder(FieldCoder& coder, const CodeState& state, const PeImage& layout, ByteView outline)
+OperandCoder::OperandCoder(FieldCoder& coder, const X86InstructionState& state, const PeImage& layout,
+                           ByteView outline)
     : coder_(coder),
       state_(state),
       addressBook_(layout, outline),
@@ -84,24 +85,25 @@ void OperandCoder::describeVariable(std::int32_t offset, const AccessedPlaces::P
   const uint64_t followsLast = variable ? (variable->cameAfter == last) + 1u : 0;
   const uint64_t fromBottom = static_cast<uint64_t>(offset + m.frameDepth());
   candidates_.push_back(static_cast<std::uint32_t>(offset));
-  features_.insert(features_.end(), {
-                                        hashOf({s, content}),
-                                        hashOf({s, access, rank}),
-                                        hashOf({s, rank}),
-                                        hashOf({s, access, content}),
-                                        hashOf({s, distance, a.opcode}),
-                                        hashOf({s, place, rank}),
-                                        hashOf({s, accesses, rank, access}),
-                                        hashOf({x.opcode, a.form, access}),
-                                        hashOf({s, fromBottom, accesses}),
-                                        hashOf({s, accesses, access, age, a.opcode}),
-                                        hashOf({s, method, method == CodeState::kNoFunction ? access : 0}),
-                                        hashOf({s, method, rank, access}),
-                                        hashOf({s, access, before, rank}),
-                                        hashOf({s, followsLast, rank, a.opcode}),
-                                        hashOf({s, a.canonical, content}),
-                                        hashOf({s, a.canonical, access, rank}),
-                                    });
+  features_.insert(features_.end(),
+                   {
+                       hashOf({s, content}),
+                       hashOf({s, access, rank}),
+                       hashOf({s, rank}),
+                       hashOf({s, access, content}),
+                       hashOf({s, distance, a.opcode}),
+                       hashOf({s, place, rank}),
+                       hashOf({s, accesses, rank, access}),
+                       hashOf({x.opcode, a.form, access}),
+                       hashOf({s, fromBottom, accesses}),
+                       hashOf({s, accesses, access, age, a.opcode}),
+                       hashOf({s, method, method == X86InstructionState::kNoFunction ? access : 0}),
+                       hashOf({s, method, rank, access}),
+                       hashOf({s, access, before, rank}),
+                       hashOf({s, followsLast, rank, a.opcode}),
+                       hashOf({s, a.canonical, content}),
+                       hashOf({s, a.canonical, access, rank}),
+                   });
 }
 
 void OperandCoder::describeVariables(int size) {

@@ -131,25 +131,25 @@ class NameOrder {
     }
   }
 
-  int codeBit(SymbolCoder& coder, int bit, Probability p, int shift) {
+  int codeBit(SymbolCoder& coder, int bit, BitProbability32 p, int shift) {
     const auto at = name_.size() - prefixes_[family_].size();
     // Keep a fallback even after an unusually long matching prefix.
     weights_.back() = std::max(weights_.back(), 1.e-14);
-    Scores chance{};
+    Scores candidateScores{};
     double total = 0, ones = 0;
     for (std::size_t i = 0; i < weights_.size(); ++i) {
-      chance[i] = i < kGuesses && candidates_[i]
-                      ? (static_cast<std::uint8_t>(candidates_[i]->spelling[at]) >> shift) & 1
-                      : p * 0x1p-32;
+      candidateScores[i] = i < kGuesses && candidates_[i]
+                               ? (static_cast<std::uint8_t>(candidates_[i]->spelling[at]) >> shift) & 1
+                               : p * 0x1p-32;
       total += weights_[i];
-      ones += weights_[i] * chance[i];
+      ones += weights_[i] * candidateScores[i];
     }
     const auto mixed = std::clamp(ones / total * 0x1p32, 1., 4294967295.);
-    bit = coder.codeBit(bit, static_cast<Probability>(mixed));
+    bit = coder.codeBit(bit, static_cast<BitProbability32>(mixed));
     double mass = 0;
     bool any = false, complete = false;
     for (std::size_t i = 0; i < weights_.size(); ++i) {
-      weights_[i] *= bit ? chance[i] : 1. - chance[i];
+      weights_[i] *= bit ? candidateScores[i] : 1. - candidateScores[i];
       mass += weights_[i];
       if (i >= kGuesses || !candidates_[i]) continue;
       if (weights_[i] == 0)
@@ -179,8 +179,8 @@ class NameOrder {
     unsigned value = 0;
     for (int shift = 7; shift >= 0; --shift) {
       int bit = (byte >> shift) & 1;
-      const auto chance = predictor.p1();
-      bit = active_ ? codeBit(coder, bit, chance, shift) : coder.codeBit(bit, chance);
+      const auto bitProbability = predictor.p1();
+      bit = active_ ? codeBit(coder, bit, bitProbability, shift) : coder.codeBit(bit, bitProbability);
       predictor.update(bit);
       value = value * 2 + static_cast<unsigned>(bit);
     }

@@ -17,13 +17,14 @@ void shiftJumpHints(CodeSection& code, bool add) {
   for (std::uint32_t& word : code.words) {
     address += 4;
     const std::uint32_t operation = field(word, 26, 6);
-    if (operation == kLoadQuad && field(word, 21, 5) == kProcedure) {
+    if (operation == kLoadQuad && field(word, 21, 5) == kProcedureValue) {
       callee.reset();
       const std::uint64_t slot =
-          (code.globalPointer + signExtend(field(word, 0, 16), 16) - code.slotsAddress) / 8;
-      if (field(word, 16, 5) == kGlobal && slot < code.slots.size()) callee = code.slots[slot].value;
+          (code.globalPointer + signExtend(field(word, 0, 16), 16) - code.gotAddress) / 8;
+      if (field(word, 16, 5) == kGlobalPointer && slot < code.gotEntries.size())
+        callee = code.gotEntries[slot].value;
     } else if (operation == kJump) {
-      if (callee && field(word, 16, 5) == kProcedure) {
+      if (callee && field(word, 16, 5) == kProcedureValue) {
         const auto expected = static_cast<std::uint32_t>((*callee - address) / 4);
         word = (word & ~kHintMask) | ((add ? word + expected : word - expected) & kHintMask);
       }
@@ -34,7 +35,7 @@ void shiftJumpHints(CodeSection& code, bool add) {
 
 }  // namespace
 
-void removeJumpHints(CodeSection& code) { shiftJumpHints(code, false); }
-void restoreJumpHints(CodeSection& code) { shiftJumpHints(code, true); }
+void subtractPredictedJumpHints(CodeSection& code) { shiftJumpHints(code, false); }
+void addPredictedJumpHints(CodeSection& code) { shiftJumpHints(code, true); }
 
 }  // namespace silpack::mozilla

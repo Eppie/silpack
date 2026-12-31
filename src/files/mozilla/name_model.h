@@ -20,7 +20,7 @@ class NameModel final : public FileModel {
 
   void next(std::uint8_t byte) override;
   std::vector<Context> contexts() const override;
-  std::vector<Aspect> aspects() const override;
+  std::vector<MixerContext> firstLayerMixerContexts() const override;
   int tableBits() const override { return 19; }
   std::size_t tableWays() const override { return 8; }
   LearningRates learningRates() const override {
@@ -30,8 +30,8 @@ class NameModel final : public FileModel {
             .second = 0.002f,
             .firstSetLate = 0.4f,
             .firstSetHalfway = 100000.0f,
-            .refiner = 0.012f,
-            .feedback = 0.75f};
+            .apmRate = 0.012f,
+            .feedbackFraction = 0.75f};
   }
   std::uint64_t currentUnit() const override { return part_; }
 

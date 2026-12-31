@@ -13,8 +13,8 @@
 
 #include "core/bytes.h"
 #include "core/hash.h"
-#include "core/model/logistic.h"
-#include "core/text/code_state.h"
+#include "core/model/stretch_squash.h"
+#include "core/text/source_code_state.h"
 #include "files/samba/forecast_correction.h"
 
 namespace silpack::samba {
@@ -26,7 +26,7 @@ namespace silpack::samba {
 class ScopeForecast {
   using Id = std::uint64_t;
   using Byte = std::uint8_t;
-  using Chances = std::span<const float>;
+  using Probabilities = std::span<const float>;
 
   struct Name {
     std::size_t start = 0;
@@ -51,7 +51,7 @@ class ScopeForecast {
   struct Candidate {
     Name name;
     std::array<std::uint32_t, kFactors> slots;
-    float chance;
+    float probability;
     bool possible;
     Id kind, type;
   };
@@ -227,7 +227,7 @@ class ScopeForecast {
   // Predict the name given that the next token is an identifier. Give
   // a choice of "another name" a fixed score of zero. The weights of
   // the other choices are learned after seeing each complete identifier.
-  void rank(const List& vars, const text::CodeState& code, std::size_t at) {
+  void rank(const List& vars, const text::SourceCodeState& code, std::size_t at) {
     float total = 1.0f;
     const Id syntax = code.shape() & 0xFFFF;
     const Id role = (field_ ? 4u : 0u) + (call_ ? 2u : 0u) + (declaration_ ? 1u : 0u);
@@ -282,14 +282,14 @@ class ScopeForecast {
         offer.slots[f] = slot;
         score += weights_[slot].value;
       }
-      offer.chance = exponential(std::clamp(score, -12.0f, 12.0f));
-      total += offer.chance;
+      offer.probability = exponential(std::clamp(score, -12.0f, 12.0f));
+      total += offer.probability;
     }
-    for (std::size_t i = 0; i < count_; ++i) offers_[i].chance /= total;
+    for (std::size_t i = 0; i < count_; ++i) offers_[i].probability /= total;
     escape_ = 1.0f / total;
   }
 
-  void offer(const text::CodeState& code, std::size_t at) {
+  void offer(const text::SourceCodeState& code, std::size_t at) {
     count_ = 0;
     shape_ = code.shape() & 0xffffffu;
     call_ = 0;
@@ -338,7 +338,7 @@ class ScopeForecast {
         const auto& v = found->second;
         const float part = amount * 0.18f / (v.total + 5.0f);
         amount -= part * v.total;
-        for (const auto& c : v.items) chances_[c.stop] += c.times * part;
+        for (const auto& c : v.items) probabilities_[c.stop] += c.times * part;
       }
       break;
     }
@@ -353,7 +353,7 @@ class ScopeForecast {
       if (match)
         for (auto key : keys(offer)) stops_[key].see(stop);
       seen = seen || match;
-      const float error = (match ? 1.0f : 0.0f) - offer.chance;
+      const float error = (match ? 1.0f : 0.0f) - offer.probability;
       for (auto slot : offer.slots) {
         auto& w = weights_[slot];
         w.squares += error * error;
@@ -366,7 +366,7 @@ class ScopeForecast {
   // outside our list falls as its letters become less likely according
   // to the spelling network. At a word boundary, keep the network's
   // probability of starting a name in the first place.
-  void predict(const Bytes& bytes, Chances base) {
+  void predict(const Bytes& bytes, Probabilities base) {
     const bool start = !name_.size;
     float available = start ? 0.0f : 1.0f;
     float stop = 0.0f;
@@ -386,26 +386,26 @@ class ScopeForecast {
     for (std::size_t i = 0; i < count_; ++i) {
       const auto& item = offers_[i];
       if (!item.possible) continue;
-      mass += item.chance;
-      if (item.name.size == name_.size) end += item.chance;
+      mass += item.probability;
+      if (item.name.size == name_.size) end += item.probability;
     }
     if (mass <= 0.0f) return;
     const float fraction = (start ? 0.82f : 0.93f) / (mass + escape_);
     const float keep = 1.0f - mass * fraction;
-    chances_.fill(0.0f);
+    probabilities_.fill(0.0f);
     const float finish = (end > 0.0f ? stops(end * fraction) : 0.0f) / std::max(stop, 0.0000001f);
     for (std::size_t i = 0; i < 256; ++i) {
       const auto c = static_cast<Byte>(i);
       const bool word = initial(c) || (!start && digit(c));
-      chances_[i] += base[i] * (word ? keep : start ? 1.0f : keep + finish);
+      probabilities_[i] += base[i] * (word ? keep : start ? 1.0f : keep + finish);
     }
     for (std::size_t i = 0; i < count_; ++i) {
       const auto& item = offers_[i];
       if (!item.possible || item.name.size <= name_.size) continue;
       const auto byte = bytes[item.name.start + name_.size];
-      chances_[byte] += available * item.chance * fraction;
+      probabilities_[byte] += available * item.probability * fraction;
     }
-    correctOdds(base, chances_);
+    correctOdds(base, probabilities_);
     ready_ = true;
   }
 
@@ -429,14 +429,14 @@ class ScopeForecast {
   Id fieldOwner() const { return field_; }
   std::size_t blockDepth() const { return body_; }
 
-  // Run after text::CodeState consumes a byte. Keep name offsets relative to
+  // Run after text::SourceCodeState consumes a byte. Keep name offsets relative to
   // the shared history so that fields can be reused across source files.
-  void observe(const Bytes& bytes, const text::CodeState& code) {
+  void observe(const Bytes& bytes, const text::SourceCodeState& code) {
     semanticRole_ = 0;
     semanticType_ = 0;
     const Byte c = bytes.back();
     ready_ = false;
-    if (code.part() != text::CodeState::Part::kCode) {
+    if (code.part() != text::SourceCodeState::Part::kCode) {
       count_ = 0;
       name_ = {};
       return;
@@ -462,11 +462,13 @@ class ScopeForecast {
   }
 
   // Run after the spelling network has seen the same byte.
-  void forecast(const Bytes& bytes, Chances base) {
+  void forecast(const Bytes& bytes, Probabilities base) {
     if (count_) predict(bytes, base);
   }
 
-  Chances chances() const { return ready_ ? Chances(chances_) : Chances(kNeutralOdds); }
+  Probabilities probabilities() const {
+    return ready_ ? Probabilities(probabilities_) : Probabilities(kNeutralOdds);
+  }
 
  private:
   std::vector<Weight> weights_{kBins};
@@ -474,7 +476,7 @@ class ScopeForecast {
   std::unordered_map<Id, std::size_t> hits_;
   List locals_;
   std::array<Candidate, kLimit> offers_{};
-  std::array<float, 256> chances_{};
+  std::array<float, 256> probabilities_{};
   std::array<float, 256> outside_{};
   std::size_t count_ = 0;
   float escape_ = 1.0f;

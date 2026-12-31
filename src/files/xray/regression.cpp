@@ -4,7 +4,7 @@
 #include <array>
 #include <cmath>
 
-#include "core/model/float16.h"
+#include "core/model/float32x16.h"
 
 namespace silpack::xray {
 namespace {
@@ -112,10 +112,10 @@ void ClassRegression::endRow() {
   for (std::size_t number = 0; number < all_.size(); ++number) {
     Class& c = all_[number];
     std::vector<std::size_t>& members = members_[number];
-    for (std::size_t first = 0; first < members.size(); first += Equations::kBatch) {
-      std::array<const float*, Equations::kBatch> examples;
-      std::array<float, Equations::kBatch> importance;
-      for (std::size_t i = 0; i < Equations::kBatch; ++i) {
+    for (std::size_t first = 0; first < members.size(); first += NormalEquations::kBatch) {
+      std::array<const float*, NormalEquations::kBatch> examples;
+      std::array<float, NormalEquations::kBatch> importance;
+      for (std::size_t i = 0; i < NormalEquations::kBatch; ++i) {
         const bool exists = first + i < members.size();
         examples[i] = example(members[exists ? first + i : first]);
         importance[i] = exists ? importance_[members[first + i]] : 0.0f;

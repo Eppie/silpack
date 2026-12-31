@@ -8,7 +8,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "core/model/blended_predictor.h"
+#include "core/model/context_mixing_predictor.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/dickens/book_style.h"
@@ -54,7 +54,7 @@ bool matches(ByteView input) {
 template <bool encode>
 void codeText(Bytes& bytes, std::conditional_t<encode, ArithmeticEncoder, ArithmeticDecoder>& coder) {
   progress::Stream progress(bytes.size());
-  BlendedPredictor predictor(makeModel<EnglishModel>);
+  ContextMixingPredictor predictor(makeModel<EnglishModel>);
   DialogueCorrection dialogue;
   for (auto& byte : bytes) {
     dialogue.beginByte();

@@ -7,7 +7,7 @@
 #include <span>
 #include <vector>
 
-#include "core/model/neural_net.h"
+#include "core/model/dense_network.h"
 #include "core/parallel.h"
 #include "files/mr/logistic_mixture.h"
 #include "files/mr/scanner.h"
@@ -16,7 +16,7 @@
 namespace silpack::mr {
 
 // What a simpler predictor says about a pixel, and how wrong it has been nearby.
-struct Forecast {
+struct PixelForecast {
   float value = 0.0f;
   float error = 1.0f;
 };
@@ -42,7 +42,7 @@ class PixelNetwork {
   void finishPractice();
 
   /// The distribution of the pixel in column `x` of row `y`.
-  LogisticMixture expect(std::size_t y, std::size_t x, std::span<const Forecast> forecasts,
+  LogisticMixture expect(std::size_t y, std::size_t x, std::span<const PixelForecast> forecasts,
                          const Origin& origin);
   /// The best single guess that could be made from the forecasts of the last expect().
   float forecast() const { return view_.center; }
@@ -71,8 +71,8 @@ class PixelNetwork {
     float unit = 1.0f;
   };
 
-  void practice(std::span<const Example> examples, std::span<const Forecast> forecasts);
-  View describe(const Example& example, const Forecast* forecasts, float* inputs) const;
+  void practice(std::span<const Example> examples, std::span<const PixelForecast> forecasts);
+  View describe(const Example& example, const PixelForecast* forecasts, float* inputs) const;
 
   std::size_t width_;
   std::size_t height_;
@@ -80,15 +80,15 @@ class PixelNetwork {
   std::vector<std::ptrdiff_t> offsets_;
   std::vector<SliceData> slices_;
   std::vector<Example> examples_;
-  std::vector<Forecast> forecasts_;  // of all examples
+  std::vector<PixelForecast> forecasts_;  // of all examples
 
-  NeuralNet net_;
+  DenseNetwork net_;
   WorkerPool workers_;
-  NeuralNet::Shard next_;
+  DenseNetwork::BatchShard next_;
   View view_;
   float* target_ = nullptr;
   float* targetError_ = nullptr;
-  std::vector<NeuralNet::Shard> shards_;
+  std::vector<DenseNetwork::BatchShard> shards_;
   std::uint64_t random_ = 0;
   std::future<void> practice_;  // comes last, so that it ends before anything it uses is gone
 };

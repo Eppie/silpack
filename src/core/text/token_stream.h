@@ -7,7 +7,7 @@
 #include <type_traits>
 
 #include "core/coding/byte_stream.h"
-#include "core/model/blended_predictor.h"
+#include "core/model/context_mixing_predictor.h"
 #include "core/progress.h"
 #include "core/text/section.h"
 #include "core/text/token_correction.h"
@@ -22,7 +22,7 @@ void codeTokens(Bytes& bytes, const ModelFactory& model, std::span<const Section
   constexpr bool kReading = std::is_same_v<Coder, ArithmeticDecoder>;
   if constexpr (kReading) coder.checkedSize(bytes.size());
   progress::Stream progress(bytes.size());
-  BlendedPredictor predictor(model);
+  ContextMixingPredictor predictor(model);
   TokenCorrection correction;
   std::size_t at = 0;
   for (const auto& section : sections) {

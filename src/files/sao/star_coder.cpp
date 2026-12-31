@@ -7,7 +7,7 @@
 #include <utility>
 
 #include "core/hash.h"
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 #include "files/sao/angles.h"
 
 namespace silpack::sao {
@@ -16,11 +16,11 @@ namespace {
 constexpr std::int64_t kUnitsPerDegree = 360000;
 constexpr std::uint32_t kOtherMagnitude = 255;
 
-constexpr GuidedModel::Options kMotionOptions = {.bits = MotionModel::kBits,
-                                                 .expectations = 2,
-                                                 .contexts = 2,
-                                                 .sets1 = MotionModel::kKinds,
-                                                 .sets2 = MotionModel::kSurprises};
+constexpr CdfSymbolModel::Options kMotionOptions = {.bits = ProperMotionModel::kBits,
+                                                    .distributions = 2,
+                                                    .contexts = 2,
+                                                    .sets1 = ProperMotionModel::kKinds,
+                                                    .sets2 = ProperMotionModel::kSurprises};
 
 // Absolute latitude in the Galaxy, in bands that are narrower near its plane. Some
 // types of stars are much more common there, and what we can see tends to be fainter.
@@ -73,8 +73,8 @@ std::int64_t StarCoder::codeStep(std::int64_t step) {
   constexpr int kBits = static_cast<int>(std::bit_width(static_cast<std::uint64_t>(kFullCircle / 10)));
   for (int b = kBits - 1; b >= 0; --b) {
     const float size = static_cast<float>(1 << b);
-    const float chance = logistic(-std::min(size / meanStep_, 16.0f));
-    const auto p = static_cast<Probability>(static_cast<double>(chance) * 4294967296.0);
+    const float probability = squash(-std::min(size / meanStep_, 16.0f));
+    const auto p = static_cast<BitProbability32>(static_cast<double>(probability) * 4294967296.0);
     gap = 2 * gap + coder_.codeBit(static_cast<int>((step >> b) & 1), p);
   }
   const float observation = std::min(static_cast<float>(gap), meanStep_ * 10.0f);
@@ -195,10 +195,11 @@ bool StarCoder::codeCompanion(Star& star) {
                                          : 1700;
     const double weight = strength * std::clamp(meanStep_ * 0.15 * scale / 50, 0.3, 3.0);
     const double extra = weight * peak.back();
-    const double chance = (kPlaces + extra) / (kUnitsPerDegree + extra);  // per 10-degree strip
+    const double probability = (kPlaces + extra) / (kUnitsPerDegree + extra);  // per 10-degree strip
     const auto center = (near.declination + kRightAngle) / 10 - kRightAngle / 10;
     const auto offset = star.declination / 10 - center;
-    if (!coder_.codeBit(std::abs(offset) <= kReach, static_cast<Probability>(chance * 4294967296.0)))
+    if (!coder_.codeBit(std::abs(offset) <= kReach,
+                        static_cast<BitProbability32>(probability * 4294967296.0)))
       continue;
 
     Sums sums;
@@ -295,7 +296,7 @@ std::array<StarCoder::Error, 2> StarCoder::localErrors(const Neighbor& here) con
 // its density by adding a multiple of each of the first two nonconstant
 // Legendre polynomials. Their averages over an interval are exact, even
 // when a common motion takes a wide interval.
-StarCoder::Error StarCoder::codeComponent(GuidedModel& model, SignedNumber& motion, Error correction) {
+StarCoder::Error StarCoder::codeComponent(CdfSymbolModel& model, SignedNumber& motion, Error correction) {
   const auto measure = [](double low, double width) {
     const double shift = 2 * low + width - 1;
     return Error{shift, (3 * shift * shift + width * width - 1) / 2};
@@ -305,7 +306,7 @@ StarCoder::Error StarCoder::codeComponent(GuidedModel& model, SignedNumber& moti
     return 1 + correction.shift * averages.shift + correction.tails * averages.tails;
   };
 
-  const auto code = MotionModel::toCode(motion);
+  const auto code = ProperMotionModel::toCode(motion);
   std::uint32_t actual = 0;
   double low = 0;
   double width = 1;
@@ -313,15 +314,16 @@ StarCoder::Error StarCoder::codeComponent(GuidedModel& model, SignedNumber& moti
     const double p = model.p1() / 4294967296.0;
     const double left = width * (1 - p);
     const double right = width * p;
-    const double chance = p * weight(low + left, right) / weight(low, width);
-    const auto scaled = static_cast<Probability>(std::clamp(chance * 4294967296.0, 1.0, 4294967295.0));
+    const double probability = p * weight(low + left, right) / weight(low, width);
+    const auto scaled =
+        static_cast<BitProbability32>(std::clamp(probability * 4294967296.0, 1.0, 4294967295.0));
     const int bit = coder_.codeBit(static_cast<int>((code >> b) & 1), scaled);
     model.update(bit);
     actual = (actual << 1) | static_cast<std::uint32_t>(bit);
     if (bit) low += left;
     width = bit ? right : left;
   }
-  motion = MotionModel::fromCode(actual);
+  motion = ProperMotionModel::fromCode(actual);
   return measure(low, width);
 }
 
@@ -331,8 +333,9 @@ void StarCoder::codeMotion(Star& star) {
   const auto correction = localErrors(here);
   motions_.begin(star, companion_);
   gradual_.begin(star, companion_);
-  const auto code = [&](Coordinate coordinate, GuidedModel& model, SignedNumber& motion) {
-    model.begin({motions_.expect(), gradual_.expect()}, {0, degree_}, motions_.kind(), motions_.surprise());
+  const auto code = [&](Coordinate coordinate, CdfSymbolModel& model, SignedNumber& motion) {
+    model.begin({motions_.distribution(), gradual_.distribution()}, {0, degree_}, motions_.kind(),
+                motions_.surprise());
     const auto index = static_cast<std::size_t>(coordinate);
     here.errors[index] = codeComponent(model, motion, correction[index]);
     motions_.learn(coordinate, motion);
@@ -349,7 +352,8 @@ void StarCoder::codeLastDigits(Star& star, std::array<int, 2> digits) {
   grid_.begin(star);
   const auto code = [&](Coordinate coordinate) {
     const auto which = static_cast<std::size_t>(coordinate);
-    const int digit = lastDigit_.code(coder_, grid_.expect(coordinate), coordinate, star, digits[which]);
+    const int digit =
+        lastDigit_.code(coder_, grid_.distribution(coordinate), coordinate, star, digits[which]);
     grid_.learn(coordinate, digit);
     return digit;
   };

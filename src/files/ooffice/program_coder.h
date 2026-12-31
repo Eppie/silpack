@@ -9,7 +9,7 @@
 #include "core/symbols/field_coder.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
-#include "files/ooffice/code_coder.h"
+#include "files/ooffice/x86_instruction_coder.h"
 #include "files/ooffice/data_coder.h"
 #include "files/ooffice/pe_image.h"
 

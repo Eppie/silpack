@@ -12,7 +12,7 @@
 #include <arm_neon.h>
 #endif
 
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack {
 namespace {
@@ -22,8 +22,8 @@ constexpr float kRateOffset = 3.5f;
 constexpr std::uint8_t kCountLimit = 255;
 
 constexpr std::size_t kConfidenceLevels = 12;
-constexpr int kLogitLevels = 33;
-constexpr float kLogitSpacing = 0.6f;
+constexpr int kLogOddsLevels = 33;
+constexpr float kLogOddsSpacing = 0.6f;
 constexpr std::size_t kRepeatLevels = 32;
 
 // The recent bits of a context: how many zeros and ones, up to 14, and the last two. Each
@@ -81,16 +81,16 @@ constexpr std::size_t confidenceLevel(std::uint8_t count) {
 constexpr auto kConfidenceOffset = [] {
   std::array<std::uint16_t, 256> offsets{};
   for (std::size_t k = 0; k < offsets.size(); ++k)
-    offsets[k] = static_cast<std::uint16_t>(confidenceLevel(static_cast<std::uint8_t>(k)) * kLogitLevels);
+    offsets[k] = static_cast<std::uint16_t>(confidenceLevel(static_cast<std::uint8_t>(k)) * kLogOddsLevels);
   return offsets;
 }();
 
-/// The nearest of kLogitLevels levels, by the top 12 bits of a counter's probability.
-const std::vector<std::uint8_t> kLogitLevelOf = [] {
+/// The nearest of kLogOddsLevels levels, by the top 12 bits of a counter's probability.
+const std::vector<std::uint8_t> kLogOddsLevelOf = [] {
   std::vector<std::uint8_t> levels(1 << 12);
-  constexpr float kCenter = kLogitLevels / 2;
+  constexpr float kCenter = kLogOddsLevels / 2;
   for (std::size_t i = 0; i < levels.size(); ++i) {
-    const float x = logit((static_cast<float>(i) + 0.5f) / 4096.0f) / kLogitSpacing;
+    const float x = stretch((static_cast<float>(i) + 0.5f) / 4096.0f) / kLogOddsSpacing;
     levels[i] = static_cast<std::uint8_t>(std::clamp(x + kCenter + 0.5f, 0.0f, 2 * kCenter));
   }
   return levels;
@@ -258,20 +258,21 @@ ContextPredictor::ContextPredictor(bool ignoresCase, int tableBits, std::size_t 
       directories_(ways > kFewWays ? makeZeroed<Directory>(((std::size_t{1} << tableBits) + 15) / 16)
                                    : nullptr),
       byBitHistory_(kBitHistories.states.size() * 256),
-      byConfidence_(kConfidenceLevels * kLogitLevels),
+      byConfidence_(kConfidenceLevels * kLogOddsLevels),
       byRepeats_(kRepeatLevels * 8 * 2) {
   for (std::size_t i = 0; i < kBitHistories.states.size(); ++i) {
     const auto [zeros, ones, lastTwo] = kBitHistories.states[i];
     const auto z = static_cast<float>(zeros * zeros);
     const auto o = static_cast<float>(ones * ones);
     for (std::size_t bits = 0; bits < 256; ++bits) {
-      byBitHistory_[bits * kBitHistories.states.size() + i] = LearnedChance((o + 0.4f) / (z + o + 0.8f));
+      byBitHistory_[bits * kBitHistories.states.size() + i] =
+          AdaptiveBitProbability((o + 0.4f) / (z + o + 0.8f));
     }
   }
   for (std::size_t level = 0; level < kConfidenceLevels; ++level) {
-    for (int i = 0; i < kLogitLevels; ++i) {
-      byConfidence_[level * kLogitLevels + static_cast<std::size_t>(i)] =
-          LearnedChance(logistic(static_cast<float>(i - kLogitLevels / 2) * kLogitSpacing));
+    for (int i = 0; i < kLogOddsLevels; ++i) {
+      byConfidence_[level * kLogOddsLevels + static_cast<std::size_t>(i)] =
+          AdaptiveBitProbability(squash(static_cast<float>(i - kLogOddsLevels / 2) * kLogOddsSpacing));
     }
   }
 }
@@ -475,7 +476,7 @@ std::uint32_t ContextPredictor::foldCase(std::uint32_t bits, std::uint32_t caseB
 }
 
 void ContextPredictor::predictAll(std::span<ContextPredictor> predictors, std::uint32_t partialByte,
-                                  float* trust, float* chances) {
+                                  float* trust, float* probabilities) {
   constexpr std::size_t kAhead = 8;
   const std::size_t count = predictors.size();
   if (partialByte >= 16 && partialByte < 32) {
@@ -484,7 +485,7 @@ void ContextPredictor::predictAll(std::span<ContextPredictor> predictors, std::u
   for (std::size_t i = 0; i < std::min(kAhead, count); ++i) predictors[i].findCounter(partialByte);
   for (std::size_t i = 0; i < count; ++i) {
     if (i + kAhead < count) predictors[i + kAhead].findCounter(partialByte);
-    trust[i] = predictors[i].judge(partialByte, chances + i * kInputs);
+    trust[i] = predictors[i].judge(partialByte, probabilities + i * kInputs);
   }
 }
 
@@ -500,17 +501,16 @@ void ContextPredictor::findCounter(std::uint32_t partialByte) {
   __builtin_prefetch(bitHistory_, 1);
 }
 
-float ContextPredictor::judge(std::uint32_t partialByte, float* chances) {
+float ContextPredictor::judge(std::uint32_t partialByte, float* probabilities) {
   constexpr float kNoIdea = 0.5f;
-  chances[0] = chances[1] = chances[2] = chances[3] = kNoIdea;
+  probabilities[0] = probabilities[1] = probabilities[2] = probabilities[3] = kNoIdea;
   confidence_ = repeats_ = nullptr;
   if (!bitHistory_) return 0.0f;
 
-  chances[0] = static_cast<float>(counter_->p1) * (1.0f / 65536.0f);
-  chances[1] = bitHistory_->p1();
-  confidence_ =
-      &byConfidence_[kConfidenceOffset[counter_->count] + kLogitLevelOf[counter_->p1 >> 4]];
-  chances[2] = confidence_->p1();
+  probabilities[0] = static_cast<float>(counter_->p1) * (1.0f / 65536.0f);
+  probabilities[1] = bitHistory_->p1();
+  confidence_ = &byConfidence_[kConfidenceOffset[counter_->count] + kLogOddsLevelOf[counter_->p1 >> 4]];
+  probabilities[2] = confidence_->p1();
 
   const int bitsSeen = std::bit_width(partialByte) - 1;
   const std::uint32_t last = firstHalf_->lastByte | 0x100u;
@@ -518,7 +518,7 @@ float ContextPredictor::judge(std::uint32_t partialByte, float* chances) {
     const std::size_t expectedBit = (last >> (7 - bitsSeen)) & 1u;
     const std::size_t times = std::min<std::size_t>(firstHalf_->repeats, kRepeatLevels - 1);
     repeats_ = &byRepeats_[(times * 8 + static_cast<std::size_t>(bitsSeen)) * 2 + expectedBit];
-    chances[3] = repeats_->p1();
+    probabilities[3] = repeats_->p1();
   }
   return kTrust[counter_->count];
 }
@@ -566,7 +566,7 @@ void ContextPredictor::prepareInputs(std::span<ContextPredictor> predictors, Ran
   std::array<float, kMost> trust;
   inputs += some.begin * kInputs;
   predictAll(predictors.subspan(some.begin, count), partialByte, trust.data(), inputs);
-  toLogits({inputs, count * kInputs});
+  stretchInPlace({inputs, count * kInputs});
   for (std::size_t i = 0; i < count; ++i) inputs[i * kInputs] *= trust[i];
 }
 

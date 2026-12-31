@@ -32,16 +32,20 @@ std::int64_t difference(std::uint32_t a, std::uint32_t b) {
 
 }  // namespace
 
-CallCoder::CallCoder(FieldCoder& coder, CodeState& state)
+CallCoder::CallCoder(FieldCoder& coder, X86InstructionState& state)
     : coder_(coder),
       state_(state),
       memory_(state),
-      candidates_(
-          {.features = CallMemory::kFeatures, .situations = 64, .firstChance = 1.0f / 64, .tableBits = 20}),
-      unreferencedCandidates_(
-          {.features = kUnreferencedFeatures, .situations = 4, .firstChance = 1.0f / 64, .tableBits = 16}),
+      candidates_({.features = CallMemory::kFeatures,
+                   .situations = 64,
+                   .initialProbability = 1.0f / 64,
+                   .tableBits = 20}),
+      unreferencedCandidates_({.features = kUnreferencedFeatures,
+                               .situations = 4,
+                               .initialProbability = 1.0f / 64,
+                               .tableBits = 16}),
       startCandidates_(
-          {.features = kStartFeatures, .situations = 4, .firstChance = 1.0f / 64, .tableBits = 16}),
+          {.features = kStartFeatures, .situations = 4, .initialProbability = 1.0f / 64, .tableBits = 16}),
       reference_({.name = "function",
                   .sets = {6, 256, CodeHistory::kLengthLevels},
                   .tableBits = 19,
@@ -65,14 +69,14 @@ std::uint32_t CallCoder::chooseReference(const Target& target) const {
 }
 
 CallCoder::Id CallCoder::codeFunction(const Target& target, Manner manner) {
-  if (coder_.isDryRun()) return CodeState::kNoFunction;
+  if (coder_.isDryRun()) return X86InstructionState::kNoFunction;
   const Id id = findFunction(target, manner);
   memory_.note(id);
-  if (id != CodeState::kNoFunction) {
+  if (id != X86InstructionState::kNoFunction) {
     FunctionTable::Function& function = state_.functions[id];
     if (function.references++ == 0) {
       function.firstCaller = state_.functionStart;
-      function.isGivenObject = state_.machine.isLive(kEcx);
+      function.isGivenObject = state_.machine.hasUnreadWrite(kEcx);
     }
   }
   return id;
@@ -82,7 +86,7 @@ CallCoder::Id CallCoder::findFunction(const Target& target, Manner manner) {
   FunctionTable& functions = state_.functions;
   const std::uint32_t reference = codeReference(chooseReference(target), manner);
   if (reference >= FunctionTable::kFirstNumber)
-    return functions.named(reference).value_or(CodeState::kNoFunction);
+    return functions.named(reference).value_or(X86InstructionState::kNoFunction);
   if (reference < kUnreferenced)
     return functions.addAhead(target.address, static_cast<FunctionTable::Use>(reference));
   if (reference == kUnreferenced) {
@@ -104,7 +108,7 @@ CallCoder::Id CallCoder::findFunction(const Target& target, Manner manner) {
                                           .sets = {static_cast<std::size_t>(i)}});
   }
   if (const auto id = functions.find(address)) return *id;
-  if (functions.isFull()) return CodeState::kNoFunction;
+  if (functions.isFull()) return X86InstructionState::kNoFunction;
   const Id id = functions.add(address);
   functions.reference(id);
   return id;
@@ -115,7 +119,8 @@ std::uint32_t CallCoder::codeReference(std::uint32_t reference, Manner manner) {
   const CodeInstruction &x = state_.current, &a = state_.last(1), &b = state_.last(2), &c = state_.last(3),
                         &d = state_.last(4);
   const auto& calls = state_.lastCalls;
-  const uint64_t object = m.identity(kEcx), hasObject = m.isLive(kEcx), method = state_.lastMethod(object);
+  const uint64_t object = m.identity(kEcx), hasObject = m.hasUnreadWrite(kEcx),
+                 method = state_.lastMethod(object);
   const uint64_t pushes = static_cast<uint64_t>(m.pushes()), function = state_.functionStart;
   const auto kind = static_cast<std::size_t>(manner);
   memory_.findCandidates(kind);
@@ -129,7 +134,8 @@ std::uint32_t CallCoder::codeReference(std::uint32_t reference, Manner manner) {
     const uint64_t s = hashOf({result, static_cast<uint64_t>(i), kind});
     const auto expected = [&](std::size_t match) -> Guess {
       const CodeInstruction* const e = state_.history.expected(match);
-      if (!e || e->opcode != x.opcode || !e->refersToFunction() || e->destination == CodeState::kNoFunction)
+      if (!e || e->opcode != x.opcode || !e->refersToFunction() ||
+          e->destination == X86InstructionState::kNoFunction)
         return {};
       const std::uint32_t value = state_.functions[e->destination].number;
       if (i == 0 && value >> 8 != result) return {};
@@ -244,7 +250,7 @@ void CallCoder::describeUnreferenced(const std::vector<Id>& ids, Manner manner) 
   features_.clear();
   const Machine& m = state_.machine;
   const auto k = static_cast<uint64_t>(manner);
-  const uint64_t hasObject = m.isLive(kEcx);
+  const uint64_t hasObject = m.hasUnreadWrite(kEcx);
   const std::uint32_t method = state_.lastMethod(m.identity(kEcx)), lastCall = state_.lastCalls[0];
   forLikelyPlaces(ids.size(), lastUnreferenced_, [&](std::size_t place, std::int64_t steps) {
     const Id id = ids[place];
@@ -254,7 +260,8 @@ void CallCoder::describeUnreferenced(const std::vector<Id>& ids, Manner manner) 
     const uint64_t popped =
         function.popped == FunctionTable::kUnknown ? 9 : limited(m.pushes() - function.popped / 4, 3);
     const uint64_t fit = hashOf({popped, hasObject, function.usesObject});
-    const uint64_t toMethod = method == CodeState::kNoFunction ? 99 : limited(difference(id, method), 12);
+    const uint64_t toMethod =
+        method == X86InstructionState::kNoFunction ? 99 : limited(difference(id, method), 12);
     const uint64_t toCall = limited(difference(id, lastCall), 12),
                    distance = coarse(state_.current.position - function.address);
     numbers_.push_back(static_cast<std::uint32_t>(rank));
@@ -279,7 +286,7 @@ void CallCoder::describeUnreferenced(const std::vector<Id>& ids, Manner manner) 
 }
 
 CallCoder::Id CallCoder::codeStart(std::uint32_t position) {
-  if (coder_.isDryRun()) return CodeState::kNoFunction;
+  if (coder_.isDryRun()) return X86InstructionState::kNoFunction;
   FunctionTable& functions = state_.functions;
   const auto known = functions.find(position);
   if (known && functions[*known].isPlaced) return *known;
@@ -295,7 +302,7 @@ CallCoder::Id CallCoder::codeStart(std::uint32_t position) {
   lastKinds_ = lastKinds_ << 2 | kind;
   if (kind == 0)
     return functions.isFull()
-               ? CodeState::kNoFunction
+               ? X86InstructionState::kNoFunction
                : functions.add(position, position % 16 == 0 || state_.last(1).isIndirectJump());
 
   const auto& candidates = functions.ahead(static_cast<FunctionTable::Use>(kind - 1));
@@ -310,7 +317,7 @@ CallCoder::Id CallCoder::codeStart(std::uint32_t position) {
 int CallCoder::codePopped(int popped, uint64_t what) {
   const Machine& m = state_.machine;
   const CodeInstruction &a = state_.last(1), &b = state_.last(2);
-  const uint64_t hasObject = m.isLive(kEcx), pushes = static_cast<uint64_t>(m.pushes());
+  const uint64_t hasObject = m.hasUnreadWrite(kEcx), pushes = static_cast<uint64_t>(m.pushes());
   const uint64_t arguments = static_cast<uint64_t>(m.depth()) - static_cast<uint64_t>(m.frameDepth());
   const bool isIndirect = what > 1;
   std::uint32_t symbol = popped < 0 || popped / 4 >= static_cast<int>(kPoppedAllocates)

@@ -3,7 +3,7 @@
 #include <algorithm>
 #include <utility>
 
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack::xray {
 namespace {
@@ -13,7 +13,7 @@ constexpr float kTrust = 0.7f;        // in each lag, because they partly know t
 constexpr std::size_t kBlur = 50;     // one in this many phases
 
 /// Averages each value with those up to `reach` before and after it.
-std::vector<float> blur(const std::vector<float>& values, std::size_t reach) {
+std::vector<float> circularMovingAverage(const std::vector<float>& values, std::size_t reach) {
   const std::size_t size = values.size();
   std::vector<float> result(size);
   for (std::size_t i = 0; i < size; ++i) {
@@ -37,7 +37,7 @@ void PhaseForecast::add(std::vector<float> row) {
   std::fill(next_.begin(), next_.end(), 0.0f);
   for (Lag& lag : lags_) {
     if (rows_.size() <= lag.rows) continue;
-    learnMoves(lag);
+    learnPhaseShifts(lag);
 
     float total = 0.0f;
     for (const float count : lag.moves) total += count;
@@ -54,7 +54,7 @@ void PhaseForecast::add(std::vector<float> row) {
   }
 }
 
-void PhaseForecast::learnMoves(Lag& lag) const {
+void PhaseForecast::learnPhaseShifts(Lag& lag) const {
   const std::vector<float>& from = rows_[rows_.size() - 1 - lag.rows];
   const std::vector<float>& to = rows_.back();
   const std::size_t phases = to.size();
@@ -64,7 +64,7 @@ void PhaseForecast::learnMoves(Lag& lag) const {
       moves[move] += from[phase] * to[(phase + move) % phases];
   }
   const std::size_t reach = (phases + kBlur / 2) / kBlur;
-  moves = blur(blur(moves, reach), reach);
+  moves = circularMovingAverage(circularMovingAverage(moves, reach), reach);
   for (std::size_t move = 0; move < phases; ++move) lag.moves[move] += moves[move];
 }
 

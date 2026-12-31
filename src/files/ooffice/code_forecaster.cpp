@@ -9,13 +9,13 @@ namespace silpack::ooffice {
 using namespace x86;
 using std::uint64_t;
 
-CodeForecaster::CodeForecaster(const CodeState& state) : state_(state) {}
+CodeForecaster::CodeForecaster(const X86InstructionState& state) : state_(state) {}
 
 CodeForecaster::Field& CodeForecaster::field(const FieldModel& model) {
   const auto [field, isNew] = fields_.try_emplace(&model);
   if (isNew) {
     field->second.number = fields_.size() - 1;
-    if (model.usesForecast()) field->second.output = network_.addOutput(std::size_t{1} << model.bits());
+    if (model.usesForecast()) field->second.output = network_.addOutputHead(std::size_t{1} << model.bits());
   }
   return field->second;
 }
@@ -42,8 +42,8 @@ void CodeForecaster::addFacts() {
   const auto number = [](auto n) { return static_cast<uint64_t>(n); };
   const std::initializer_list<uint64_t> facts = {
       x.opcode == 0 ? 0 : hashOf({x.opcode, number(x.modRm)}),
-      m.live(),
-      m.liveByRank(),
+      m.unreadWrites(),
+      m.unreadWritesByRank(),
       hashOf({number(m.pushes()), atMost(state_.sinceCall, 8)}),
       hashOf({number(m.nextToRestore()), m.depth() == 0, number(m.depth()) - number(m.frameDepth())}),
       hashOf({atMost(state_.labels.distance(x.position), 16), state_.isAfterFlowEnd,
@@ -73,7 +73,7 @@ void CodeForecaster::addFacts() {
       state_.labels.branch(),
       state_.labels.distance(x.position) == 1,
       hashOf({state_.labels.distance(x.position) == 1, a.form}),
-      hashOf({state_.labels.distance(x.position) == 1, m.live()}),
+      hashOf({state_.labels.distance(x.position) == 1, m.unreadWrites()}),
   };
   std::uint32_t start = kMostFields * (kValues + 1);
   for (const uint64_t fact : facts) {

@@ -9,7 +9,7 @@ namespace {
 
 // Splits [low, high]: a 1 bit takes [low, split], a 0 bit takes [split + 1, high].
 // Since p1 < 2^32, low <= split < high whenever low < high, so neither side is empty.
-std::uint64_t splitPoint(std::uint64_t low, std::uint64_t high, Probability p1) {
+std::uint64_t splitPoint(std::uint64_t low, std::uint64_t high, BitProbability32 p1) {
   const std::uint64_t range = high - low;
   return low + (range >> 32) * p1 + (((range & 0xFFFFFFFF) * p1) >> 32);
 }
@@ -18,7 +18,7 @@ bool leadingByteSettled(std::uint64_t low, std::uint64_t high) { return ((low ^ 
 
 }  // namespace
 
-void ArithmeticEncoder::encode(int bit, Probability p1) {
+void ArithmeticEncoder::encode(int bit, BitProbability32 p1) {
   const std::uint64_t split = splitPoint(low_, high_, p1);
   if (bit) {
     high_ = split;
@@ -44,7 +44,7 @@ ArithmeticDecoder::ArithmeticDecoder(ByteView input, std::size_t limit) : input_
   for (int i = 0; i < 8; ++i) code_ = (code_ << 8) | nextByte();
 }
 
-int ArithmeticDecoder::decode(Probability p1) {
+int ArithmeticDecoder::decode(BitProbability32 p1) {
   const std::uint64_t split = splitPoint(low_, high_, p1);
   const int bit = code_ <= split ? 1 : 0;
   if (bit) {

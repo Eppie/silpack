@@ -28,9 +28,9 @@ std::uint32_t crc32(ByteView data) {
   return ~crc;
 }
 
-constexpr std::uint32_t kLocalMagic = 0x04034B50;
-constexpr std::uint32_t kDirectoryMagic = 0x02014B50;
-constexpr std::uint32_t kEndMagic = 0x06054B50;
+constexpr std::uint32_t kLocalFileHeaderSignature = 0x04034B50;
+constexpr std::uint32_t kCentralDirectoryHeaderSignature = 0x02014B50;
+constexpr std::uint32_t kEndOfCentralDirectorySignature = 0x06054B50;
 constexpr std::size_t kLocalHeaderSize = 30;
 constexpr std::size_t kStored = 0;
 constexpr std::size_t kDeflated = 8;
@@ -129,14 +129,14 @@ std::optional<std::vector<ZipMember>> unzip(ByteView input) {
   const auto startsWith = [&](std::uint32_t magic) {
     return rest.size() >= kLocalHeaderSize && read(rest, 0, 4) == magic;
   };
-  while (startsWith(kLocalMagic)) {
+  while (startsWith(kLocalFileHeaderSignature)) {
     auto member = readMember(rest);
     if (!member) return std::nullopt;
     members.push_back(std::move(*member));
   }
   for (ZipMember& member : members) {
     const auto entrySize = 46 + member.file.name.size() + kDirectoryExtraSize;
-    if (rest.size() < entrySize || !startsWith(kDirectoryMagic)) return std::nullopt;
+    if (rest.size() < entrySize || !startsWith(kCentralDirectoryHeaderSignature)) return std::nullopt;
     member.markedAsText = read(rest, 36, 1) == 1;
     rest = rest.subspan(entrySize);
   }
@@ -152,7 +152,7 @@ Bytes zip(const std::vector<ZipMember>& members) {
     const std::size_t offset = output.size();
     const Bytes data = compressed(member);
 
-    put(output, 4, kLocalMagic);
+    put(output, 4, kLocalFileHeaderSignature);
     putSharedFields(output, member, data.size());
     put(output, 2, kExtraSize);
     put(output, member.file.name);
@@ -162,7 +162,7 @@ Bytes zip(const std::vector<ZipMember>& members) {
     put(output, kOwner);
     output.insert(output.end(), data.begin(), data.end());
 
-    put(directory, 4, kDirectoryMagic);
+    put(directory, 4, kCentralDirectoryHeaderSignature);
     put(directory, 2, kMadeOnUnix);
     putSharedFields(directory, member, data.size());
     put(directory, 2, kDirectoryExtraSize);
@@ -177,7 +177,7 @@ Bytes zip(const std::vector<ZipMember>& members) {
   }
   const std::size_t directoryStart = output.size();
   output.insert(output.end(), directory.begin(), directory.end());
-  put(output, 4, kEndMagic);
+  put(output, 4, kEndOfCentralDirectorySignature);
   put(output, 4, 0);  // the only disk
   put(output, 2, members.size());
   put(output, 2, members.size());

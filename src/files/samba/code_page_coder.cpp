@@ -7,7 +7,7 @@
 #include <stdexcept>
 
 #include "core/hash.h"
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack::samba {
 namespace {
@@ -113,9 +113,9 @@ struct Partition {
       const unsigned count = kind == kKorean ? 11 : 10;
       float odds = 0;
       for (unsigned j = 0; j < count; ++j) odds += weights[j][slots[j]].w;
-      const float p = logistic(std::clamp(odds, -15.f, 15.f));
+      const float p = squash(std::clamp(odds, -15.f, 15.f));
       const auto y = static_cast<unsigned>(
-          coder.codeBit(base[i], static_cast<Probability>(static_cast<double>(p) * 4294967296.)));
+          coder.codeBit(base[i], static_cast<BitProbability32>(static_cast<double>(p) * 4294967296.)));
       const float d = static_cast<float>(y) - p;
       for (unsigned j = 0; j < count; ++j) {
         auto& a = weights[j][slots[j]];

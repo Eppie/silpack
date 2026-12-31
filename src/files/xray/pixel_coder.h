@@ -26,7 +26,7 @@ class PixelCoder {
   explicit PixelCoder(SymbolCoder& coder);
 
   /// Takes the calibrated estimate, the original one and a few other predictions of the center.
-  int code(int pixel, Estimate estimate, Estimate uncorrected, const Mixture& mixture,
+  int code(int pixel, Estimate estimate, Estimate uncorrected, const GaussianMixture& mixture,
            std::span<const float, kExperts> others, std::size_t mirror);
 
  private:
@@ -74,7 +74,7 @@ class PixelCoder {
   };
 
   bool isAtLeast(int threshold, int pixel, std::size_t step, std::size_t depth);
-  void findChances(float threshold);
+  void computeProbabilities(float threshold);
 
   SymbolCoder& coder_;
   FixedShape normal_;
@@ -90,7 +90,7 @@ class PixelCoder {
   // For the pixel at hand:
   Estimate estimate_;
   Estimate uncorrected_;
-  Mixture mixture_;
+  GaussianMixture mixture_;
   std::array<float, kExperts> others_{};
   std::array<const LearnedShape*, 3> learned_{};
   std::array<std::size_t, kMixers> situations_{};

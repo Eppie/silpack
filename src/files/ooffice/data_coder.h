@@ -6,7 +6,7 @@
 #include <unordered_set>
 #include <vector>
 
-#include "core/model/blended_predictor.h"
+#include "core/model/context_mixing_predictor.h"
 #include "core/progress.h"
 #include "core/symbols/candidate_scorer.h"
 #include "core/symbols/field_coder.h"
@@ -46,12 +46,12 @@ class DataCoder {
   class ByteModel {
    public:
     int bits() const { return 8; }
-    Probability p1() const { return predictor_.p1(); }
+    BitProbability32 p1() const { return predictor_.p1(); }
     void update(int bit) { predictor_.update(bit); }
     void skip(std::uint8_t byte);
 
    private:
-    BlendedPredictor predictor_{makeDataModel};
+    ContextMixingPredictor predictor_{makeDataModel};
   };
 
   // A function in the order of the addresses.

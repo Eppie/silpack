@@ -136,7 +136,7 @@ void IdentifierForecast::next(const text::TextState& state, std::size_t setting)
   // Restrict the forecast to words that match so far. A complete match
   // contributes the delimiter that followed its previous occurrence.
   const std::size_t used = bytes.size() - current_.start;
-  chances_.fill(0);
+  probabilities_.fill(0);
   float sum = 0;
   for (std::size_t i = 0; i < count_; ++i) {
     const Word& w = words_[i];
@@ -144,11 +144,11 @@ void IdentifierForecast::next(const text::TextState& state, std::size_t setting)
     if (used &&
         !std::equal(bytes.data() + current_.start, bytes.data() + bytes.size(), bytes.data() + w.start))
       continue;
-    chances_[bytes[w.start + used]] += weights_[i];
+    probabilities_[bytes[w.start + used]] += weights_[i];
     sum += weights_[i];
   }
   const float scale = 1.0f / (sum + 0.00001f);
-  for (float& p : chances_) p = p * scale + 0.00001f;
+  for (float& p : probabilities_) p = p * scale + 0.00001f;
 }
 
 }  // namespace silpack::mozilla

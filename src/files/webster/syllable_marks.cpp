@@ -9,7 +9,7 @@
 #include <utility>
 
 #include "core/hash.h"
-#include "core/symbols/blended_symbol_model.h"
+#include "core/symbols/context_mixing_symbol_model.h"
 #include "files/webster/markup_codes.h"
 
 namespace silpack::webster {
@@ -134,17 +134,17 @@ class MarkModel {
         hashOf({accent, since, letter(i), letter(i + 1)}),
         hashOf({accent, hasMainAccent_, left, kinds >> 4}),
     };
-    const std::array<std::size_t, 4> aspects = {
+    const std::array<std::size_t, 4> mixerContexts = {
         static_cast<std::size_t>((since * 16 + left) * 2 + hasMainAccent_),
         static_cast<std::size_t>(previous * 2 + nextIsLikePrevious),
         static_cast<std::size_t>(kinds >> 4 & 0xFF),
         static_cast<std::size_t>(accent * 6 + others),
     };
-    model_.begin(contexts, {}, aspects);
+    model_.begin(contexts, {}, mixerContexts);
   }
 
-  BlendedSymbolModel model_{
-      {.bits = 2, .contexts = kContexts, .aspects = {256, 10, 256, 30}, .tableBits = 18}};
+  ContextMixingSymbolModel model_{
+      {.bits = 2, .contexts = kContexts, .mixerContextSizes = {256, 10, 256, 30}, .tableBits = 18}};
   std::size_t syllable_ = 0;
   std::string accents_;
   std::string word_;

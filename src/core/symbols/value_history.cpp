@@ -5,7 +5,7 @@
 #include <cmath>
 
 #include "core/model/activation.h"
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack {
 namespace {
@@ -37,7 +37,7 @@ void ValueHistory::Entry::record(std::uint8_t byte) {
 
 void ValueHistory::add(std::size_t index, std::uint32_t value) {
   terms_.push_back({index, value});
-  chances_[value] += weights_[index].offset;
+  probabilities_[value] += weights_[index].offset;
 }
 
 void ValueHistory::begin(std::span<const std::uint64_t> clues, std::span<const float> forecast) {
@@ -52,11 +52,11 @@ void ValueHistory::begin(std::span<const std::uint64_t> clues, std::span<const f
     weights_.resize(votes + 2 * scale + kBins);
   }
   for (const std::uint64_t clue : clues) __builtin_prefetch(&memory_[clue & (kSlots - 1)], 1);
-  chances_.resize(forecast.size());
+  probabilities_.resize(forecast.size());
   current_.clear();
   terms_.clear();
   for (std::size_t i = 0; i < forecast.size(); ++i) {
-    chances_[i] = 0.8f * naturalLog(forecast[i] + 1e-7f);
+    probabilities_[i] = 0.8f * naturalLog(forecast[i] + 1e-7f);
   }
   for (std::size_t i = 0; i < forecast.size(); ++i) {
     confidence[i] = level(static_cast<std::uint32_t>(forecast[i] * 65536.0f));
@@ -102,20 +102,20 @@ void ValueHistory::begin(std::span<const std::uint64_t> clues, std::span<const f
     add(votes + 2 * scale + age * kLevels + confidence[b], b);
     add(votes + scale + support[b] * kLevels + age, b);
   }
-  toChances(chances_, 32.0f);
-  tree_.set(chances_);
+  softmaxInPlace(probabilities_, 32.0f);
+  tree_.set(probabilities_);
 }
 
 void ValueHistory::predict(float* inputs, std::uint32_t partial) const {
-  const float zeros = 1e-7f + tree_.startingWith(partial * 2);
-  const float ones = 1e-7f + tree_.startingWith(partial * 2 + 1);
+  const float zeros = 1e-7f + tree_.prefixMass(partial * 2);
+  const float ones = 1e-7f + tree_.prefixMass(partial * 2 + 1);
   inputs[0] = naturalLog(ones / zeros);
   inputs[1] = (ones - zeros) / (ones + zeros);
 }
 
 void ValueHistory::update(std::uint32_t actual) {
   for (const auto& [index, value] : terms_) {
-    const float error = (value == actual ? 1.0f : 0.0f) - chances_[value];
+    const float error = (value == actual ? 1.0f : 0.0f) - probabilities_[value];
     Weight& w = weights_[index];
     w.squares = std::min(3000.0f, w.squares + error * error);
     w.offset += 0.022f * error / std::sqrt(1.0f + w.squares);

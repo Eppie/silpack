@@ -16,7 +16,7 @@
 namespace silpack::xml {
 
 // Remembers the values that fields held, in the order they came.
-class ValueHistory {
+class XmlValueHistory {
  public:
   /// `xml` must not have taken in `byte` yet.
   void next(const XmlState& xml, std::uint8_t byte);
@@ -121,7 +121,7 @@ class XmlDocument {
   const TarState& tar() const { return tar_; }
   const XmlState& xml() const { return xml_; }
   const WordState& words() const { return words_; }
-  const ValueHistory& values() const { return values_; }
+  const XmlValueHistory& values() const { return values_; }
   const PlayerRecord& player() const { return player_; }
   const TpcState& tpc() const { return tpc_; }
 
@@ -130,7 +130,7 @@ class XmlDocument {
   TarState tar_;
   XmlState xml_;
   WordState words_;
-  ValueHistory values_;
+  XmlValueHistory values_;
   PlayerRecord player_;
   TpcState tpc_;
 };

@@ -2,7 +2,7 @@
 
 #include <algorithm>
 
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack::mr {
 namespace {
@@ -78,14 +78,14 @@ Origin Scanner::findOrigin(std::size_t slice, std::size_t y, std::size_t x) cons
 float Scanner::strengthOf(float wavesDown, float wavesAcross) {
   const float across = wavesAcross * kFlattening;
   const float distance = std::sqrt(across * across + wavesDown * wavesDown);
-  return logistic((kRadius - distance) / kSoftness);
+  return squash((kRadius - distance) / kSoftness);
 }
 
 float Scanner::strengthOfRow(std::size_t row) {
   const auto fade = [](std::size_t fromEdge) {
     // At 18 the result has already rounded to 1. Keep the argument inside the
     // supported range of the exponential even at the far edge of the image.
-    return logistic(std::min((static_cast<float>(fromEdge) - kFadeWidth) / kFadeSoftness, 18.0f));
+    return squash(std::min((static_cast<float>(fromEdge) - kFadeWidth) / kFadeSoftness, 18.0f));
   };
   return fade(row) * fade(kSide - 1 - row);
 }

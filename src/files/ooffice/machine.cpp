@@ -38,7 +38,7 @@ bool isRestorable(int r) { return r == kEbx || r >= kEbp; }
 }  // namespace
 
 void Machine::enterFunction() {
-  live_ = 0;
+  unreadWrites_ = 0;
   flags_ = 0;
   identities_ = {};
   identities_[kEcx] = kThis;
@@ -58,23 +58,23 @@ void Machine::enterFunction() {
 void Machine::restore(const Snapshot& snapshot) {
   depth_ = snapshot.depth;
   framePointer_ = snapshot.framePointer;
-  live_ = snapshot.live;
+  unreadWrites_ = snapshot.unreadWrites;
   flags_ = snapshot.flags;
   identities_ = snapshot.identities;
 }
 
-std::uint32_t Machine::liveByRank() const {
+std::uint32_t Machine::unreadWritesByRank() const {
   std::uint32_t bits = 0;
   for (Register r = 0; r < kRegisters; ++r) {
-    if (isLive(r)) bits |= 1u << rank(r);
+    if (hasUnreadWrite(r)) bits |= 1u << rank(r);
   }
   return bits;
 }
 
-std::uint64_t Machine::liveWriters() const {
+std::uint64_t Machine::unreadWriteOrigins() const {
   std::uint64_t hash = 0;
   for (Register r = 0; r < kRegisters; ++r) {
-    if (isLive(r)) hash = hashOf({hash, index(r), writer(r)});
+    if (hasUnreadWrite(r)) hash = hashOf({hash, index(r), writer(r)});
   }
   return hash;
 }
@@ -116,14 +116,14 @@ void Machine::use(Register r) {
   constexpr std::uint16_t kPushEcx = 0x51;  // often just makes room for a variable
   if (r == kEcx && identity(r) == kThis && current_->opcode != kPushEcx) usesObject_ = true;
   touch(r);
-  live_ &= ~(1u << r);
+  unreadWrites_ &= ~(1u << r);
   uses_[index(r)] = std::min(uses_[index(r)] + 1, kMaxUses);
   lastUsers_[index(r)] = current_->opcode;
 }
 
 void Machine::write(Register r, Identity identity) {
   touch(r);
-  live_ |= 1u << r;
+  unreadWrites_ |= 1u << r;
   identities_[index(r)] = identity;
   writers_[index(r)] = current_->form;
   writtenAt_[index(r)] = clock_;
@@ -140,7 +140,7 @@ void Machine::push(Identity identity) {
 
 void Machine::call(int popped) {
   for (const Register r : {kEax, kEcx, kEdx}) identities_[index(r)] = 0;
-  live_ &= ~kCallerSaved;
+  unreadWrites_ &= ~kCallerSaved;
   if (popped == kAllocates) return;
   depth_ -= popped;
   pushes_ = 0;
@@ -177,7 +177,7 @@ void Machine::execute(const CodeInstruction& x, int popped) {
 
   if (opcode >= 0x50 && opcode < 0x58) {  // push register
     const Register r = opcode - 0x50;
-    if (isInProlog_ && isRestorable(r) && !isLive(r)) saved_.push_back(r);
+    if (isInProlog_ && isRestorable(r) && !hasUnreadWrite(r)) saved_.push_back(r);
     push(identity(r));
     use(r);
   } else if (opcode >= 0x58 && opcode < 0x60) {  // pop register

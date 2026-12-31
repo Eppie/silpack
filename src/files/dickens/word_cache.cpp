@@ -6,7 +6,7 @@
 #include <limits>
 
 #include "core/hash.h"
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack::dickens {
 namespace {
@@ -24,7 +24,7 @@ void WordCache::next(std::uint64_t identity, std::size_t group) {
   history_[0] = identity;
   previousGroup_ = group;
   sentence_ = false;
-  chances_.fill(0);
+  probabilities_.fill(0);
 }
 
 void WordCache::separator(std::uint8_t byte) {
@@ -36,7 +36,7 @@ void WordCache::separator(std::uint8_t byte) {
     if (++breaks_ == 5) ++book_;
   }
   if (byte == '.' || byte == '!' || byte == '?' || byte == '\n') sentence_ = true;
-  chances_.fill(0);
+  probabilities_.fill(0);
 }
 
 void WordCache::forecast(std::size_t group, bool capital, std::span<const float> network) {
@@ -45,7 +45,7 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
   const Group& g = groups_[group];
   const std::size_t n = g.words.size();
   features_.resize(n + 1);
-  probabilities_.resize(n + 1);
+  wordProbabilities_.resize(n + 1);
   affinity_.assign(n, 0);
   for (unsigned j = 0; j < stored_; ++j) {
     const auto anchor = anchors_[j];
@@ -122,16 +122,17 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
                     86900 + local * 32 + a,
                     88000 + local * 32 + affinity,
                     89100 + level(time_ - w.first) * 32 + a};
-    probabilities_[i] = 0.52f * naturalLog(float(w.count) - 0.45f) + 0.48f * naturalLog(network[i] + 1e-9f);
+    wordProbabilities_[i] =
+        0.52f * naturalLog(float(w.count) - 0.45f) + 0.48f * naturalLog(network[i] + 1e-9f);
   }
   // This class holds words seen exactly twice. Keep a small chance for other streams.
   if (group == kLiteralClass - 1) {
     for (std::size_t i = 0; i < n; ++i)
-      if (g.words[i].count >= 2) probabilities_[i] -= 20;
+      if (g.words[i].count >= 2) wordProbabilities_[i] -= 20;
   }
   features_[n] = {12500, 12501 + static_cast<unsigned>(group), 12600 + level(g.total),
                   12640 + 2u * capital_ + sentence_, 12650 + static_cast<unsigned>(quoted_)};
-  probabilities_[n] =
+  wordProbabilities_[n] =
       0.52f * naturalLog(1.0f + static_cast<float>(g.singletons)) + 0.48f * naturalLog(network[n] + 1e-9f);
   // Only visit the words actually observed after each context.
   for (unsigned j = 0; j < kSources; ++j) {
@@ -150,35 +151,37 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
   for (std::size_t i = 0; i <= n; ++i) {
     // Contexts with no previous follower have the reserved zero index.
     const auto& feat = features_[i];
-    float s = probabilities_[i];
+    float s = wordProbabilities_[i];
     for (std::size_t j = 0; j < kCommon; ++j) s += weights_[feat[j]].value;
     for (std::size_t j = kCommon; j < kInputs; ++j)
       if (feat[j]) s += weights_[feat[j]].value;
-    probabilities_[i] = s;
-    highest = std::max(highest, probabilities_[i]);
+    wordProbabilities_[i] = s;
+    highest = std::max(highest, wordProbabilities_[i]);
   }
   float sum = 0;
-  for (float& p : probabilities_) {
+  for (float& p : wordProbabilities_) {
     p = exponential(std::max(p - highest, -40.0f));
     sum += p;
   }
-  for (float& p : probabilities_) p /= sum;
-  chances_.fill(kFloor);
+  for (float& p : wordProbabilities_) p /= sum;
+  probabilities_.fill(kFloor);
   for (std::size_t i = 0; i < n; ++i)
-    chances_[i < kShortNumbers ? kCodeStart + i : 0xc0 + (i - kShortNumbers) / 128] += probabilities_[i];
-  for (unsigned letter = 'a'; letter <= 'z'; ++letter) chances_[letter] += probabilities_[n] / 26.0f;
+    probabilities_[i < kShortNumbers ? kCodeStart + i : 0xc0 + (i - kShortNumbers) / 128] +=
+        wordProbabilities_[i];
+  for (unsigned letter = 'a'; letter <= 'z'; ++letter)
+    probabilities_[letter] += wordProbabilities_[n] / 26.0f;
 }
 
 void WordCache::selectBlock(std::size_t block) {
-  chances_.fill(kFloor);
+  probabilities_.fill(kFloor);
   const std::size_t start = kShortNumbers + block * 128;
-  for (std::size_t i = start; i < std::min(start + 128, probabilities_.size() - 1); ++i)
-    chances_[kCodeStart + i - start] += probabilities_[i];
+  for (std::size_t i = start; i < std::min(start + 128, wordProbabilities_.size() - 1); ++i)
+    probabilities_[kCodeStart + i - start] += wordProbabilities_[i];
 }
 
 void WordCache::learn(std::size_t item) {
-  for (std::size_t i = 0; i < probabilities_.size(); ++i) {
-    const float error = (i == item ? 1.0f : 0.0f) - probabilities_[i];
+  for (std::size_t i = 0; i < wordProbabilities_.size(); ++i) {
+    const float error = (i == item ? 1.0f : 0.0f) - wordProbabilities_[i];
     if (std::abs(error) < 1e-5f) continue;
     for (const auto index : features_[i]) {
       if (!index) continue;
@@ -236,6 +239,6 @@ void WordCache::learn(std::size_t item) {
     else
       ++found->count, found->time = time_;
   }
-  chances_.fill(0);
+  probabilities_.fill(0);
 }
 }  // namespace silpack::dickens

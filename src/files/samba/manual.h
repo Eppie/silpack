@@ -35,8 +35,8 @@ class Manuals {
         source.mapped().size() <= 4 * size && (!restore || bytes.size() < size)) {
       const auto guess = format(source.mapped(), size);
       if (!guess.empty()) {
-        if (restore) return apply(guess, bytes, size);
-        auto edits = compare(guess, asText(bytes));
+        if (restore) return applyEditScript(guess, bytes, size);
+        auto edits = makeEditScript(guess, asText(bytes));
         if (!edits.empty() && edits.size() < size) return edits;
       }
     }
@@ -277,9 +277,9 @@ class Manuals {
 
   // Send (matched bytes + 1, skipped bytes, replacement length, replacement)
   // until zero, then copy the matching tail. Only the encoder searches.
-  static Bytes compare(View guess, View real) {
+  static Bytes makeEditScript(View guess, View real) {
     Bytes edits;
-    auto number = [&](std::size_t n) {
+    auto writeUleb128 = [&](std::size_t n) {
       while (n >= 128) {
         edits.push_back(static_cast<std::uint8_t>((n & 127) | 128));
         n >>= 7;
@@ -317,9 +317,9 @@ class Manuals {
         } else if (!align(64, 8))
           align(1024, 8);
       }
-      number(match + 1);
-      number(drop);
-      number(add);
+      writeUleb128(match + 1);
+      writeUleb128(drop);
+      writeUleb128(add);
       edits.insert(edits.end(), real.begin(), real.begin() + static_cast<std::ptrdiff_t>(add));
       guess.remove_prefix(drop);
       real.remove_prefix(add);
@@ -327,9 +327,9 @@ class Manuals {
     return {};
   }
 
-  static Bytes apply(View guess, ByteView edits, std::size_t size) {
+  static Bytes applyEditScript(View guess, ByteView edits, std::size_t size) {
     const auto invalid = []() { return std::runtime_error("bad Samba man page edits"); };
-    auto number = [&]() {
+    auto readUleb128 = [&]() {
       std::size_t n = 0;
       for (unsigned shift = 0; shift <= 21 && !edits.empty(); shift += 7) {
         const auto b = edits.front();
@@ -346,9 +346,9 @@ class Manuals {
       out.insert(out.end(), part.begin(), part.end());
       guess.remove_prefix(n);
     };
-    while (const auto match = number()) {
+    while (const auto match = readUleb128()) {
       copy(match - 1);
-      const auto drop = number(), add = number();
+      const auto drop = readUleb128(), add = readUleb128();
       if ((!drop && !add) || drop > guess.size() || add > edits.size() || add > size - out.size())
         throw invalid();
       guess.remove_prefix(drop);

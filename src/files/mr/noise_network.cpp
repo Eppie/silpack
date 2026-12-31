@@ -7,7 +7,7 @@
 
 #include "core/hash.h"
 #include "core/model/activation.h"
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 #include "core/parallel.h"
 #include "core/progress.h"
 #include "files/mr/simulated_scan.h"
@@ -69,8 +69,8 @@ void smooth(std::span<float> values) {
   }
 }
 
-/// Turns numbers into chances that add up to 1.
-void toChances(std::span<float> values) {
+/// Smooth the scores, add the Rayleigh log prior and normalize by softmax.
+void applyRayleighPriorAndSoftmax(std::span<float> values) {
   // The magnitude of two independent Gaussian components is Rayleigh
   // distributed. Use its log density as a starting point. Keep some weight
   // on high values from the signal and on the bin around zero.
@@ -85,7 +85,7 @@ void toChances(std::span<float> values) {
   }();
   smooth(values);
   for (std::size_t i = 0; i < values.size(); ++i) values[i] += prior[i];
-  silpack::toChances(values, 60.0f);
+  silpack::softmaxInPlace(values, 60.0f);
 }
 
 /// The numbers for the pixels of a part of a tile, which is one row.
@@ -165,8 +165,8 @@ void NoiseNetwork::practice(const Placement& placement, std::size_t slices, std:
   WorkerPool workers(fastProcessors());  // any number gives the same result
   std::vector<SimulatedScan> scans(kScans);
   std::vector<Tile> tiles(kTiles, Tile(layers_));
-  Trainer::Gradients gradients = Trainer::makeGradients(layers_);
-  Trainer trainer;
+  AdamWTrainer::Gradients gradients = AdamWTrainer::makeGradients(layers_);
+  AdamWTrainer trainer;
   progress::Stream stage(lessons, "training a noise model");
   for (std::size_t lesson = 0; lesson < lessons; ++lesson, stage.advance()) {
     if (lesson % (kScans * kLessonsPerScan) == 0) {
@@ -190,16 +190,16 @@ void NoiseNetwork::practice(const Placement& placement, std::size_t slices, std:
     const float progress = static_cast<float>(lesson) / static_cast<float>(lessons);
     const float decline = (1.0f + directionAfter(progress * 0.5f).cosine) * 0.5f;
     const float rate = kRate * decline * std::min(static_cast<float>(lesson + 1) / kWarmUp, 1.0f) + kLastRate;
-    trainer.learn(layers_, std::array<const Trainer::Gradients*, 1>{&gradients}, kTiles * kTilePixels, rate,
-                  workers);
+    trainer.step(layers_, std::array<const AdamWTrainer::Gradients*, 1>{&gradients}, kTiles * kTilePixels,
+                 rate, workers);
   }
-  for (DenseLayer& layer : layers_) layer.publish();
+  for (DenseLayer& layer : layers_) layer.publishWeights();
 }
 
 // All tiles go through the network together, one layer after the other. Within a layer, different
 // threads can do different parts of the tiles.
 void NoiseNetwork::study(std::span<Tile> tiles, std::span<const std::ptrdiff_t> offsets,
-                         Trainer::Gradients& gradients, WorkerPool& workers) const {
+                         AdamWTrainer::Gradients& gradients, WorkerPool& workers) const {
   const auto forAllParts = [&](const auto& work) {
     constexpr std::size_t kParts = kTilePixels / kPartPixels;
     workers.run(tiles.size() * kParts,
@@ -252,8 +252,8 @@ void NoiseNetwork::takeStep(Tile& tile, std::size_t step, std::size_t first) con
     }
   }
   const std::span out = partOf(tile.slopes[step], first);  // there is nothing else in there yet
-  layers_[step].run(in, out.data(), kPartPixels);
-  activate(out, partOf(tile.bends[step], first));
+  layers_[step].forward(in, out.data(), kPartPixels);
+  applySwish(out, partOf(tile.bends[step], first));
   for (std::size_t i = 0; i < kPartPixels; ++i) {
     float* const state = tile.states[step].at((first + i) / kTileSide, (first + i) % kTileSide);
     // The first neighbor is the same pixel at the previous step.
@@ -268,26 +268,26 @@ void NoiseNetwork::compare(Tile& tile, std::size_t first) const {
   alignas(kCacheLine) std::array<float, kPartPixels * kState> states;
   tile.states.back().copyRow(first / kTileSide, 0, states);
   const std::span summaries = partOf(tile.summaries, first);
-  const std::span chances = partOf(tile.slopes[kOutput], first);
-  summary.run(states.data(), summaries.data(), kPartPixels);
-  activate(summaries, partOf(tile.bends[kSummary], first));
-  output.run(summaries.data(), chances.data(), kPartPixels);
+  const std::span probabilities = partOf(tile.slopes[kOutput], first);
+  summary.forward(states.data(), summaries.data(), kPartPixels);
+  applySwish(summaries, partOf(tile.bends[kSummary], first));
+  output.forward(summaries.data(), probabilities.data(), kPartPixels);
 
   // How the cost of the pixels changes with those, and with the last state.
   const float* const row = tile.scan->image.row(tile.top + first / kTileSide) + tile.left;
   for (std::size_t i = 0; i < kPartPixels; ++i) {
-    const std::span<float> ofPixel = chances.subspan(i * kValues, kValues);
-    toChances(ofPixel);
+    const std::span<float> ofPixel = probabilities.subspan(i * kValues, kValues);
+    applyRayleighPriorAndSoftmax(ofPixel);
     ofPixel[std::min(static_cast<std::size_t>(row[i]), kValues - 1)] -= 1.0f;
     smooth(ofPixel);
   }
   const std::span slopes = partOf(tile.slopes[kSummary], first);
   std::ranges::fill(slopes, 0.0f);
-  output.addInputSlopes({0, kState}, chances.data(), slopes.data(), kPartPixels);
+  output.accumulateInputGradients({0, kState}, probabilities.data(), slopes.data(), kPartPixels);
   multiply(slopes, partOf(tile.bends[kSummary], first));
   const std::span stateSlopes = partOf(tile.stateSlopes, first);
   std::ranges::fill(stateSlopes, 0.0f);
-  summary.addInputSlopes({0, kState}, slopes.data(), stateSlopes.data(), kPartPixels);
+  summary.accumulateInputGradients({0, kState}, slopes.data(), stateSlopes.data(), kPartPixels);
 }
 
 void NoiseNetwork::goBack(Tile& tile, std::size_t step, std::size_t first) const {
@@ -305,8 +305,8 @@ void NoiseNetwork::goBack(Tile& tile, std::size_t step, std::size_t first) const
         const std::size_t userX = x - static_cast<std::size_t>(right);  // wraps around if there is none
         if (userX < kTileSide) std::copy_n(from + userX * kState, kState, &slopes[x * kState]);
       }
-      layers_[step + 1].addInputSlopes({neighbor * kState, (neighbor + 1) * kState}, slopes.data(),
-                                       stateSlopes.data(), kPartPixels);
+      layers_[step + 1].accumulateInputGradients({neighbor * kState, (neighbor + 1) * kState}, slopes.data(),
+                                                 stateSlopes.data(), kPartPixels);
     }
   }
   const std::span slopes = partOf(tile.slopes[step], first);
@@ -339,8 +339,8 @@ void NoiseNetwork::findGradient(std::span<const Tile> tiles, std::size_t layer, 
               y + row, neighbor, std::span(states).subspan(row * kTileSide * kState, kTileSide * kState));
         }
       }
-      all.addGradient(blocks, inputs, in, &tile.slopes[layer][y * kTileSide * all.outputs()],
-                      kRowsAtOnce * kTileSide, gradient);
+      all.accumulateParameterGradients(blocks, inputs, in, &tile.slopes[layer][y * kTileSide * all.outputs()],
+                                       kRowsAtOnce * kTileSide, gradient);
     }
   }
 }
@@ -363,7 +363,7 @@ const float* NoiseNetwork::state(std::size_t y, std::size_t x, std::size_t step)
   if (ready == 0) {
     const std::span first(states_[0].at(row, x), kState);
     layers_[0].predict(&pixels_[slot * kInputs], first.data(), 1);
-    activate(first);
+    applySwish(first);
     ready = 1;
   }
   while (ready <= step) {
@@ -381,7 +381,7 @@ const float* NoiseNetwork::state(std::size_t y, std::size_t x, std::size_t step)
     }
     const std::span values(states_[ready].at(row, x), kState);
     layers_[ready].predict(gathered.data(), values.data(), 1);
-    activate(values);
+    applySwish(values);
     // The first neighbor is the same pixel at the previous step.
     for (std::size_t k = 0; k < kState; ++k) values[k] += gathered[k];
     ++ready;
@@ -389,15 +389,15 @@ const float* NoiseNetwork::state(std::size_t y, std::size_t x, std::size_t step)
   return states_[step].at(row, x);
 }
 
-const NoiseNetwork::Chances& NoiseNetwork::expect() {
-  if (isExpected_) return chances_;
+const NoiseNetwork::Probabilities& NoiseNetwork::expect() {
+  if (isExpected_) return probabilities_;
   std::array<float, kState> summary;
   layers_[kSummary].predict(state(y_, x_, kSteps), summary.data(), 1);
-  activate(summary);
-  layers_[kOutput].predict(summary.data(), chances_.data(), 1);
-  toChances(chances_);
+  applySwish(summary);
+  layers_[kOutput].predict(summary.data(), probabilities_.data(), 1);
+  applyRayleighPriorAndSoftmax(probabilities_);
   isExpected_ = true;
-  return chances_;
+  return probabilities_;
 }
 
 }  // namespace silpack::mr

@@ -10,7 +10,7 @@ namespace silpack::mozilla {
 namespace {
 
 // What the entries of the dynamic section say.
-constexpr std::uint64_t kFirstSlot = 0x7000000A;
+constexpr std::uint64_t kFirstGotEntry = 0x7000000A;
 constexpr std::uint64_t kFirstSymbol = 0x70000013;
 
 /// The hash function that the format prescribes for names.
@@ -28,22 +28,22 @@ std::uint32_t hashName(std::string_view name) {
 /// AddRef__17nsImapMailboxSpecXv is a method of the class with the 17 letters after the number.
 CodeFunction describe(std::string_view name) {
   const std::size_t end = name.find("__", 2);
-  if (end == std::string_view::npos) return {.method = hashText(name)};
-  CodeFunction function{.method = hashText(name.substr(0, end))};
+  if (end == std::string_view::npos) return {.methodNameHash = hashText(name)};
+  CodeFunction function{.methodNameHash = hashText(name.substr(0, end))};
   const std::string_view rest = name.substr(end + 2);
   std::size_t length = 0;
   const auto digits = std::from_chars(rest.data(), rest.data() + rest.size(), length);
   const auto start = static_cast<std::size_t>(digits.ptr - rest.data());
   if (digits.ec == std::errc() && length <= rest.size() - start)
-    function.owner = hashText(rest.substr(start, length));
+    function.classNameHash = hashText(rest.substr(start, length));
   // After the class comes the parameter list, often shared between
   // different classes implementing the same interface.
   const auto tail = length <= rest.size() - start ? rest.substr(start + length) : std::string_view();
-  function.signature = hashText(tail);
-  function.family = hashText(name.substr(0, std::min(end, std::size_t{3})));
+  function.parameterTypesHash = hashText(tail);
+  function.methodPrefixHash = hashText(name.substr(0, std::min(end, std::size_t{3})));
   // Estimate the number of incoming arguments. Count the receiver,
   // primitive types and length-prefixed names, ignoring modifiers.
-  std::size_t arity = function.owner ? 1 : 0;
+  std::size_t arity = function.classNameHash ? 1 : 0;
   for (std::size_t i = 0; i < tail.size(); ++i) {
     char c = tail[i];
     if (c >= '0' && c <= '9') {
@@ -63,12 +63,12 @@ CodeFunction describe(std::string_view name) {
 
 }  // namespace
 
-ByteView sectionBytes(ByteView contents, const ObjectLayout& layout, std::string_view name) {
+ByteView sectionBytes(ByteView contents, const EcoffLayout& layout, std::string_view name) {
   const Section& section = layout.section(name);
   return contents.subspan(section.offset, section.size);
 }
 
-bool Library::readSymbols(ByteView contents, NameNumbers& numbers) {
+bool Library::readSymbols(ByteView contents, NameInterner& numbers) {
   const ByteView text = sectionBytes(contents, layout, ".dynstr");
   const ByteView table = sectionBytes(contents, layout, ".dynsym");
   for (std::size_t i = 0; i + kSymbolSize <= table.size(); i += kSymbolSize) {
@@ -78,7 +78,7 @@ bool Library::readSymbols(ByteView contents, NameNumbers& numbers) {
     if (end == text.end()) return false;
     const std::size_t length = static_cast<std::size_t>(end - text.begin()) - start;
     names.emplace_back(reinterpret_cast<const char*>(text.data()) + start, length);
-    symbols.push_back({.name = numbers.of(names.back()),
+    symbols.push_back({.nameId = numbers.of(names.back()),
                        .value = readNumber(table, i + 8, 8),
                        .size = static_cast<std::uint32_t>(readNumber(table, i + 16, 4)),
                        .kind = static_cast<std::uint32_t>(readNumber(table, i + 20, 2)),
@@ -87,12 +87,12 @@ bool Library::readSymbols(ByteView contents, NameNumbers& numbers) {
 
   // The entries for the rows come in pairs.
   const ByteView dynamic = sectionBytes(contents, layout, ".dynamic");
-  std::size_t firstSlot = 0;
+  std::size_t firstGotEntry = 0;
   for (std::size_t i = 0; i + 16 <= dynamic.size(); i += 16) {
     const std::uint64_t kind = readNumber(dynamic, i, 4);
     const std::uint64_t value = readNumber(dynamic, i + 8, 4);
-    if (kind == kFirstSlot) firstSlot = value;
-    if (kind == kFirstSymbol) slotRows.push_back({firstSlot, value});
+    if (kind == kFirstGotEntry) firstGotEntry = value;
+    if (kind == kFirstSymbol) gotEntryRanges.push_back({firstGotEntry, value});
   }
   return true;
 }
@@ -116,25 +116,26 @@ std::vector<Relocation> Library::readRelocations(ByteView contents) const {
   for (std::size_t i = 0; i < relocations.size(); ++i) {
     const ByteView entry = table.subspan(i * kRelocationSize, kRelocationSize);
     Relocation& relocation = relocations[i];
-    relocation = {.place = readNumber(entry, 0, 8),
-                  .symbol = static_cast<std::uint32_t>(readNumber(entry, 9, 3)),
+    relocation = {.relocationAddress = readNumber(entry, 0, 8),
+                  .symbolIndex = static_cast<std::uint32_t>(readNumber(entry, 9, 3)),
                   .type = entry[8],
                   .unused = static_cast<std::uint32_t>(readNumber(entry, 12, 4))};
     const auto& sections = layout.sections();
-    const auto found =
-        std::ranges::find_if(sections, [&](const Section& s) { return s.contains(relocation.place); });
-    if (found == sections.end() || !found->contains(relocation.place + 7)) continue;
-    relocation.section = static_cast<std::uint32_t>(found - sections.begin()) + 1;
-    relocation.value = readNumber(contents, found->offset + (relocation.place - found->address), 8);
+    const auto found = std::ranges::find_if(
+        sections, [&](const Section& s) { return s.contains(relocation.relocationAddress); });
+    if (found == sections.end() || !found->contains(relocation.relocationAddress + 7)) continue;
+    relocation.sectionNumber = static_cast<std::uint32_t>(found - sections.begin()) + 1;
+    relocation.value =
+        readNumber(contents, found->offset + (relocation.relocationAddress - found->address), 8);
   }
   return relocations;
 }
 
-std::optional<std::size_t> Library::symbolOfSlot(std::size_t slot) const {
+std::optional<std::size_t> Library::symbolOfGotEntry(std::size_t slot) const {
   std::size_t end = symbols.size();  // of the symbols in the row
-  for (std::size_t i = slotRows.size(); i-- > 0; end = slotRows[i].firstSymbol) {
-    if (slot < slotRows[i].firstSlot) continue;
-    const std::size_t symbol = slot - slotRows[i].firstSlot + slotRows[i].firstSymbol;
+  for (std::size_t i = gotEntryRanges.size(); i-- > 0; end = gotEntryRanges[i].firstSymbol) {
+    if (slot < gotEntryRanges[i].firstGotEntry) continue;
+    const std::size_t symbol = slot - gotEntryRanges[i].firstGotEntry + gotEntryRanges[i].firstSymbol;
     return symbol < end ? std::optional(symbol) : std::nullopt;
   }
   return std::nullopt;
@@ -170,22 +171,22 @@ Bytes Library::makeSymbolHashSection(ByteView relocations) const {
   return section;
 }
 
-CodeSection readCode(ByteView contents, const Library& library, NameNumbers& numbers) {
+CodeSection readCode(ByteView contents, const Library& library, NameInterner& numbers) {
   const Section& offsetTable = library.layout.section(".got");
   CodeSection code{.address = library.layout.section(".text").address,
                    .globalPointer = library.layout.globalPointer(),
-                   .slotsAddress = offsetTable.address,
-                   .slots = {},
+                   .gotAddress = offsetTable.address,
+                   .gotEntries = {},
                    .functions = {},
                    .procedures = library.procedures,
                    .words = {}};
   const ByteView values = sectionBytes(contents, library.layout, ".got");
-  std::uint32_t unnamed = GlobalSlot::kUnnamed;
+  std::uint32_t unnamed = GotEntry::kUnnamed;
   for (std::size_t i = 0; i < values.size() / 8; ++i) {
-    const auto symbol = library.symbolOfSlot(i);
-    code.slots.push_back({.identity = symbol ? numbers.of(library.names[*symbol]) : unnamed++,
-                          .value = readNumber(values, i * 8, 8),
-                          .owner = symbol ? describe(library.names[*symbol]).owner : 0});
+    const auto symbol = library.symbolOfGotEntry(i);
+    code.gotEntries.push_back({.identity = symbol ? numbers.of(library.names[*symbol]) : unnamed++,
+                               .value = readNumber(values, i * 8, 8),
+                               .classNameHash = symbol ? describe(library.names[*symbol]).classNameHash : 0});
   }
   for (std::size_t i = 0; i < library.symbols.size(); ++i) {
     if (!library.symbols[i].isProcedure()) continue;

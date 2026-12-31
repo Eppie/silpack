@@ -7,7 +7,7 @@
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
-#include "files/mozilla/package.h"
+#include "files/mozilla/mozilla_package.h"
 
 namespace silpack::mozilla {
 
@@ -19,7 +19,7 @@ class ManifestCoder {
 
   // The tar size bounds physical storage. The decoder limit bounds the
   // extracted contents and, separately, the arrays of manifest records.
-  void code(Package& package, std::size_t tarSize);
+  void code(MozillaPackage& package, std::size_t tarSize);
 
  private:
   void codeEntry(TarEntry& entry);

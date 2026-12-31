@@ -9,10 +9,10 @@
 
 #include "core/coding/byte_stream.h"
 #include "core/symbols/symbol_coder.h"
-#include "files/reymont/layout_coder.h"
+#include "files/reymont/pdf_layout_coder.h"
 #include "files/reymont/novel.h"
 #include "files/reymont/pdf_frame.h"
-#include "files/reymont/text_model.h"
+#include "files/reymont/reymont_text_model.h"
 
 namespace silpack::reymont {
 namespace {
@@ -61,18 +61,18 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   std::string check = frame;
   convertType1(check, true);
   if (check != novel.frame) return false;
-  encodePart(swapLetters({novel.text.begin(), novel.text.end()}), encoder, makeModel<TextModel>);
+  encodePart(swapLetters({novel.text.begin(), novel.text.end()}), encoder, makeModel<ReymontTextModel>);
   SymbolEncoder symbols(encoder);
-  LayoutCoder(symbols, novel.text).code(novel.blocks);
+  PdfLayoutCoder(symbols, novel.text).code(novel.blocks);
   encodePart({reinterpret_cast<const std::uint8_t*>(frame.data()), frame.size()}, encoder);
   return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
   Novel novel;
-  novel.text = asText(swapLetters(decodePart(decoder, makeModel<TextModel>)));
+  novel.text = asText(swapLetters(decodePart(decoder, makeModel<ReymontTextModel>)));
   SymbolDecoder symbols(decoder);
-  LayoutCoder(symbols, novel.text).code(novel.blocks);
+  PdfLayoutCoder(symbols, novel.text).code(novel.blocks);
   novel.frame = asText(decodePart(decoder));
   convertType1(novel.frame, true);
   const std::string file = packUp(novel);

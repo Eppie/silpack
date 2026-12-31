@@ -5,7 +5,7 @@
 
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
-#include "files/samba/picture_coder.h"
+#include "files/samba/screenshot_pixel_coder.h"
 #include "files/samba/screenshot.h"
 
 namespace silpack::samba {
@@ -28,7 +28,7 @@ class ScreenshotCoder {
   NumberModel numbers_;
   SymbolModel exists_{{.bits = 1, .contexts = 1, .tableBits = 8}};
   SymbolModel isInPalette_{{.bits = 1, .contexts = 1, .tableBits = 12}};
-  PictureCoder pixels_;
+  ScreenshotPixelCoder pixels_;
 };
 
 }  // namespace silpack::samba

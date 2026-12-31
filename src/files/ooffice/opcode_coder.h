@@ -6,14 +6,14 @@
 #include "core/symbols/candidate_scorer.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/field_model.h"
-#include "files/ooffice/code_state.h"
+#include "files/ooffice/x86_instruction_state.h"
 
 namespace silpack::ooffice {
 
 // Codes what an instruction does and which registers it uses: prefixes, opcode, ModRM and SIB.
 class OpcodeCoder {
  public:
-  OpcodeCoder(FieldCoder& coder, const CodeState& state);
+  OpcodeCoder(FieldCoder& coder, const X86InstructionState& state);
 
   /// Codes one byte of the prefixes and the opcode. `soFar` holds those before it.
   std::uint8_t codeOpcodeByte(std::uint8_t byte, std::uint32_t soFar);
@@ -36,7 +36,7 @@ class OpcodeCoder {
   Guess guess(std::size_t match, Value value) const;
 
   FieldCoder& coder_;
-  const CodeState& state_;
+  const X86InstructionState& state_;
   CandidateScorer opcodeRegisters_;
   CandidateScorer registers_;
   CandidateScorer bases_;

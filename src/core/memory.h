@@ -39,7 +39,7 @@ struct AlignedAllocator {
   }
 };
 
-/// For large tables, and for what Float16 loads.
+/// For large tables, and for what Float32x16 loads.
 template <typename T>
 using AlignedVector = std::vector<T, AlignedAllocator<T>>;
 

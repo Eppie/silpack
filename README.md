@@ -8,6 +8,7 @@ file is needed to decode an archive. The source is available under the
 
 **[How silpack works](https://eppie.github.io/silpack/)** describes the v0.2.0
 models with interactive examples. The sections below describe the current code.
+The [terminology guide](TERMINOLOGY.md) maps earlier names to the current source.
 
 ## Silesia results
 
@@ -176,32 +177,34 @@ treatment.
 | `progress` | Counts finished work, for the display of `-v` |
 | `bytes.h`, `hash.h` | The type for a series of bytes, and hash functions |
 
-A context boils everything known about the input down to one number. Positions with the same
-number share statistics. Streams using `BlendedPredictor` include the contexts in
-`shared_contexts`. Those in
-`text_contexts` and `tar_contexts` are there for the file models that want them.
+A context summarizes part of the history as a number. Positions with the same
+number share statistics. Every `ContextMixingPredictor` includes the contexts in
+`shared_contexts`. A format can also use `plain_text_contexts`, `structured_text_contexts`
+or `tar_contexts`.
 
-`BlendedPredictor` runs these steps for each bit:
+For each bit, the predictor runs five steps.
 
-1. Each context's `ContextPredictor` looks up what followed the same context before. Each
-   `MatchModel` finds the last place where the same bytes occurred, and expects the same
-   to follow.
-2. A layer of `Mixer`s blends all of that. Each has many sets of weights, and picks one by
-   a different `Aspect` of the situation, such as the last byte or the column.
-3. A second layer blends the results of the first, and is averaged.
-4. Four `Refiner`s, and any that the file model adds, correct the outcome from past
-   experience. Each one interpolates between two of 33 entries on an adaptive
-   probability map. This is secondary symbol estimation. A final mixer weighs the results.
-5. Streams with byte forecasts can learn a further correction from the amount
-   of probability left after reading part of the byte. For example, a forecast
-   can become less reliable once its favorite word has been ruled out.
+1. Each `ContextPredictor` looks up the outcomes of earlier bits with that context.
+   Each `MatchModel` searches for an earlier occurrence of the current byte suffix
+   and predicts what came next.
+2. The first layer of logistic mixers combines the predictions. `stretch(p)` converts
+   a probability to log-odds. Each `MixerContext`, such as the last byte or the column,
+   selects a set of weights for its mixer.
+3. The second layer mixes these results. The predictor averages its outputs in log-odds.
+4. Four adaptive probability maps (APMs) perform secondary symbol estimation (SSE).
+   A file model may supply more APM contexts. Each `AdaptiveProbabilityMap` interpolates
+   between two of 33 entries in the selected curve. A final mixer weighs the original
+   estimate and the mapped predictions. `squash(x)` returns a probability.
+5. `ForecastCalibration` can make a further correction using the probability mass left
+   after reading part of a byte. A forecast may lose much of its value as soon as the
+   prefix rules out its favorite word.
 
 Several models train the first layer on a mix of its own errors and those of the
 second layer. They can also reduce the learning rate when many inputs are strong.
 Both encoder and decoder update their weights after seeing the same bit.
 
 File models can also give a probability for every possible next byte. The mixer sees how
-much probability each side of a bit has among the bytes still possible. `SequenceNetwork`
+much probability each side of a bit has among the bytes still possible. `GruPredictor`
 learns these forecasts with gated recurrent units. For Reymont, `TextForecast` gives the
 network the current word, the previous word and information about the surrounding text.
 Both directions start with the same parameters and train on the symbols as they go. At the
@@ -211,16 +214,16 @@ The regular code groups up to eight steps at a time to reduce memory traffic. Th
 optional SME code can group up to 128 steps when the hidden width is a multiple of
 32 and at least 16 steps are ready. The change takes effect one window later,
 so another thread can work it out in the meantime.
-`ReviewNetwork` revisits short passages of the decoded prefix between training windows.
+`ReplayNetwork` revisits short passages of the decoded prefix between training windows.
 It keeps separate state for those passages and shares the learned weights.
 
 The models in `symbols/` predict one symbol at a time, bit by bit. `SymbolModel` blends a few
-contexts. `FieldModel` and `BlendedSymbolModel` also take guesses at the symbol, and forecasts
+contexts. `FieldModel` and `ContextMixingSymbolModel` also take guesses at the symbol, and forecasts
 with a probability for each of its values:
 
-- **`ChanceTree`** (`model/chance_tree.h`) adds up a forecast once per symbol, for every
+- **`PrefixProbabilityTree`** (`model/prefix_probability_tree.h`) adds up a forecast once per symbol, for every
   prefix of its bits. The chance of the next bit then follows from two of these sums.
-- **`LogitCorrection`** (`model/logit_correction.h`) learns how much to add to a forecast. Each
+- **`LogOddsCorrection`** (`model/log_odds_correction.h`) learns a log-odds offset. Each
   clue about the symbol has a say after every prefix. All of them are trained together, so a
   clue that tells nothing new receives little weight.
 - **`ValueHistory`** compares a forecast with the values that followed the same clues before.
@@ -263,7 +266,7 @@ overlaps its caller, and `pipeline` when the consumer can process one result whi
 producer works on the next.
 
 Within a model, `myTeam().run` splits a step that takes only a few microseconds, such as
-updating the contexts of a `BlendedPredictor`. Give it an estimate of the time that one
+updating the contexts of a `ContextMixingPredictor`. Give it an estimate of the time that one
 thread needs: a share has to be worth 400 nanoseconds, so small steps are not split. Every
 thread that calls this has a `Team` of its own, with up to four threads including itself. The
 fast cores that no thread is busy on are divided among the teams, so each gets more help as
@@ -272,11 +275,11 @@ while. The result must not depend on the number of shares, or other computers co
 the archive.
 
 It pays to give a thread the data that it used last, which is still in its cache. So each thread of
-a `BlendedPredictor` trains the mixers that it is going to use for the next bit, and asks for their
-new weights as soon as it knows that bit. The threads of a `SequenceNetwork` divide the weights
+a `ContextMixingPredictor` trains the mixers that it is going to use for the next bit, and asks for their
+new weights as soon as it knows that bit. The threads of a `GruPredictor` divide the weights
 of an output in the same way when they train them and when they make a forecast.
 
-A `SequenceNetwork` leaves it to an `Assistant` to work out how the weights should change, unless
+A `GruPredictor` leaves it to an `Assistant` to work out how the weights should change, unless
 its own thread can do that within a few microseconds. Either way, the change takes effect one
 training window later, however long the work takes, so this does not depend on the computer either.
 When a model has several networks that do not depend on each other, `Assistant::together` runs
@@ -284,19 +287,19 @@ them at the same time if there are processors to spare.
 
 ### `xml`
 
-`xml` is a tar of 21 XML files. `xml_format.cpp` puts them in a different order: the W3C
-specifications, then the plays, then the rest. `XmlModel` adds contexts for tags, values
-and words, and knows some particular files:
+`xml` is a tar of 21 XML files. `xml_format.cpp` puts the W3C specifications first,
+then the plays, then the rest. `XmlModel` adds contexts for tags, values and words.
+`XmlValueHistory` tracks the two most recent values of each field.
 
-- **Specifications and plays** share a spelling model. It revisits earlier passages and
-  uses the surrounding element and previous word as clues to the next character.
-  A word model learns which letters can follow each prefix given the current
+- **Specifications and plays** share a spelling model. `ReplayNetwork` revisits earlier
+  passages and uses the surrounding element and previous word as clues to the next
+  character. `WordPrefixPredictor` learns which letters can follow each prefix given the current
   XML element and the stems and endings of recent words. In the plays, earlier
   lines from the same speaker also help predict how a word continues.
   The correction distinguishes names, attributes and positions in prose.
-- **`tpc.xml`** is sample data from the TPC database benchmark. Its random-looking text came
-  from a simple random number generator. `TpcData` runs the same generator from the same
-  seeds. A small list of label spellings is enough to reconstruct the orders and
+- **`tpc.xml`** is sample data from the TPC database benchmark. `TpcData` reproduces
+  its multiplicative linear congruential generator using a separate seed for each
+  column. A small list of label spellings is enough to reconstruct the orders and
   their line items when the generated data match exactly.
 - **`stats1.xml` and `stats2.xml`** are baseball statistics. `PlayerRecord` works out earned
   runs from the ERA and innings, and relates the other numbers to each other. The second
@@ -307,16 +310,18 @@ and words, and knows some particular files:
 
 ### `dickens`
 
-`dickens` is 14 texts by Charles Dickens, as plain text from Project Gutenberg: novels,
-stories, a travel book and a history of England.
-`dickens_format.cpp` rewrites the text before the core sees it:
+`dickens` contains 14 plain texts by Charles Dickens from Project Gutenberg,
+including novels, stories, a travel book and a history of England.
+`dickens_format.cpp` rewrites the text before the core sees it.
 
 - **`line_wrap`** joins the lines of each paragraph. `WrapCoder` codes where the line breaks
   were, and nearly all of them follow from the width of the lines.
 - **`book_style`** uses four bits per book to undo changes to quotation marks,
   dash styles and spacing. Apostrophes inside words stay in place.
 - **`word_codes`** writes each word as its class and then which word of the class it is.
-  `classifyWords()` groups words by their neighbors and the punctuation between phrases.
+  `clusterWordsByExchange()` groups words by their neighbors and the punctuation
+  between phrases. It moves words between classes to improve the fit to adjacent
+  pairs of classes.
   It accounts for the cost of scoring every word in a class on each occurrence.
   Classes with similar predecessors get codes with common binary prefixes.
   The 58 most common words have a code of their own.
@@ -325,13 +330,13 @@ stories, a travel book and a history of England.
   A single initial capital becomes a mark before the word. “I” and words
   with additional capitals keep their original spelling.
 
-`EnglishModel` adds contexts for the result: the latest words and their classes, sentences and
+`EnglishModel` adds contexts for the latest words and their classes, sentences and
 quotations. `WordForecast` predicts which member of a word class to expect and what comes
 between words. Two networks use different word descriptions and review earlier passages.
 The model learns how much to trust each remaining forecast as the bits of a byte arrive.
 `WordCache` learns which words tend to occur near each other and which ones are names.
 At the start of a word, `ValueHistory` uses recent words, their classes and quotation
-marks to adjust the chances of each class. `ByteNetwork` learns directly from the
+marks to adjust the probability of each class. `ByteNetwork` learns directly from the
 rewritten text, including every space.
 `DialogueCorrection` tracks the kind of paragraph, whether a quotation is
 open and how recently it ended. It learns how those cues affect the next
@@ -339,35 +344,41 @@ bit in a spelling, at a word boundary or in a reporting clause.
 
 ### `mozilla`
 
-`mozilla` is a tar of the Mozilla browser for Tru64 UNIX on the Alpha processor: programs and
-libraries, zip archives, pictures and text. `mozilla_format.cpp` takes it apart, including the zips
-inside, and codes each kind of content in a stream of its own:
+`mozilla` is a tar archive of the Mozilla browser for Tru64 UNIX on the Alpha processor.
+It contains programs, libraries, ZIP archives, pictures and text. `mozilla_format.cpp`
+unpacks the tar and its ZIP members into a `MozillaPackage` and codes each kind of
+content in a separate stream.
 
-- **`CodeCoder`** codes machine code one instruction at a time, field by field. It keeps track
-  of registers, jump targets, and which function or variable an address stands for. Recurrent
-  predictions for Alpha instructions use the preceding operations, register uses and offsets.
+- **`AlphaInstructionCoder`** codes machine instructions field by field. It keeps track
+  of registers, jump targets and which function or variable an address stands for.
+  Recurrent predictions use the preceding operations, register uses and offsets.
   The models learn from a single instruction stream across all programs and libraries.
   For a memory access, the model predicts the base register first. It tracks which
   instructions supplied each register's value and where the code used it afterward.
   Each function starts with fresh records for incoming argument registers,
   pending results and values saved to the stack. These help predict operations,
   register choices and branches before and after a call.
-  Recent fields help correct the forecast as each bit becomes known. Common
-  instruction forms have shorter descriptions. Similar procedures supply guesses for
-  registers and offsets, adjusted for the way their stack slots and registers differ.
-  A second match handles changes in the order of up to six operations. Agreement
-  between the guesses and the results for earlier fields help determine how much
-  to trust each. The text stream shares a model of name fragments and repeated
-  expressions with Samba. Each archive learns its own weights from scratch.
-  `branches.cpp` tracks call targets and branch labels. `GlobalSlots` learns which
-  slots in the global offset table an instruction can refer to.
-- **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names and the
-  relocations. In 122 of the 134 programs and libraries, the linker sorted the relocations
-  with an old, unstable quicksort. `findLinkOrder()` searches for the order they had before,
-  which is much easier to predict, and sorting again restores the file. For 94 of
-  them it finds the exact order. The others need corrections, which are stored.
-  For difficult tables the encoder uses the sections that pointers refer to and
-  fits the first two levels of the sort before comparing the complete order.
+  The six-bit Alpha opcode can share a token with other fields of a common instruction.
+  `FieldCompatibilityModel` scores candidate registers and offsets against the
+  instruction being coded. Recent fields help correct the forecast as each bit
+  becomes known. `InstructionGuide` uses similar procedures to predict registers
+  and offsets, adjusting for differences in register allocation and stack layout.
+  A second match handles changes in the order of up to six operations. The model
+  learns how much to trust each match from agreement between the guesses and
+  their accuracy on earlier fields. `branches.cpp` tracks call targets and branch labels.
+  `GotReferenceModel` learns which entries in the global offset table (GOT)
+  an instruction can refer to.
+- **`ObjectCoder`** codes the tables of a program or library. `EcoffLayout` locates
+  the sections of the Alpha ECOFF file. `EcoffRecordCoder` uses earlier libraries
+  to predict headers and small tables. `DynamicSymbolTableCoder` handles the dynamic
+  symbols and `GotCoder` codes the contents of the GOT. Hash tables follow from
+  the names and the relocations. In 122 of the 134 programs and libraries, the
+  linker sorted the relocations with an old, unstable quicksort. `findLinkOrder()`
+  searches for the order they had before, which is much easier to predict.
+  Sorting again restores the file. For 94 of them it finds the exact order.
+  The others need corrections, which are stored. For difficult tables the encoder
+  uses the sections that pointers refer to and fits the first two levels of the
+  sort before comparing the complete order.
 - **Stack restoration records** describe the space each function reserved on entry
   and where it saved registers. The procedure table locates the opening instructions.
   Their operands usually give the record contents, so only differences need coding.
@@ -376,27 +387,31 @@ inside, and codes each kind of content in a stream of its own:
   for constants and data. During decoding, pointer reconstruction can run as soon
   as the constants are available. Earlier class records help predict the
   addresses of related type records, virtual tables and destructors.
-- **Font metrics** with integer widths and bounding boxes can use the
+- **Glyph metrics** with integer advance widths and bounding boxes can use the
   same layout as the compact glyph tables. Every packed run has to expand
   to the exact floating-point bytes of the original.
-- **`InterfaceCoder`** codes type libraries, which tell scripts what methods the components have.
-  `readTypeLibrary()` drops all positions, since they follow from the rest. `InterfaceIdCoder`
-  finds most of the random-looking ids among the constants of the programs.
-- **`PictureCoder`** codes GIF pictures as pixels. `packGif()` repeats the choices of the
-  original encoder, so the same bytes come out. In 11 of the 876 pictures, a frame that it
-  cannot repeat stays compressed.
-- **PNG images** with reproducible Deflate streams are unpacked and unfiltered, which is
-  possible for 62 of the 65. Storing the row filters separately lets similar icons share
-  pixel patterns. Other images stay in their original form.
-- **`CharsetCoder`** uses the reverse mapping to reconstruct character conversion tables.
+- **`InterfaceCoder`** codes type libraries, which tell scripts what methods the
+  components have. `readTypeLibrary()` drops all positions, since they follow from
+  the rest. `InterfaceIdCoder` finds most of the random-looking interface IDs
+  among the constants of the programs.
+- **`PalettePixelCoder`** codes the palette indices of GIF frames. `packGif()`
+  repeats the choices of the original LZW encoder so the same bytes come out.
+  In 11 of the 876 pictures, at least one frame needs its original compressed
+  data. Other frames in the same GIF can still use the pixel model.
+- **PNG images** with reproducible DEFLATE streams are unpacked and unfiltered,
+  which is possible for 62 of the 65. Storing the scanline filters separately
+  lets similar icons share pixel patterns. Other images stay in their original form.
+- **`CharsetCoder`** uses inverse mappings to reconstruct character conversion tables.
   Missing entries in one Chinese character grid predict its extension.
   Related grids can share the order of characters. Two sorted lists of
-  Korean syllables together cover the entire alphabet.
+  Korean syllables together cover all 11,172 modern Hangul syllables.
   Character frequencies are stored as the order of characters by rank, using an earlier
   ordering when two encodings share an alphabet.
-- **`NameModel` and `TextModel`** add contexts for the names of C++ symbols and for text.
-  When the linker lists the same classes in several kinds of symbol, use
-  earlier traversals to suggest the next name.
+- **`NameModel` and `MozillaTextModel`** add contexts for C++ symbol names and text.
+  When the linker lists the same classes in several kinds of symbol, `NameOrder`
+  uses earlier traversals to suggest the next name. The text stream shares a model
+  of name fragments and repeated expressions with Samba. Each archive learns its
+  own weights from scratch.
 
 Some streams start with an example to learn from. For the names of symbols, `namesOfMethods()`
 writes the methods of all interfaces the way a C++ compiler would. For the constants of programs,
@@ -407,46 +422,51 @@ Anything that cannot be rebuilt exactly is coded as plain bytes.
 
 ### `mr`
 
-`mr` is a scan of a head: a DICOM header, then 19 slices of 512 x 512 pixels. The core codes
-the header. `SliceCoder` codes the pixels one by one:
+`mr` is a scan of a head with a DICOM header followed by 19 slices of 512 x 512 pixels.
+The core codes the header. `SliceCoder` codes the pixels one by one.
 
-- **`Scanner`** knows how the image was made. The scanner measures waves up to some frequency,
-  and computes an image from them. That image is bent, because the magnets are not perfect, so
-  the scanner takes each pixel from a slightly different place and interpolates. The header says
-  where the patient was, and from that follows the place for each pixel.
+- **`Scanner`** models how the scanner corrects for distortion in its magnetic field.
+  It uses the patient position in the header and a model of the field to estimate
+  where each pixel was sampled. Bicubic interpolation combines four rows and
+  four columns of samples at that position.
 - **`WaveForecaster`** makes six forecasts from 112 neighbors. It computes the covariance of the
-  scanner waves at each displacement, then applies the interpolation weights. Three forecasts
+  scanner waves at each displacement, then applies the interpolation weights.
+  A Cholesky factorization gives the prediction weights. Three forecasts
   include a squared correlation term for the way noise affects the magnitude of a weak signal.
   For brighter areas, gradients in earlier rows give more weight to forecasts that
   follow a nearby edge.
 - **`LocalLeastSquares`** improves these forecasts with the weights that would have worked best
   nearby. Five of these run side by side, with 12 to 80 neighbors. All but the smallest also
-  look at the same place in earlier slices.
+  look at the same place in earlier slices. `ResidualHistogram` tracks the distribution
+  of prediction errors scaled by the local error estimate.
 - **`PixelNetwork`** is a small neural network that sees the neighbors, the forecasts, how wrong
   forecasts were nearby, and how the pixel was interpolated. It keeps learning from the pixels
   so far, in the background. More than a third of the scan is noise around the head, where
   weighted sums are not enough.
 - **`NoiseNetwork`** learns the distribution of background pixels from synthetic scans.
-  The encoder and decoder simulate the same scanner locally. In each of the 52,000
+  The encoder and decoder simulate the same scanner locally. An inverse fast
+  Fourier transform turns simulated frequency samples into an image. In each of the 52,000
   training steps, nine tiles go through the network together, one layer after the other.
   All fast cores share the work, and any number of them gives the same network. It sees
   magnitudes and their squared deviations, and refines a Rayleigh distribution by assigning
   scores to neighboring gray levels.
   During coding it computes hidden states on demand for likely dark areas.
-- **`SplitModel`** blends all of these. A pixel is coded by splitting the range of possible
-  values in two, again and again, where the network finds both sides about equally likely.
+- **`SplitModel`** blends the predictions at each step. `PixelNetwork` predicts
+  a `LogisticMixture`. Its cumulative distribution lets the coder split the
+  remaining range into two parts of roughly equal probability. The coder
+  repeats this until one pixel value remains.
 
 ### `nci`
 
-`nci` is a list of 8,964 molecules: atoms with their positions in a drawing, bonds, and
-some catalog entries. `nci_format.cpp` reads each record as a `Molecule` and `MoleculeCoder`
-codes only what cannot be worked out:
+`nci` lists 8,964 molecules with atom positions in a drawing, bonds and catalog entries.
+`MoleculeRecordCoder` in `nci_format.cpp` sends each recognized `Molecule` to
+`MoleculeCoder`, which codes only what cannot be worked out.
 
-- **`Skeleton`** has the atoms other than hydrogen, and how they are connected. Each atom is
+- **`HeavyAtomGraph`** stores the non-hydrogen atoms and their bonds. Each atom is
   coded with its bonds to earlier ones. The recent chain of atoms and bond orders helps
   predict the next link. Hydrogens follow as a count per atom.
-- **`LayoutCoder`** codes the drawing. Each atom has a place relative to one it is bonded to,
-  picked from a list of shapes that is learned along the way. Common bond angles and
+- **`MoleculeLayoutCoder`** codes each atom's position relative to a bonded
+  neighbor, using a list of shapes learned along the way. Common bond angles and
   recurring grid lines help predict how each coordinate was rounded. Separate networks
   follow the shapes and orientations for heavy atoms and for hydrogen atoms.
   Each group has a second predictor that tracks rounding errors on both axes.
@@ -455,9 +475,9 @@ codes only what cannot be worked out:
   the printed coordinates of the parent atom and its neighbors. These give the
   starting point and direction for each bond.
   The model corrects its forecasts as each bit reveals more of the shape or position.
-- **`SmilesCoder`** codes the SMILES as a walk through the molecule: where it starts, and
-  which way it turns at each branch. The text follows from that.
-- **Atom and bond prediction** uses a recurrent network with separate outputs for how
+- **`SmilesCoder`** codes the SMILES as a walk through the molecule. It records
+  where the walk starts and which way it turns at each branch. The text follows from that.
+- **Atom and bond prediction** uses a `GruPredictor` with separate output heads for how
   many earlier atoms a new atom connects to, their distances in the list, the element and
   the bond orders. It learns from the sequence of all four kinds of field. A second
   network tracks the elements and available bonds of nearby atoms. The pattern of
@@ -482,12 +502,17 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
 
 ### `ooffice`
 
-`ooffice` is a Windows library from OpenOffice: 5 MB of x86 code, then data and tables.
-`ProgramCoder` takes it apart and codes each part as what it means:
+`ooffice` is a 32-bit Windows library from OpenOffice with 5 MB of x86 code followed
+by data and tables. `PeImage` reads the PE32 headers and distinguishes file offsets
+from relative virtual addresses (RVAs), measured from the image base. `ProgramCoder`
+uses the layout to separate executable sections, data and the base relocation table.
 
-- **Instructions** are coded field by field: opcode, registers, then numbers. `Machine` follows
-  what each register and stack slot holds, so the models know what is waiting to be used.
-  Instructions with similar addressing modes share predictions for register selection.
+- **`X86InstructionCoder`** codes instructions field by field. Prefixes and the
+  opcode come first, followed where applicable by the ModR/M and SIB bytes,
+  displacement and immediate. `X86InstructionState` tracks the current function
+  and its instruction history. `Machine` follows register and stack values and
+  tracks register writes awaiting their first use. Instructions with similar
+  addressing modes share predictions for register selection.
 - **Calls** name a function instead of an address. A function gets its number when something
   first mentions it, or when the code reaches it if that comes first. One that lies ahead gets
   its address later. Functions imported from other libraries have a range of numbers of their
@@ -495,67 +520,79 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
   `CandidateScorer` judges each function that may be called by features such as how recently
   it was used. A second score learns how the features work together by comparing all the
   candidates for the same field. The model also compares scores from the individual
-  features with the joint forecast and learns when they agree. Matching instruction
-  sequences suggest how registers and offsets have changed since a similar routine.
-  The model learns how far to trust a match from its recent history, the strength
-  of competing matches and whether it predicted earlier fields correctly.
-  Competing matches vote on each byte of an operand. If the first choice proves
-  wrong, other guesses can still help with the remaining bits.
-- **Jumps, stack variables and object fields** are picked in the same way from the places that
+  features with the joint forecast and learns when they agree.
+- **`InstructionMatchModel`** aligns instruction sequences to predict how registers
+  and offsets have changed since a similar routine. The model learns how far to
+  trust a match from its recent history, the strength of competing matches and
+  whether it predicted earlier fields correctly. Competing matches vote on each
+  byte of an operand. If the first choice proves wrong, other guesses can still
+  help with the remaining bits.
+- **Jumps, stack variables and object fields** are picked from the places that
   make sense. Short and long forward jumps can name the same destination by counting
   instructions. The decoder fills in the byte offsets when it reaches the target.
   Backward jumps can count instructions already seen in the current function.
   Where an instruction count does not work, the file retains a byte offset.
-- **`CodeForecaster`** is a small neural network that reads the code as one long sequence and
-  learns as it goes. `ValueHistory` compares the forecast with recently seen values for
-  each context. It scores whole values before the model predicts individual bits.
-- **Data** comes first, without its pointers. Those follow after the code, when the functions
-  are known. The model compares bytes at the same position in successive array
-  entries. A recurrent network also follows the bytes and the preceding 32-bit words.
-  Imported function numbers tend to cluster within each library. Previously seen
-  numbers help predict both the next number and the range the library uses.
-- **The relocation table** lists where the addresses are, which is known by then, so only
-  exceptions are stored.
+  `JumpTableCoder` codes switch targets and any table of case indices.
+- **`CodeForecaster`** uses a `GruPredictor` to read instruction fields as one long
+  sequence and learn as it goes. `ValueHistory` compares the forecast with recently
+  seen values for each context. It scores whole values before the model predicts
+  individual bits.
+- **Data** comes first, without its pointers. Those follow after the code, when
+  the functions are known. `DataWordState` tracks the current byte position and
+  preceding 32-bit words. The model compares bytes at the same position in
+  successive array entries. A recurrent network also uses the preceding words
+  and the bytes seen so far.
+  In the import address table (IAT), imported function ordinals tend to cluster
+  within each library. Previously seen ordinals help predict both the next
+  ordinal and the range the library uses.
+- **The base relocation table** lists the RVAs of locations that need adjustment
+  when the image is loaded elsewhere. For a reproducible table of HIGHLOW
+  relocations, the decoder already knows most of those locations from the code
+  and data. The archive stores the missing and extra locations. Other tables
+  retain their original bytes.
 
 ### `osdb`
 
-`osdb` is a table of the Open Source Database Benchmark with 100,000 rows, in the format of
-MySQL. Its contents look random, but a program made them, and `makeTable()` can make them again:
+`osdb` is a table of the Open Source Database Benchmark with 100,000 rows in MySQL
+format. `makeTable()` regenerates it from the data stored in `TableParameters`.
 
-- **Values.** Each of the nine columns is a list of evenly spaced numbers, dates or texts. The
-  texts come from the same random number generator as the one in `tpc.xml`. An evenly spaced
-  number is the seed of each.
-- **Order.** Each column was shuffled with that generator, too.
+- **`ColumnValues`** generates the numbers, dates or text for each of the nine columns.
+  The text uses evenly spaced seeds and the same linear congruential generator
+  as `tpc.xml`.
+- **Order.** The same generator shuffled each column.
 
-So the compressed file holds only where the generator was when it shuffled each column, nine
-numbers of 31 bits, and how long the 100 different addresses are. The compressor finds the nine
-numbers by undoing the shuffles: the value in the last row leaves few candidates, and the rows
-before it decide. A table that this does not reproduce exactly goes through the core instead.
+The archive stores nine 31-bit generator states and the lengths of 100 different
+addresses. `findTableParameters()` recovers each state by undoing the shuffle.
+The value in the last row leaves few candidates, and the rows before it decide.
+A table that this does not reproduce exactly goes through the core instead.
 
 ### `reymont`
 
 `reymont` is a Polish novel as an uncompressed PDF file, made by pdfTeX. Between the letters are
 numbers that say how far to move, and nearly all of them can be calculated. `unpack()` takes the
-file apart into the text, its layout, and the rest:
+file apart into the text, its layout, and the rest.
 
 - **Text** is one paragraph after another, without line breaks, hyphens at line ends, or numbers.
-  It is most of what has to be stored. `TextModel` learns from Polish word endings, dialogue
-  and repeated words, including words that have appeared only recently. It has three
-  recurrent networks. One with 144 cells reads letters along with hints about the words. One
-  with 224 cells takes a step per word, reviews earlier words in full and forecasts
-  how the next is spelled. Another with 224 cells revisits earlier passages
-  to learn spelling without word hints. The final correction depends on how
+  It is most of what has to be stored. `ReymontTextModel` learns from Polish word
+  endings, dialogue and repeated words, including words seen only recently.
+  Three networks use gated recurrent units. The first has 144 cells and reads
+  letters along with hints about the words. The second has 224 cells, takes a step
+  per word, reviews earlier words in full and predicts how the next is spelled.
+  Another 224-cell network revisits earlier passages to learn spelling without
+  word hints. The final correction depends on how
   many letters of the word are known.
   `ValueHistory` adjusts that forecast using the stems and endings of the last five words.
-- **`LayoutCoder`** codes how many lines each page has and where they end, going by how far the
+- **`PdfLayoutCoder`** codes how many lines each page has and where they end, going by how far the
   spaces in a line would have to stretch. It learns which pairs of letters are moved closer
   together or further apart.
 - **Typesetting** gives the numbers. `justify()` stretches the spaces of a line as TeX did, and
-  `Pen` repeats how pdfTeX rounded: letters and moves are a whole number of units wide, and
+  `Pen` reproduces pdfTeX's rounding. Letters and moves are a whole number of units wide, and
   when the error adds up to half a unit, a 1 or -1 makes up for it. Where the file has something
   else, the difference is stored.
-- **The frame** is the rest of the PDF file. The lengths of streams, the table of positions, and
-  the page numbers follow from the file itself. Object numbers become relative to the last one.
+- **The frame** is the rest of the PDF file. Stream lengths follow from the file itself.
+  `XrefOffsetPredictor` tracks object offsets to reconstruct the cross-reference table.
+  `PdfNumberTransform` shortens consecutive page numbers and encodes object numbers
+  as differences, with a separate history for parent references.
   The model exposes the Type 1 font programs, including character programs, and
   checks that applying the standard representation again restores each byte.
 
@@ -563,13 +600,15 @@ If this does not restore a file exactly, it goes through the core instead.
 
 ### `samba`
 
-`samba` is a tar with Samba source code and manuals. After coding the headers and
-lengths, three streams can run in parallel for text, character tables and GIFs.
+`samba` is a tar with Samba source code and manuals. `unpack()` separates the
+members into a `SambaPackage`. After coding the headers and lengths, three
+streams can run in parallel for text, character tables and GIFs.
 
 - **Text** is most of it. The two PDF files are in there as well, with their pages unpacked.
-  Grouping by filename brings related manuals together. `TextModel` knows what kind of text each
-  file is: `CodeState` follows the tokens, brackets and lines of source code, `MarkupState`
-  the tags, and `LetterMatch` finds the same words again in a manual with different markup.
+  Grouping by filename brings related manuals together. `SambaTextModel` tracks the
+  kind of text in each file. `SourceCodeState` follows the tokens, brackets and lines
+  of source code. `MarkupState` follows the tags, and `LetterMatch` finds the same
+  words again in a manual with different markup.
   The matching also recognizes strings written directly after PDF commands.
   `PdfPage` predicts how far apart the words on a page are from the widths of their letters.
   It stores small rounding corrections where it can reconstruct the PDF command exactly.
@@ -584,7 +623,7 @@ lengths, three streams can run in parallel for text, character tables and GIFs.
   identifiers. It tries several contexts and learns when earlier occurrences in each
   context help predict the word being spelled.
 - **Manual pages** in roff can be rendered from earlier DocBook source.
-  The archive stores edits to recover the exact original bytes. A page
+  The archive stores an edit script to recover the exact original bytes. A page
   stays literal when the transformation does not apply.
 - **Generated headers** often repeat the full list of public functions in a source file.
   When that list matches exactly, the decoder rebuilds it from the earlier C file.
@@ -604,20 +643,22 @@ lengths, three streams can run in parallel for text, character tables and GIFs.
   It uses character masks from the current image for console text and
   finds three more matches on this input, one dialog and two consoles.
   `screenshot_finder` locates the samples and identifies the shades.
-  `ScreenshotSolver` estimates the original pixels. `ScreenshotCoder` stores the
-  estimate. `render()` scales it down again. The archive corrects the pixels
-  that differ from the input. `PictureCoder` predicts each pixel, of
-  screenshots and of pictures, from the ones around it, and from the most similar places so far.
-  For diagrams it also predicts the fraction of bright samples out of sixteen and
-  corrections to the rounded gray level.
+  `ScreenshotSolver` uses beam search to estimate the original pixels two rows at
+  a time. `ScreenshotCoder` stores the estimate. `render()` scales it down again.
+  The archive corrects the pixels that differ from the input. `ScreenshotPixelCoder`
+  predicts pixel values from their neighbors. For diagrams it also predicts how
+  many of sixteen samples are bright and any correction to the rounded gray level.
+  `PixelNeighborIndex` finds similar neighborhoods in earlier pixels using the
+  sum of absolute differences.
 
 For GIFs, the archive records exceptions to the LZW encoding and any
-irregular block lengths. A PDF stream is unpacked only if recompressing it
-reproduces every original byte. Other streams stay in the PDF frame.
+irregular data sub-block lengths. `decodeZlibPrefix()` unpacks a PDF stream
+only if recompressing it reproduces every original byte, including the zlib
+header and Adler-32 checksum. Other streams stay in the PDF frame.
 
 ### `sao`
 
-`sao` is a star catalog. `StarCoder` codes each of the 258,997 stars as whole numbers:
+`sao` is a star catalog. `StarCoder` codes each of the 258,997 stars as whole numbers.
 
 - **`Star`** turns the floating-point numbers of the file into the whole numbers that they were
   computed from, such as 0.01 seconds of arc, and back into exactly the same bits.
@@ -633,20 +674,21 @@ reproduces every original byte. Other streams stay in the PDF frame.
   For close pairs, the first star helps predict the separation and spectrum of the second.
   The first bit of the brightness code splits the usual range at magnitude 8.5.
   The spectral type also depends on brightness and the star’s latitude in the Galaxy.
-- **`MotionModel`** uses location, spectrum and brightness to predict both components of
-  motion together. For close pairs it also considers whether the two stars are
-  moving together. Two networks adapt at different rates to track local and broader
-  trends. The first component of motion helps predict the second. Motion errors
+- **`ProperMotionModel`** uses location, spectrum and brightness to predict both
+  components of proper motion together. For close pairs it also considers whether
+  the two stars are moving together. Two networks adapt at different rates to track
+  local and broader trends. `CdfSymbolModel` uses cumulative probabilities to code
+  each component. The first component helps predict the second. Motion errors
   on nearby stars help correct both the center and spread of the forecasts.
 
 ### `webster`
 
 `webster` is Webster's Unabridged Dictionary of 1913, as a Project Gutenberg text with HTML-like
-markup. `webster_format.cpp` condenses it before the core sees it:
+markup. `webster_format.cpp` condenses it before the core sees it.
 
 - **Line breaks** follow from the width of the lines, so `line_wrapping` codes only where they
   differ from what that predicts.
-- **Markup**: frequent tags, tag pairs and character entities become single bytes
+- **Markup** uses single bytes for frequent tags, tag pairs and character entities
   (`markup_codes`).
 - **Syllable marks** in headwords and derived words (`*`, `"`, `` ` ``) are taken out and coded by
   a model of their own that looks at the surrounding letters, the previous headword and
@@ -661,7 +703,8 @@ word.
 that came next the last time a word started the same way.
 
 `SpellingForecast` predicts the next character. `LexicalForecast` learns which letters can
-follow each word prefix. `TopicForecast` links words that appear in the same definitions.
+follow each word prefix. `WordCooccurrencePredictor` links words that appear in the
+same definitions.
 `GrammarForecast` gives more weight to spellings used in the likely grammatical role of
 the next word. Up to 28 common words and their following spaces can use short
 codes. The archive stores their spellings. The model learns from the expanded
@@ -691,7 +734,8 @@ headword.
 For the full dictionary, one worker codes the first 2,350,000 bytes of condensed
 text with help from other threads. Five more workers continue from copies of its
 model. The six workers then code separate sections at the same time. They
-share a read-only copy of the large context tables from the first part. Each keeps what is new in a small table of its own.
+share a read-only copy of the large context tables from the first part. Each
+keeps what is new in a small table of its own.
 Every 8,192 bytes they move that to tables that all of them share, and exchange word
 associations and repeated passages. They assign the same numbers to newly observed
 spelling continuations in each section. They also average the weights of the neural networks
@@ -705,20 +749,21 @@ record. They allocate a full set of counters only when that context occurs again
 ### `x-ray`
 
 `x-ray` is a scanned X-ray image with 12 bits per pixel, and most of what has to be stored is
-noise. `ImageCoder` predicts each pixel, and how far off that may be, from those before it:
+noise. `ImageCoder` predicts each pixel and the likely error using earlier pixels.
 
-- **`Interference`** finds what the scanner added to the image: two faint waves that start anew
-  in each row, a steady tone, and a pattern of columns. No single pixel shows them, but over a
+- **`Interference`** estimates two faint waves that start anew in each row,
+  a steady tone and a pattern of columns. No single pixel shows them, but over a
   row they add up. Without them, the pixels are easier to predict.
 - **`Stage`** improves an estimate of the pixel. Its experts learn from pixels nearby, from
   those of similar brightness, or with a small neural network, and it blends what they say. Four
   stages follow each other, and each sees the predictions of the earlier ones. After each row,
-  several threads find the new weights for the experts that use weighted sums.
+  several threads use `NormalEquations` to update the regression weights.
 - **`Calibration`** learns from recently decoded pixels when to shift the prediction and
-  when to widen or narrow its error distribution. The model predicts with an
-  average of its weights over roughly 100 batches, reducing the effect of random
-  noise on the next prediction.
-- **`SpreadModel`** predicts how strong the noise is, which depends on brightness.
+  when to widen or narrow its error distribution. It fits a three-component
+  `GaussianMixture`. The model averages its weights over roughly 100 batches
+  to reduce the effect of random noise on the next prediction.
+- **`ResidualScaleModel`** predicts the scale of the error from brightness
+  and recent prediction errors.
 - **`PixelCoder`** turns this into yes-or-no questions of about equal surprise, and mixes several
   distributions to predict the answers. It starts with most of the weight on the
   calibrated distribution and adapts slowly to avoid following random noise.
@@ -727,7 +772,7 @@ noise. `ImageCoder` predicts each pixel, and how far off that may be, from those
 
 The decoder must reproduce the arithmetic used by the encoder for every prediction.
 Standard library logarithms and exponentials can differ between systems. The shared
-predictors use approximations in `logistic.h` built from basic floating-point operations.
+predictors use approximations in `stretch_squash.h` built from basic floating-point operations.
 The build disables implicit fusion of multiplications and additions. Some paths use
 explicit fused multiply-adds. Encoder-only decisions such as the Dickens word grouping
 can use standard library logarithms because the archive carries the resulting codes.

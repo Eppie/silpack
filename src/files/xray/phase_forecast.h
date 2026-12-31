@@ -24,7 +24,7 @@ class PhaseForecast {
     std::vector<float> moves;  // how often the phase moved this far in as many rows
   };
 
-  void learnMoves(Lag& lag) const;
+  void learnPhaseShifts(Lag& lag) const;
 
   std::vector<std::vector<float>> rows_;
   std::array<Lag, 2> lags_;

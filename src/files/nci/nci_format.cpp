@@ -26,9 +26,9 @@ std::string_view firstRecord(std::string_view text) {
 }
 
 // Codes records one after another, in either direction.
-class RecordCoder {
+class MoleculeRecordCoder {
  public:
-  explicit RecordCoder(SymbolCoder& coder) : coder_(coder), molecules_(coder) {}
+  explicit MoleculeRecordCoder(SymbolCoder& coder) : coder_(coder), molecules_(coder) {}
 
   /// A final molecule without its newline is coded as if the newline was there.
   void encode(std::string_view record, std::optional<Molecule> molecule) {
@@ -82,7 +82,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   auto molecule = readRecord(first);
   if (!molecule) return false;
   SymbolEncoder symbols(encoder);
-  RecordCoder records(symbols);
+  MoleculeRecordCoder records(symbols);
   progress::Stream progress(input.size());
   records.encode(first, std::move(molecule));
   text.remove_prefix(first.size());
@@ -97,7 +97,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder symbols(decoder);
-  RecordCoder records(symbols);
+  MoleculeRecordCoder records(symbols);
   Bytes output;
   output.reserve(decoder.checkedSize(size));
   progress::Stream progress(size);

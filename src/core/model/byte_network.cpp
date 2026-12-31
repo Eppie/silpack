@@ -5,16 +5,16 @@
 namespace silpack {
 namespace {
 
-SequenceNetwork::Options withByteTokens(SequenceNetwork::Options options) {
-  options.tokens += 256;
+GruPredictor::Options withByteTokens(GruPredictor::Options options) {
+  options.tokenCount += 256;
   return options;
 }
 
 }  // namespace
 
-ByteNetwork::ByteNetwork(const SequenceNetwork::Options& options)
-    : network_(withByteTokens(options)), output_(network_.addOutput(256)) {
-  chances_ = network_.forecast(output_);
+ByteNetwork::ByteNetwork(const GruPredictor::Options& options)
+    : network_(withByteTokens(options)), outputHead_(network_.addOutputHead(256)) {
+  probabilities_ = network_.forecast(outputHead_);
 }
 
 void ByteNetwork::next(std::uint8_t byte, std::span<const std::uint32_t> hints) {
@@ -22,7 +22,7 @@ void ByteNetwork::next(std::uint8_t byte, std::span<const std::uint32_t> hints) 
   tokens_.assign(1, byte);
   for (const std::uint32_t hint : hints) tokens_.push_back(256 + hint);
   network_.advance(tokens_);
-  chances_ = network_.forecast(output_);
+  probabilities_ = network_.forecast(outputHead_);
 }
 
 }  // namespace silpack

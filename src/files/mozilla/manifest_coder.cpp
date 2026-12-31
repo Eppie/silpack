@@ -7,7 +7,7 @@
 
 #include "core/hash.h"
 #include "core/input/tar.h"
-#include "files/mozilla/object_file.h"
+#include "files/mozilla/ecoff_layout.h"
 
 namespace silpack::mozilla {
 
@@ -36,7 +36,7 @@ void resizeRecords(std::vector<Record>& records, std::size_t count, std::size_t&
 
 }  // namespace
 
-void ManifestCoder::code(Package& package, std::size_t tarSize) {
+void ManifestCoder::code(MozillaPackage& package, std::size_t tarSize) {
   expandedLeft_ = coder_.limit();
   metadataLeft_ = coder_.limit();
   hasDeflate_ = false;
@@ -121,7 +121,7 @@ std::size_t ManifestCoder::codeFileSize(File& file, std::size_t limit) {
   if (kind >= kKinds) throw std::runtime_error("unknown Mozilla file kind");
   file.kind = static_cast<Kind>(kind);
   const auto size = codeNumber(file.contents.size(), 16 + kind, std::min(limit, expandedLeft_));
-  if (file.kind == Kind::kObject && size < ObjectLayout::kFixedHeaderSize)
+  if (file.kind == Kind::kObject && size < EcoffLayout::kFixedHeaderSize)
     throw std::runtime_error("short Mozilla object header");
   if (file.kind == Kind::kPicture && size < 13 + 1)  // GIF header and trailer
     throw std::runtime_error("short Mozilla GIF");

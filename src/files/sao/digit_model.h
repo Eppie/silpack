@@ -3,7 +3,7 @@
 #include <array>
 #include <cstddef>
 
-#include "core/symbols/guided_model.h"
+#include "core/symbols/cdf_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/sao/star.h"
 
@@ -14,7 +14,8 @@ namespace silpack::sao {
 // jointly with how much the other coordinate agreed with it.
 class DigitModel {
  public:
-  int code(SymbolCoder& coder, const Expectation& grid, Coordinate coordinate, const Star& star, int digit);
+  int code(SymbolCoder& coder, const DiscreteDistribution& grid, Coordinate coordinate, const Star& star,
+           int digit);
 
  private:
   // Four ways of sharpening the grid's estimate. Each adds a multiple of a function of
@@ -25,7 +26,7 @@ class DigitModel {
     Inputs curvature{};
   };
 
-  float firstChance_ = 0.1f;
+  float firstDigitProbability_ = 0.1f;
   Fit common_;
   std::array<Fit, 256> byType_;
   std::array<Fit, 151> byTenths_;

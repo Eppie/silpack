@@ -21,10 +21,10 @@ namespace silpack::webster {
 class GrammarForecast {
  public:
   GrammarForecast() {
-    chances_.fill(1.0f / 256);
+    probabilities_.fill(1.0f / 256);
     ratios_.fill(1);
   }
-  std::span<const float> chances() const { return chances_; }
+  std::span<const float> probabilities() const { return probabilities_; }
   void next(std::uint8_t byte, const EntryState& s, const WordRoles& roles) {
     const auto lower = static_cast<std::uint8_t>(byte | 32);
     if (lower >= 'a' && lower <= 'z') {
@@ -125,18 +125,18 @@ class GrammarForecast {
   void predictLetter() {
     auto found = nodes_.find(prefix_);
     if (found == nodes_.end()) {
-      chances_.fill(1.0f / 256);
+      probabilities_.fill(1.0f / 256);
       return;
     }
-    chances_.fill(0);
+    probabilities_.fill(0);
     float sum = 0;
     for (const auto& outcome : found->second) {
       float p = 0;
       for (const auto& count : outcome.roles) p += ratios_[count.role] * static_cast<float>(count.count);
       sum += p;
-      chances_[outcome.byte] = p;
+      probabilities_[outcome.byte] = p;
     }
-    for (auto& p : chances_) p = .01f / 256 + p * (.99f / sum);
+    for (auto& p : probabilities_) p = .01f / 256 + p * (.99f / sum);
   }
 
   // Remember the linguistic setting at the beginning of a word, but train
@@ -149,6 +149,6 @@ class GrammarForecast {
   std::unordered_map<std::uint64_t, std::vector<Outcome>> nodes_;
   std::string word_;
   std::uint64_t prefix_ = 0;
-  std::array<float, 256> chances_{};
+  std::array<float, 256> probabilities_{};
 };
 }  // namespace silpack::webster

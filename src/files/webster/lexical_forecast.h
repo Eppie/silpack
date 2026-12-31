@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <span>
 
-#include "core/model/prefix_network.h"
+#include "core/model/word_prefix_predictor.h"
 #include "files/webster/entry_state.h"
 #include "files/webster/word_roles.h"
 
@@ -19,8 +19,8 @@ class LexicalForecast {
   void next(std::uint8_t byte, const EntryState& state);
   void beginBlock() { network_.beginBlock(); }
   void import(const LexicalForecast& other) { network_.import(other.network_); }
-  SequenceNetwork& network() { return network_.network(); }
-  std::span<const float> chances() const { return network_.chances(); }
+  GruPredictor& network() { return network_.network(); }
+  std::span<const float> probabilities() const { return network_.probabilities(); }
   void continueFrom(LexicalForecast& other) {
     network_.continueFrom(other.network_);
     roles_.continueFrom(other.roles_);
@@ -40,12 +40,12 @@ class LexicalForecast {
   static constexpr std::uint32_t kRole = kPart + 256;
   static constexpr std::uint32_t kTokens = kRole + WordRoles::kRoles;
 
-  PrefixNetwork network_{{.tokens = kTokens,
-                          .cells = 224,
-                          .horizon = 96,
-                          .rate = 0.0028f,
-                          .outputRate = 0.026f,
-                          .tokenMomentum = 0.58f}};
+  WordPrefixPredictor network_{{.tokenCount = kTokens,
+                                .hiddenSize = 224,
+                                .bpttWindow = 96,
+                                .recurrentLearningRate = 0.0028f,
+                                .outputLearningRate = 0.026f,
+                                .tokenBeta1 = 0.58f}};
   WordRoles roles_;
   std::uint64_t word_ = 0;
   std::size_t length_ = 0;

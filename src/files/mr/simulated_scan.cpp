@@ -6,7 +6,7 @@
 #include <random>
 #include <utility>
 
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack::mr {
 namespace {
@@ -77,7 +77,7 @@ std::vector<float> findStrengths(float signal, float bend) {
 }
 
 /// The first half of the points that divide a circle into kSide parts.
-const std::array<Complex, kSide / 2> kCircle = [] {
+const std::array<Complex, kSide / 2> kTwiddleFactors = [] {
   std::array<Complex, kSide / 2> points;
   for (std::size_t i = 0; i < points.size(); ++i) {
     const auto [cosine, sine] = directionAfter(static_cast<float>(i) / kSide);
@@ -87,17 +87,17 @@ const std::array<Complex, kSide / 2> kCircle = [] {
 }();
 
 /// Turns the strengths of waves into the sum of the waves. This is the fast Fourier transform.
-void addWaves(Complex* line) {
+void unnormalizedInverseFft(Complex* line) {
   for (std::size_t i = 0; i < kSide; ++i) {
-    std::size_t mirrored = 0;
-    for (std::size_t bit = 1; bit < kSide; bit *= 2) mirrored = mirrored * 2 + (i & bit ? 1 : 0);
-    if (i < mirrored) std::swap(line[i], line[mirrored]);
+    std::size_t bitReversed = 0;
+    for (std::size_t bit = 1; bit < kSide; bit *= 2) bitReversed = bitReversed * 2 + (i & bit ? 1 : 0);
+    if (i < bitReversed) std::swap(line[i], line[bitReversed]);
   }
   for (std::size_t half = 1; half < kSide; half *= 2) {
     for (std::size_t begin = 0; begin < kSide; begin += 2 * half) {
       for (std::size_t i = 0; i < half; ++i) {
         const Complex even = line[begin + i];
-        const Complex odd = line[begin + half + i] * kCircle[i * (kSide / 2 / half)];
+        const Complex odd = line[begin + half + i] * kTwiddleFactors[i * (kSide / 2 / half)];
         line[begin + i] = even + odd;
         line[begin + half + i] = even - odd;
       }
@@ -133,7 +133,7 @@ std::vector<float> computeImage(Random& random) {
     waves[i].imaginary = (random.next() - 0.5f) * strength;
   }
   for (int direction = 0; direction < 2; ++direction) {
-    for (std::size_t y = 0; y < kSide; ++y) addWaves(&waves[y * kSide]);
+    for (std::size_t y = 0; y < kSide; ++y) unnormalizedInverseFft(&waves[y * kSide]);
     transpose(waves);
   }
   std::vector<float> image(waves.size());
@@ -148,12 +148,12 @@ std::vector<float> computeImage(Random& random) {
 }
 
 /// Interpolates between the pixels around a place. Outside of the image, all is 0.
-float interpolate(const std::vector<float>& image, const Origin& origin) {
+float bicubicInterpolate(const std::vector<float>& image, const Origin& origin) {
   const float top = std::floor(origin.row);
   const float left = std::floor(origin.column);
   std::array<float, 4> columnWeights;
   for (std::size_t j = 0; j < 4; ++j)
-    columnWeights[j] = interpolationWeight(origin.column - left + 1.0f - static_cast<float>(j));
+    columnWeights[j] = cubicKernelWeight(origin.column - left + 1.0f - static_cast<float>(j));
   constexpr auto kEnd = static_cast<std::ptrdiff_t>(kSide);
   float total = 0.0f;
   for (std::size_t i = 0; i < 4; ++i) {
@@ -164,7 +164,7 @@ float interpolate(const std::vector<float>& image, const Origin& origin) {
       const std::ptrdiff_t x = static_cast<std::ptrdiff_t>(left) - 1 + static_cast<std::ptrdiff_t>(j);
       if (x >= 0 && x < kEnd) row += image[static_cast<std::size_t>(y * kEnd + x)] * columnWeights[j];
     }
-    total += row * interpolationWeight(origin.row - top + 1.0f - static_cast<float>(i));
+    total += row * cubicKernelWeight(origin.row - top + 1.0f - static_cast<float>(i));
   }
   return total;
 }
@@ -178,7 +178,7 @@ void simulateScan(const Scanner& scanner, std::size_t slice, std::uint64_t seed,
     for (std::size_t x = 0; x < kSide; ++x) {
       Origin& origin = scan.origins[y * kSide + x];
       origin = scanner.findOrigin(slice, y, x);
-      scan.image.row(y)[x] = std::floor(std::max(interpolate(computed, origin), 0.0f) + 0.5f);
+      scan.image.row(y)[x] = std::floor(std::max(bicubicInterpolate(computed, origin), 0.0f) + 0.5f);
     }
   }
 }

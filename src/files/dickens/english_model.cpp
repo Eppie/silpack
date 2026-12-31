@@ -4,7 +4,7 @@
 #include <array>
 #include <exception>
 
-#include "core/contexts/text_contexts.h"
+#include "core/contexts/plain_text_contexts.h"
 #include "core/hash.h"
 #include "files/dickens/word_codes.h"
 
@@ -109,7 +109,8 @@ constexpr std::array kContexts = {
 }  // namespace
 
 EnglishModel::EnglishModel(const History& history)
-    : FileModel(history), bytes_({.tokens = 0, .cells = 96, .horizon = 64, .outputRate = 0.05f}) {
+    : FileModel(history),
+      bytes_({.tokenCount = 0, .hiddenSize = 96, .bpttWindow = 64, .outputLearningRate = 0.05f}) {
   next('\n');
 }
 
@@ -156,12 +157,12 @@ void EnglishModel::next(std::uint8_t byte) {
   remember(hashOf({e.wordClass(1), e.wordClass(2), e.word(3), e.quotes()}));
   remember(hashOf({e.wordClass(1), e.word(2), e.quotes()}));
   remember(hashOf({e.current(), e.quotes(), std::min<std::size_t>(10, e.wordsInSentence())}));
-  recall_.begin(clues_, wordForecast_.chances());
+  recall_.begin(clues_, wordForecast_.probabilities());
 }
 
 std::vector<Context> EnglishModel::contexts() const {
   std::vector<Context> contexts;
-  bindContexts(textContexts(), words_, contexts);
+  bindContexts(plainTextContexts(), words_, contexts);
   bindContexts<EnglishState>(kContexts, english_, contexts);
   // What the word network expects, for the contexts to learn how right it is.
   const WordForecast& forecast = wordForecast_;
@@ -181,35 +182,35 @@ FileModel::LearningRates EnglishModel::learningRates() const {
           .second = 0.0015f,
           .firstSetLate = 0.25f,
           .firstSetHalfway = 100000.0f,
-          .refiner = 0.01f,
-          .feedback = 0.5f};
+          .apmRate = 0.01f,
+          .feedbackFraction = 0.5f};
 }
 
-std::vector<Context> EnglishModel::refinerContexts() const {
+std::vector<Context> EnglishModel::apmContexts() const {
   const WordForecast& forecast = wordForecast_;
-  std::vector<Context> refiners = {
+  std::vector<Context> contexts = {
       {"word so far, word before", [&] { return hashOf({english_.current(), english_.word(1)}); }},
       {"class before, last byte",
        [&] { return hashOf({english_.wordClass(1), english_.lastByte(), english_.letters() > 0}); }},
       {"favorite of the forecast", [&] { return hashOf({forecast.favorite(), forecast.sureness()}); }},
   };
-  refiners.push_back({"favorite of the byte network", [&] {
-                        const std::span<const float> chances = bytes_.chances();
-                        const auto best = std::max_element(chances.begin(), chances.end());
+  contexts.push_back({"favorite of the byte network", [&] {
+                        const std::span<const float> probabilities = bytes_.probabilities();
+                        const auto best = std::max_element(probabilities.begin(), probabilities.end());
                         const auto sureness =
                             std::min(static_cast<std::uint64_t>(*best * 8.0f), std::uint64_t{7});
-                        return hashOf({static_cast<std::uint64_t>(best - chances.begin()), sureness});
+                        return hashOf({static_cast<std::uint64_t>(best - probabilities.begin()), sureness});
                       }});
-  return refiners;
+  return contexts;
 }
 
 std::size_t EnglishModel::situation() const {
   return std::min<std::size_t>(english_.letters(), 7) * 5 + kindOf(english_.lastByte());
 }
 
-std::vector<Aspect> EnglishModel::aspects() const {
+std::vector<MixerContext> EnglishModel::firstLayerMixerContexts() const {
   return {
-      {"letters, last byte", kSituations, [this] { return situation(); }, Aspect::Detail::kBitsSoFar},
+      {"letters, last byte", kSituations, [this] { return situation(); }, MixerContext::Detail::kBitsSoFar},
       {"quotes, sentence", 4 * 5 * 2,
        [this] {
          return (english_.quotes() * 5 + std::min<std::size_t>(english_.wordsInSentence(), 4)) * 2 +
@@ -220,13 +221,13 @@ std::vector<Aspect> EnglishModel::aspects() const {
   };
 }
 
-std::vector<Aspect> EnglishModel::mainAspects() const {
+std::vector<MixerContext> EnglishModel::secondLayerMixerContexts() const {
   return {
       {"letters, last byte", kSituations, [this] { return situation(); }},
       {"word so far", 4096, [this] { return static_cast<std::size_t>(english_.current() >> 52); },
-       Aspect::Detail::kNone},
+       MixerContext::Detail::kNone},
       {"sureness of the word forecast", 8, [this] { return wordForecast_.sureness(); },
-       Aspect::Detail::kBitsSoFar},
+       MixerContext::Detail::kBitsSoFar},
       {"class before", 128, [this] { return static_cast<std::size_t>(english_.wordClass(1) & 127); }},
   };
 }

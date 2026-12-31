@@ -10,7 +10,7 @@
 #include "core/file_model.h"
 #include "core/hash.h"
 #include "files/webster/entry_contexts.h"
-#include "files/webster/forecast.h"
+#include "files/webster/dictionary_forecast.h"
 #include "files/webster/heading_order.h"
 #include "files/webster/headword_forecast.h"
 
@@ -28,7 +28,7 @@ class HeadingModel final : public FileModel {
   }
   std::size_t byteForecasts() const override { return 2; }
   std::span<const float> byteForecast(std::size_t which) const override {
-    return which ? heads_.chances() : letters_.chances();
+    return which ? heads_.probabilities() : letters_.probabilities();
   }
   // Before a difference, the next letter can simply repeat its neighbor's.
   // Thereafter spelling matters more than ordering. Distinguish short
@@ -74,19 +74,19 @@ class HeadingModel final : public FileModel {
         {"previous suffix", [this, prior]() { return hashOf({prior(5), state_.isLikePreviousHeadword()}); }});
     return out;
   }
-  std::vector<Aspect> aspects() const override {
-    return {
-        prefix(),
-        {"following", 256,
-         [this] { return SpellingGuide::letterAt(state_.previousHeadword(), state_.headwordLength()); }},
-        {"next letter", 256, [this] { return letters_.favorite(); }},
-        {"previous", 1024, [this] { return state_.history().lastBytes() & 1023; }, Aspect::Detail::kNone}};
+  std::vector<MixerContext> firstLayerMixerContexts() const override {
+    return {prefix(),
+            {"following", 256,
+             [this] { return SpellingGuide::letterAt(state_.previousHeadword(), state_.headwordLength()); }},
+            {"next letter", 256, [this] { return letters_.favorite(); }},
+            {"previous", 1024, [this] { return state_.history().lastBytes() & 1023; },
+             MixerContext::Detail::kNone}};
   }
-  std::vector<Aspect> mainAspects() const override { return {prefix()}; }
+  std::vector<MixerContext> secondLayerMixerContexts() const override { return {prefix()}; }
   std::uint64_t currentUnit() const override { return state_.words().current(); }
 
  private:
-  Aspect prefix() const {
+  MixerContext prefix() const {
     return {"prefix", 32, [this] {
               return std::min<std::size_t>(state_.headwordLength(), 15) * 2 + state_.isLikePreviousHeadword();
             }};
@@ -94,7 +94,7 @@ class HeadingModel final : public FileModel {
   WordList knownWords_;
   EntryState state_;
   HeadwordForecast heads_;
-  Forecast<SpellingForecast> letters_{80};
+  DictionaryForecast<SpellingForecast> letters_{80};
 };
 
 }  // namespace silpack::webster

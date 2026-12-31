@@ -7,7 +7,7 @@
 #include "core/symbols/field_coder.h"
 #include "core/symbols/field_model.h"
 #include "files/ooffice/call_memory.h"
-#include "files/ooffice/code_state.h"
+#include "files/ooffice/x86_instruction_state.h"
 
 namespace silpack::ooffice {
 
@@ -17,7 +17,7 @@ class CallCoder {
  public:
   using Id = FunctionTable::Id;
 
-  CallCoder(FieldCoder& coder, CodeState& state);
+  CallCoder(FieldCoder& coder, X86InstructionState& state);
 
   // What the compressor knows about the target of a call.
   struct Target {
@@ -56,7 +56,7 @@ class CallCoder {
   void forLikelyPlaces(std::size_t size, std::uint32_t last, Describe describe) const;
 
   FieldCoder& coder_;
-  CodeState& state_;
+  X86InstructionState& state_;
   CallMemory memory_;
   CandidateScorer candidates_;
   std::vector<std::uint32_t> numbers_;

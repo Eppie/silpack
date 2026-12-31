@@ -4,7 +4,7 @@
 #include <cstdint>
 #include <span>
 
-#include "files/mozilla/field_match.h"
+#include "files/mozilla/field_compatibility_model.h"
 #include "files/mozilla/field_scores.h"
 
 namespace silpack::mozilla {
@@ -74,7 +74,7 @@ class RegisterForecast {
   std::uint32_t previousWrite_ = 0;
   std::uint32_t currentWriters_ = 0, writers_ = 0;
   FieldScores<kCount, 84> scores_;
-  FieldMatch<kCount, true> match_;
+  FieldCompatibilityModel<kCount, true> match_;
   Roles roles_;
   std::uint32_t lastRead_ = 0;
   std::uint32_t lastTemp_ = 0;

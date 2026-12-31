@@ -6,7 +6,7 @@
 // is in the upper 6 bits, and usually followed by two registers.
 namespace silpack::mozilla {
 
-enum Operation : std::uint32_t {
+enum AlphaOpcode : std::uint32_t {
   kLoadAddress = 0x08,      // adds a constant to a register
   kLoadAddressHigh = 0x09,  // the same for the upper half
   kFirstInteger = 0x10,
@@ -20,17 +20,17 @@ enum Operation : std::uint32_t {
   kStoreQuad = 0x2D,
   kFirstBranch = 0x30,
   kBranch = 0x30,
-  kBranchToProcedure = 0x34,
+  kBranchToSubroutine = 0x34,
 };
 
 // What compilers use the registers for.
 enum Register : std::uint32_t {
   kFirstArgument = 16,
   kLastArgument = 21,
-  kReturn = 26,
-  kProcedure = 27,
-  kGlobal = 29,
-  kStack = 30,
+  kReturnAddress = 26,
+  kProcedureValue = 27,
+  kGlobalPointer = 29,
+  kStackPointer = 30,
   kZero = 31,
 };
 

@@ -3,7 +3,7 @@
 #include <string>
 
 #include "core/hash.h"
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 #include "files/xml/contexts.h"
 
 namespace silpack::xml {

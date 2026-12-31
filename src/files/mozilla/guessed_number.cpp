@@ -17,12 +17,12 @@ GuessedNumber::GuessedNumber(const Options& options)
     : choice_({.bits = kChoiceBits,
                .contexts = options.contexts + kChoiceContexts,
                .hints = 0,
-               .aspects = {16, 256},
+               .mixerContextSizes = {16, 256},
                .tableBits = options.tableBits}),
       digits_({.bits = 8,
                .contexts = options.contexts + kDigitContexts,
                .hints = 1,
-               .aspects = {8},
+               .mixerContextSizes = {8},
                .tableBits = options.tableBits}) {}
 
 std::uint64_t GuessedNumber::code(SymbolCoder& coder, std::uint64_t value, std::size_t bytes, Guesses guesses,
@@ -48,8 +48,8 @@ std::optional<std::uint64_t> GuessedNumber::codeGuess(SymbolCoder& coder, std::u
   contexts_.assign(
       {hashOf({useful, recent_ & 0xF}), hashOf({useful, recent_ & 0xFFF}), hashOf({recent_ & 0xFFFFF})});
   for (const std::uint64_t context : contexts) contexts_.push_back(hashOf({context, useful}));
-  const std::array<std::size_t, 2> aspects = {recent_ & 15, hashOf({useful}) >> 56};
-  choice_.begin(contexts_, {}, aspects);
+  const std::array<std::size_t, 2> mixerContexts = {recent_ & 15, hashOf({useful}) >> 56};
+  choice_.begin(contexts_, {}, mixerContexts);
   choice = coder.codeWith(choice_, choice);
   recent_ = recent_ << kChoiceBits | choice;
   // The input of the decompressor may be damaged, so the choice need not make sense.
@@ -67,8 +67,8 @@ std::uint64_t GuessedNumber::codeBytes(SymbolCoder& coder, std::uint64_t value, 
     contexts_.assign({before, hashOf({i, sameSoFar, usual}), hashOf({i, result & 0xFF})});
     for (const std::uint64_t context : contexts) contexts_.push_back(hashOf({context, before}));
     const std::array<Hint, 1> hints = {Hint{sameSoFar ? std::optional(usual) : std::nullopt, i}};
-    const std::array<std::size_t, 1> aspects = {i};
-    digits_.begin(contexts_, hints, aspects);
+    const std::array<std::size_t, 1> mixerContexts = {i};
+    digits_.begin(contexts_, hints, mixerContexts);
     result = result << 8 | coder.codeWith(digits_, static_cast<std::uint32_t>(value >> 8 * i & 0xFF));
   }
   previous_ = result;

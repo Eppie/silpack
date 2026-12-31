@@ -8,10 +8,10 @@
 #include <utility>
 
 #include "core/hash.h"
-#include "core/symbols/blended_symbol_model.h"
+#include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/symbol_model.h"
 #include "files/mozilla/guessed_number.h"
-#include "files/mozilla/object_file.h"
+#include "files/mozilla/ecoff_layout.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -426,18 +426,24 @@ struct CharsetCoder::Models {
   GuessedNumber firsts{{.guesses = 3, .contexts = 3}};
   GuessedNumber lasts{{.guesses = 4, .contexts = 3}};
   GuessedNumber targets{{.guesses = 3, .contexts = 2}};
-  BlendedSymbolModel kinds{{.bits = 2, .contexts = 5, .hints = 0, .aspects = {}, .tableBits = 14}};
-  std::array<BlendedSymbolModel, 2> values{
-      BlendedSymbolModel(
-          {.bits = 8, .contexts = kContexts, .hints = kGuesses, .aspects = {64, 64, 256}, .tableBits = 18}),
-      BlendedSymbolModel(
-          {.bits = 8, .contexts = kContexts, .hints = kGuesses, .aspects = {64, 64, 256}, .tableBits = 18})};
+  ContextMixingSymbolModel kinds{
+      {.bits = 2, .contexts = 5, .hints = 0, .mixerContextSizes = {}, .tableBits = 14}};
+  std::array<ContextMixingSymbolModel, 2> values{ContextMixingSymbolModel({.bits = 8,
+                                                                           .contexts = kContexts,
+                                                                           .hints = kGuesses,
+                                                                           .mixerContextSizes = {64, 64, 256},
+                                                                           .tableBits = 18}),
+                                                 ContextMixingSymbolModel({.bits = 8,
+                                                                           .contexts = kContexts,
+                                                                           .hints = kGuesses,
+                                                                           .mixerContextSizes = {64, 64, 256},
+                                                                           .tableBits = 18})};
   std::vector<std::unique_ptr<Relation>> relations;
 
   // Big5 and parts of CNS 11643 order many of the same characters alike,
   // but one has 157 positions per lead byte and the other 94. Work in
   // row-major indices and code the difference when that is more regular.
-  std::vector<uint16_t> bigFive;
+  std::vector<uint16_t> big5;
   static constexpr unsigned kSide = 94;
   static constexpr unsigned kGrid = kSide * kSide;
 
@@ -456,7 +462,7 @@ struct CharsetCoder::Models {
 
   uint16_t rotate(uint16_t code, uint16_t character, bool restore) const {
     if (!isGrid(code)) return code;
-    const unsigned shift = indexBig(bigFive[character]);
+    const unsigned shift = indexBig(big5[character]);
     const unsigned index = ((code >> 8) - 0x21u) * kSide + (code & 255u) - 0x21u;
     return gridCode((index + (restore ? shift : kGrid - shift)) % kGrid);
   }
@@ -471,7 +477,7 @@ struct CharsetCoder::Models {
         const auto code = table.list[r.target + c - r.first];
         if (!isGrid(code)) continue;
         ++total;
-        if (indexBig(bigFive[c]) == kGrid) continue;
+        if (indexBig(big5[c]) == kGrid) continue;
         const auto diff = rotate(code, static_cast<uint16_t>(c), false);
         const auto n = ++offsetCounts[((diff >> 8) - 0x21u) * kSide + (diff & 255u) - 0x21u];
         peak = std::max(peak, n);
@@ -481,12 +487,12 @@ struct CharsetCoder::Models {
   }
 
   void rememberSets(const Relation& relation) {
-    if (bigFive.empty()) {
+    if (big5.empty()) {
       unsigned valid = 0;
       for (unsigned c = 0x4e00; c <= 0x9fff; ++c) valid += indexBig(relation.forward[c]) != kGrid;
       const auto total = static_cast<unsigned>(
           std::ranges::count_if(relation.forward, [](auto value) { return value != kNothing; }));
-      if (valid >= 8192 && valid * 5 > total * 4) bigFive = relation.forward;
+      if (valid >= 8192 && valid * 5 > total * 4) big5 = relation.forward;
     }
     // An extension fills in the Hangul syllables absent from the base
     // encoding. Enumerate that complement in the standard 94-column grid.
@@ -678,7 +684,7 @@ uint16_t CharsetCoder::Models::codeValue(SymbolCoder& coder, uint16_t value, uin
 
   unsigned row = 0;
   if (differences) {
-    if (indexBig(bigFive[character]) != kGrid) row = bigFive[character] >> 8;
+    if (indexBig(big5[character]) != kGrid) row = big5[character] >> 8;
     const Latest recent[] = {rows[row], bands[row / 8]};
     for (unsigned i = 0; i < 2; ++i) {
       guesses[i] = {recent[i].value, recent[i].streak};
@@ -711,10 +717,10 @@ uint16_t CharsetCoder::Models::codeValue(SymbolCoder& coder, uint16_t value, uin
         hashOf({coded, high, holes & 0xFF}),
         differences ? hashOf({coded, row / 8, holes & 7}) : hashOf({coded, knownIn, holes & 7}),
         hashOf({coded, previous})};
-    const std::array<std::size_t, 3> aspects = {
+    const std::array<std::size_t, 3> mixerContexts = {
         hasGuess[0] ? std::min<uint32_t>(top[0]->streak, 31) * 2 + (expected == nothing) : 0, steps & 63,
         holes & 255};
-    values[part].begin(contexts, hints, aspects);
+    values[part].begin(contexts, hints, mixerContexts);
     coded = coded << 8 | coder.codeWith(values[part], part == 0 ? value >> 8 : value & 0xFFu);
   }
 
@@ -748,7 +754,7 @@ void CharsetCoder::Models::codeTable(SymbolCoder& coder, Table& table) {
   if (tryInverse(coder, table) || increasing(coder, table)) return;
   rows = {};
   bands = {};
-  differences = !bigFive.empty() && coder.codeEvenly(preferDifferences(table), 1);
+  differences = !big5.empty() && coder.codeEvenly(preferDifferences(table), 1);
   auto relation = std::make_unique<Relation>();
   Range last{.kind = Range::kKinds};
   std::size_t used = 0;  // of the list

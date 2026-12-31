@@ -5,7 +5,7 @@
 #include <cstddef>
 #include <string_view>
 
-#include "core/model/learned_chance.h"
+#include "core/model/adaptive_bit_probability.h"
 
 namespace silpack::webster {
 namespace {
@@ -24,18 +24,18 @@ void append(Bytes& bytes, std::string_view text) { bytes.insert(bytes.end(), tex
 class BreakModel {
  public:
   /// `end` is where the next word would end on the current line.
-  float chance(std::size_t end, std::size_t kind) {
+  float probability(std::size_t end, std::size_t kind) {
     end_ = end;
     const auto best = std::min_element(errors_.begin(), errors_.end());
     const auto width = kMinWidth + static_cast<std::size_t>(best - errors_.begin());
     const std::size_t excess = std::clamp(end + kFar, width, width + 2 * kFar) - width;
     const std::size_t doubt = *best < 0.05f ? 0 : *best < 0.5f ? 1 : *best < 1.5f ? 2 : 3;
-    chance_ = &chances_[(excess * 4 + doubt) * 8 + kind];
-    return chance_->p1();
+    probability_ = &probabilities_[(excess * 4 + doubt) * 8 + kind];
+    return probability_->p1();
   }
 
   void update(int bit) {
-    chance_->update(bit);
+    probability_->update(bit);
     for (std::size_t i = 0; i < kWidths; ++i) {
       const bool isRight = (end_ > kMinWidth + i) == (bit == 1);
       errors_[i] = errors_[i] * kFade + (isRight ? 0.0f : 1.0f);
@@ -49,8 +49,8 @@ class BreakModel {
   static constexpr float kFade = 0.99f;
 
   std::array<float, kWidths> errors_{};  // recent wrong predictions of each width
-  std::array<LearnedChance, (2 * kFar + 1) * 4 * 8> chances_{};
-  LearnedChance* chance_ = nullptr;
+  std::array<AdaptiveBitProbability, (2 * kFar + 1) * 4 * 8> probabilities_{};
+  AdaptiveBitProbability* probability_ = nullptr;
   std::size_t end_ = 0;
 };
 
@@ -100,9 +100,10 @@ Bytes codeLineBreaks(SymbolCoder& coder, ByteView joined, ByteView original) {
                                : following.starts_with("<row>")                                 ? 6
                                : following.starts_with("<hw>")                                  ? 7
                                                                                                 : 0;
-      const float chance = model.chance(text.size() - lineStart + (next - i), kind);
-      const int isBreak = coder.codeBit(text.size() < original.size() && original[text.size()] == '\r',
-                                        static_cast<Probability>(static_cast<double>(chance) * 4294967296.0));
+      const float probability = model.probability(text.size() - lineStart + (next - i), kind);
+      const int isBreak =
+          coder.codeBit(text.size() < original.size() && original[text.size()] == '\r',
+                        static_cast<BitProbability32>(static_cast<double>(probability) * 4294967296.0));
       model.update(isBreak);
       if (isBreak) {
         append(text, kLineBreak);

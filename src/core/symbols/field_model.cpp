@@ -6,7 +6,7 @@
 #include <utility>
 
 #include "core/hash.h"
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack {
 namespace {
@@ -18,12 +18,12 @@ constexpr float kNewSetFade = 500.0f;  // bits
 constexpr float kSecondRate = 0.002f;
 constexpr float kLastRate = 0.0002f;
 constexpr float kBias = 0.4f;
-constexpr float kMinGuessChance = 1e-5f;
-constexpr float kMinRefined = 1e-6f;
+constexpr float kMinGuessProbability = 1e-5f;
+constexpr float kMinApmProbability = 1e-6f;
 constexpr float kMinForecast = 1e-7f;
 constexpr float kMinProbability = 1.0f / (1 << 20);
 
-constexpr int kRefinerBits = 16;
+constexpr int kApmContextBits = 16;
 constexpr std::size_t kGuessInputs = 2;
 constexpr std::size_t kForecastInputs = 2;
 constexpr std::size_t kCorrectionInputs = 4;
@@ -38,9 +38,9 @@ std::size_t roundUp(std::size_t n) { return (n + Mixer::kLanes - 1) / Mixer::kLa
 
 FieldModel::FieldModel(Options options)
     : options_(std::move(options)),
-      refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
+      apms_(kApmCount, AdaptiveProbabilityMap(std::size_t{1} << kApmContextBits)),
       opinions_(Mixer::kLanes),
-      lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)) {
+      lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kApmCount)) {
   if (options_.usesForecast || options_.scorer) calibration_.emplace(4);
   if (options_.correctForecast) correction_.emplace(kCorrectionBits, kCorrectionRate);
 }
@@ -49,7 +49,7 @@ void FieldModel::allocate(const Situation& situation) {
   const std::size_t contexts = situation.contexts.size();
   const std::size_t guesses = situation.guesses.size();
   for (std::size_t i = 0; i < contexts; ++i) contexts_.emplace_back(false, options_.tableBits);
-  guessChances_.resize(guesses * Guess::kSituations * 8 * 2);
+  guessProbabilities_.resize(guesses * Guess::kSituations * 8 * 2);
   guesses_.resize(guesses);
   usedGuesses_.resize(guesses);
 
@@ -120,14 +120,14 @@ void FieldModel::begin(const Situation& situation, std::span<const float> foreca
   predict();
 }
 
-Probability FieldModel::p1() const {
-  return static_cast<Probability>(static_cast<double>(p_) * 4294967296.0);
+BitProbability32 FieldModel::p1() const {
+  return static_cast<BitProbability32>(static_cast<double>(p_) * 4294967296.0);
 }
 
 std::size_t FieldModel::mixTime() const { return mixers_.size() * inputs_.size() / 40; }
 
 std::size_t FieldModel::correctionTime() const {
-  return correction_ ? correction_->groups() * LogitCorrection::kGroupTime : 0;
+  return correction_ ? correction_->groups() * LogOddsCorrection::kGroupTime : 0;
 }
 
 void FieldModel::predict() {
@@ -142,11 +142,11 @@ void FieldModel::predict() {
     const std::uint32_t value = static_cast<std::uint32_t>(guesses_[i].value) | 1u << options_.bits;
     if (value >> bitsLeft != partial_) continue;
     const std::size_t bit = value >> (bitsLeft - 1) & 1;
-    usedGuesses_[i] = &guessChances_[((i * Guess::kSituations + guesses_[i].situation) * 8 +
-                                      static_cast<std::size_t>(bitsSeen_)) *
-                                         2 +
-                                     bit];
-    next[0] = logit(usedGuesses_[i]->p1());
+    usedGuesses_[i] = &guessProbabilities_[((i * Guess::kSituations + guesses_[i].situation) * 8 +
+                                            static_cast<std::size_t>(bitsSeen_)) *
+                                               2 +
+                                           bit];
+    next[0] = stretch(usedGuesses_[i]->p1());
     next[1] = (usedGuesses_[i]->p1() - 0.5f) * 2.0f;
   }
 
@@ -183,23 +183,23 @@ void FieldModel::predict() {
       (secondMixers_[0].mix(results_, partial_) + secondMixers_[1].mix(results_, sets_[0] * 8 + position)) *
       0.5f;
 
-  const std::array<std::size_t, kRefiners> situations = {
+  const std::array<std::size_t, kApmCount> apmIndices = {
       partial_,
-      hashOf({mainContexts_[0], partial_}) >> (64 - kRefinerBits),
-      hashOf({mainContexts_[1], partial_, 1}) >> (64 - kRefinerBits),
+      hashOf({mainContexts_[0], partial_}) >> (64 - kApmContextBits),
+      hashOf({mainContexts_[1], partial_, 1}) >> (64 - kApmContextBits),
   };
   opinions_[0] = blend;
-  for (std::size_t i = 0; i < kRefiners; ++i) {
-    opinions_[i + 1] =
-        logit(std::clamp(refiners_[i].refine(blend, situations[i]), kMinRefined, 1.0f - kMinRefined));
+  for (std::size_t i = 0; i < kApmCount; ++i) {
+    opinions_[i + 1] = stretch(
+        std::clamp(apms_[i].predict(blend, apmIndices[i]), kMinApmProbability, 1.0f - kMinApmProbability));
   }
-  p_ = std::clamp(logistic(lastMixer_.mix(opinions_, partial_)), kMinProbability, 1.0f - kMinProbability);
+  p_ = std::clamp(squash(lastMixer_.mix(opinions_, partial_)), kMinProbability, 1.0f - kMinProbability);
   if (calibration_) {
     const auto n = contexts_.size() * ContextPredictor::kInputs;
     calibration_->begin(p_, partial_, sets_[sets_.size() - 2], sets_.back(), std::span(inputs_).first(n),
                         results_);
     if (options_.usesForecast && !forecast_.empty()) {
-      const float mass = forecastTree_.startingWith(partial_);
+      const float mass = forecastTree_.prefixMass(partial_);
       calibration_->consider(predictions[0], mass, highest_);
       if (options_.correctForecast) calibration_->consider(predictions[4], mass, highest_);
     }
@@ -212,8 +212,8 @@ void FieldModel::predict() {
       for (std::size_t i = 0; i < features; ++i) agreement += scorer[2 * i];
       const float odds = scorer[features * 2];
       const float uncertainty = 1 / (1 + std::abs(agreement));
-      calibration_->consider(odds, uncertainty, logistic(std::abs(odds)));
-      calibration_->consider(agreement * 0.1f, uncertainty, logistic(std::abs(odds)));
+      calibration_->consider(odds, uncertainty, squash(std::abs(odds)));
+      calibration_->consider(agreement * 0.1f, uncertainty, squash(std::abs(odds)));
     }
     p_ = std::clamp(calibration_->prediction(), kMinProbability, 1.0f - kMinProbability);
   }
@@ -222,8 +222,8 @@ void FieldModel::predict() {
 void FieldModel::readForecast(float* inputs) const {
   inputs[0] = inputs[1] = 0.0f;
   if (forecast_.empty()) return;
-  const float zeros = kMinForecast + forecastTree_.startingWith(partial_ * 2);
-  const float ones = kMinForecast + forecastTree_.startingWith(partial_ * 2 + 1);
+  const float zeros = kMinForecast + forecastTree_.prefixMass(partial_ * 2);
+  const float ones = kMinForecast + forecastTree_.prefixMass(partial_ * 2 + 1);
   inputs[0] = naturalLog(ones / zeros);
   inputs[1] = (ones / (ones + zeros) - 0.5f) * 2.0f;
 }
@@ -235,18 +235,18 @@ void FieldModel::correctForecast(float* inputs) {
   float sum = 0.7f * inputs[0];
   sum += correction_->sum();
   inputs[2] = std::clamp(sum, -12.0f, 12.0f);
-  corrected_ = logistic(inputs[2]);
+  corrected_ = squash(inputs[2]);
   inputs[3] = corrected_ * 2.0f - 1.0f;
 }
 
 void FieldModel::update(int bit) {
-  float feedback = 0.0f, combined = 0.5f, rate = kRate;
+  float feedbackFraction = 0.0f, combined = 0.5f, rate = kRate;
   if (calibration_) {
     calibration_->learn(bit, p_);
     // Only fields with a forecast or candidate scores use this adjustment.
     // Let the error from their joint prediction guide half of each update.
-    feedback = 0.5f;
-    combined = logistic(opinions_[0]);
+    feedbackFraction = 0.5f;
+    combined = squash(opinions_[0]);
     rate *= Mixer::inputScale(inputs_);
   }
   partial_ = partial_ << 1 | static_cast<std::uint32_t>(bit);
@@ -262,7 +262,7 @@ void FieldModel::update(int bit) {
     for (std::size_t i = some.begin; i < some.end; ++i) {
       const auto trained = static_cast<float>(mixers_[i].timesTrained());
       const float step = rate * (1.0f + kNewSetBoost / (1.0f + trained / kNewSetFade));
-      mixers_[i].update(inputs_, bit, step, feedback, combined);
+      mixers_[i].update(inputs_, bit, step, feedbackFraction, combined);
       if (!ends) mixers_[i].prefetch(bitSlot(sets_[i]));
     }
     const Range contexts = ContextPredictor::shareOfAll(contexts_.size(), share, shares);
@@ -288,10 +288,10 @@ void FieldModel::update(int bit) {
 /// What takes little time.
 void FieldModel::updateOthers(int bit) {
   for (Mixer& mixer : secondMixers_) mixer.update(results_, bit, kSecondRate);
-  for (Refiner& refiner : refiners_) refiner.update(bit);
+  for (AdaptiveProbabilityMap& apm : apms_) apm.update(bit);
   lastMixer_.update(opinions_, bit, kLastRate);
-  for (LearnedChance* const chance : usedGuesses_) {
-    if (chance) chance->update(bit, kMinGuessChance);
+  for (AdaptiveBitProbability* const probability : usedGuesses_) {
+    if (probability) probability->update(bit, kMinGuessProbability);
   }
 }
 

@@ -5,9 +5,9 @@
 #include <span>
 #include <vector>
 
-#include "core/coding/predictor.h"
+#include "core/coding/bit_predictor.h"
 #include "core/model/mixer.h"
-#include "core/model/refiner.h"
+#include "core/model/adaptive_probability_map.h"
 
 namespace silpack::mr {
 
@@ -27,13 +27,15 @@ class SplitModel {
 
   explicit SplitModel(std::size_t opinions);
 
-  /// For the caller to fill in: the logits.
+  /// The caller fills in the log-odds for each split prediction.
   std::span<float> opinions() { return std::span(inputs_).first(opinions_); }
   void begin(const Situation& situation);
 
   // The interface that SymbolCoder expects.
   int bits() const { return 1; }
-  Probability p1() const { return static_cast<Probability>(static_cast<double>(p_) * 4294967296.0); }
+  BitProbability32 p1() const {
+    return static_cast<BitProbability32>(static_cast<double>(p_) * 4294967296.0);
+  }
   void update(int bit);
 
  private:
@@ -42,7 +44,7 @@ class SplitModel {
   std::array<Mixer, 3> mixers_;  // by node; by node and error level; by node and brightness
   std::array<float, Mixer::kLanes> results_{};
   Mixer lastMixer_;
-  Refiner refiner_;
+  AdaptiveProbabilityMap apm_;
   float p_ = 0.5f;
 };
 

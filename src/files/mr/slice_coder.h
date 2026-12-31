@@ -10,7 +10,7 @@
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
 #include "files/mr/dicom.h"
-#include "files/mr/error_shape.h"
+#include "files/mr/residual_histogram.h"
 #include "files/mr/local_least_squares.h"
 #include "files/mr/noise_network.h"
 #include "files/mr/pixel_network.h"
@@ -40,7 +40,7 @@ class SliceCoder {
     void beginSlice();
 
     /// Takes the forecast for a pixel, and works out how far off it may be.
-    const Forecast& note(float value, std::size_t y, std::size_t x);
+    const PixelForecast& note(float value, std::size_t y, std::size_t x);
     /// The chance of a pixel less than `value`, according to the forecast.
     float below(std::uint32_t value) const;
     void learn(float pixel, std::size_t y, std::size_t x);
@@ -51,8 +51,8 @@ class SliceCoder {
 
     std::size_t stride_;
     std::vector<float> errors_;       // of the last rows
-    std::vector<ErrorShape> shapes_;  // by error level
-    Forecast forecast_;
+    std::vector<ResidualHistogram> shapes_;  // by error level
+    PixelForecast forecast_;
     std::size_t level_ = 0;
   };
 
@@ -62,7 +62,7 @@ class SliceCoder {
     float belowSplit = 0.0f;
     float belowHigh = 1.0f;
 
-    float logit() const;
+    float splitLogOdds() const;
     void narrow(int bit) { (bit ? belowLow : belowHigh) = belowSplit; }
   };
 
@@ -84,7 +84,7 @@ class SliceCoder {
   WaveForecaster waves_;
   std::vector<LocalLeastSquares> fits_;
   std::vector<Record> records_;      // of the wave forecasts, then of the fits
-  std::vector<Forecast> forecasts_;  // the same
+  std::vector<PixelForecast> forecasts_;  // the same
   NoiseNetwork noise_;
   PixelNetwork network_;
   std::vector<Range> ranges_;  // by forecast, then that of the network

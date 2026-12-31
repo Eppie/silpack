@@ -49,7 +49,7 @@ void DictionaryModel::continueFrom(DictionaryModel& other) {
   lexicon_ = other.lexicon_;
   derivatives_ = other.derivatives_;
   state_.continueFrom(other.state_);
-  topic_ = other.topic_;
+  cooccurrence_ = other.cooccurrence_;
   roles_.continueFrom(other.roles_);
   grammar_ = other.grammar_;
   bytes_.continueFrom(other.bytes_);
@@ -68,7 +68,7 @@ void DictionaryModel::next(std::uint8_t byte) {
   grammar_.next(byte, state_, roles_);
   lexicon_.next(byte, state_);
   derivatives_.next(byte, state_);
-  topic_.next(byte, state_);
+  cooccurrence_.next(byte, state_);
   assistant_.together([&] { bytes_.next(byte, state_); }, [&] { words_.next(byte, state_); });
 }
 
@@ -126,8 +126,9 @@ std::vector<Context> DictionaryModel::contexts() const {
   });
   contexts.push_back({"forecast and place",
                       [this] { return hashOf({bytes_.favorite(), bytes_.confidence(), state_.place()}); }});
-  contexts.push_back(
-      {"related word", [this] { return hashOf({topic_.favorite(), topic_.support(), state_.place()}); }});
+  contexts.push_back({"related word", [this] {
+                        return hashOf({cooccurrence_.favorite(), cooccurrence_.support(), state_.place()});
+                      }});
   const auto& w = state_.words();
   contexts.push_back(
       {"roles of two words", [this, &w] { return hashOf({roles_.recent(2), w.current(), 1}); }, true});
@@ -140,10 +141,10 @@ std::vector<Context> DictionaryModel::contexts() const {
   return contexts;
 }
 
-std::vector<Context> DictionaryModel::refinerContexts() const {
+std::vector<Context> DictionaryModel::apmContexts() const {
   const EnglishWords& words = state_.words();
   return {
-      {"related word", [this] { return hashOf({topic_.favorite(), topic_.support()}); }},
+      {"related word", [this] { return hashOf({cooccurrence_.favorite(), cooccurrence_.support()}); }},
       {"favorite of the word network", [this] { return hashOf({words_.favorite(), words_.confidence()}); }},
       {"favorite of the byte network", [this] { return hashOf({bytes_.favorite(), bytes_.confidence()}); }},
       {"word so far, word before", [&] { return hashOf({words.current(), words.previous(1)}); }},
@@ -151,8 +152,8 @@ std::vector<Context> DictionaryModel::refinerContexts() const {
   };
 }
 
-std::vector<Aspect> DictionaryModel::aspects() const {
-  using Detail = Aspect::Detail;
+std::vector<MixerContext> DictionaryModel::firstLayerMixerContexts() const {
+  using Detail = MixerContext::Detail;
   const EnglishWords& words = state_.words();
   return {
       {"role of the last word", WordRoles::kRoles, [this] { return roles_.role(1); }},
@@ -191,18 +192,19 @@ std::vector<Aspect> DictionaryModel::aspects() const {
   };
 }
 
-std::vector<Aspect> DictionaryModel::mainAspects() const {
+std::vector<MixerContext> DictionaryModel::secondLayerMixerContexts() const {
   return {
       {"confidence of the word network", 8, [this] { return words_.confidence(); },
-       Aspect::Detail::kBitsSoFar},
+       MixerContext::Detail::kBitsSoFar},
       {"confidence of the byte network", 8, [this] { return bytes_.confidence(); },
-       Aspect::Detail::kBitsSoFar},
+       MixerContext::Detail::kBitsSoFar},
       {"element, bits so far", kElements + 1, [&] { return static_cast<std::size_t>(state_.element()); },
-       Aspect::Detail::kBitsSoFar},
+       MixerContext::Detail::kBitsSoFar},
       {"length of the word", 16, [&] { return std::min<std::size_t>(state_.words().length(), 15); }},
       {"role of the last word", WordRoles::kRoles, [this] { return roles_.role(1); }},
       {"place", EntryState::kPlaces, [&] { return state_.place(); }},
-      {"word so far", 4096, [&] { return toBits(state_.words().current(), 12); }, Aspect::Detail::kNone},
+      {"word so far", 4096, [&] { return toBits(state_.words().current(), 12); },
+       MixerContext::Detail::kNone},
   };
 }
 

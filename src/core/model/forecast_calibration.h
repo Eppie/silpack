@@ -10,7 +10,7 @@
 #include <span>
 #include <vector>
 
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack {
 
@@ -33,7 +33,7 @@ class ForecastCalibration {
     }
     original_ = probability;
     sign_ = probability > 0.5f ? 1.0f : -1.0f;
-    strength_ = sign_ * logit(probability);
+    strength_ = sign_ * stretch(probability);
     const auto level = static_cast<std::size_t>(std::min(31.0f, strength_ * 2));
     confidence_ = level / 3;
     if (prefix == 1) {
@@ -71,10 +71,10 @@ class ForecastCalibration {
 
   float prediction() {
     const auto odds = sign_ * std::clamp(strength_ + correction_, -15.0f, 15.0f);
-    const float base = logistic(odds);
+    const float base = squash(odds);
     if (!role_) return base;
     beforeRole_ = base;
-    return refine(odds);
+    return applyRoleCorrection(odds);
   }
 
   void learn(int bit, float prediction) {
@@ -106,8 +106,8 @@ class ForecastCalibration {
   static constexpr std::size_t kPadding = 16;
   static constexpr std::size_t kBins = 4096 + kPadding;
   static std::size_t bin(float value) { return static_cast<std::size_t>(std::clamp(value, 0.0f, 31.0f)); }
-  static std::size_t surprise(float chance) {
-    const auto exponent = std::bit_cast<std::uint32_t>(std::clamp(chance, 0.0f, 1.0f)) >> 23;
+  static std::size_t surprise(float probability) {
+    const auto exponent = std::bit_cast<std::uint32_t>(std::clamp(probability, 0.0f, 1.0f)) >> 23;
     return std::min(15u, 127u - exponent);
   }
 
@@ -133,7 +133,7 @@ class ForecastCalibration {
   // Different forecasts help choose a word, spell it and select its number.
   // Measure how useful each disagreement with the original prediction has
   // been in the current role. Train the underlying calibration independently.
-  float refine(float odds) {
+  float applyRoleCorrection(float odds) {
     constexpr std::size_t width = 8 * 256 + kPadding;
     if (terms_.empty()) {
       terms_.resize(3 + 5 * opinions_.size());
@@ -161,7 +161,7 @@ class ForecastCalibration {
       term(last_, difference);
       term(role * 256 + prefix_, difference);
     }
-    return logistic(std::clamp(result, -15.f, 15.f));
+    return squash(std::clamp(result, -15.f, 15.f));
   }
   struct Opinion {
     float odds;

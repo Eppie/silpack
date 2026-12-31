@@ -11,7 +11,7 @@
 #include <type_traits>
 #include <vector>
 
-#include "core/model/blended_predictor.h"
+#include "core/model/context_mixing_predictor.h"
 #include "core/parallel.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
@@ -92,7 +92,7 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input, cons
   }
   if (!length) return result;
   progress::Stream progress(length, std::size_t{0});
-  BlendedPredictor predictor{makeModel<HeadingModel>};
+  ContextMixingPredictor predictor{makeModel<HeadingModel>};
   const auto& model = static_cast<const HeadingModel&>(predictor.model());
   HeadingOrder order;
   bool begin = true;
@@ -188,7 +188,7 @@ class Sections {
         if (supplied && cursor.offset >= spelling.size()) throw std::invalid_argument("missing headword");
         std::uint8_t byte = 0;
         for (int bit = 7; bit >= 0; --bit) {
-          const Probability base = predictor.p1();
+          const BitProbability32 base = predictor.p1();
           const auto token = std::midpoint(base, correction.predict(base));
           const auto p = supplied ? token : structure.predict(token);
           int value;
@@ -213,7 +213,7 @@ class Sections {
     }
 
     Coder coder;
-    BlendedPredictor predictor;
+    ContextMixingPredictor predictor;
     DictionaryModel& dictionary;
     Headings::Cursor cursor;
     const std::size_t origin;
@@ -237,7 +237,7 @@ class Sections {
   void codeRest(std::size_t i) {
     if (i > 0) create(i);
     if (!finishedBlock()) return;
-    if (i == 0) BlendedPredictor::share(predictors_);
+    if (i == 0) ContextMixingPredictor::share(predictors_);
     if (!finishedBlock()) return;
     Section& section = *sections_[i];
     DictionaryModel& dictionary = section.dictionary;
@@ -259,8 +259,8 @@ class Sections {
         if (!finishedBlock()) return;
         // Each worker publishes a disjoint set of contexts, visiting the
         // sections in file order. Each imports associations learned elsewhere.
-        SequenceNetwork::synchronize(spelling_, i, count_);
-        SequenceNetwork::synchronize(lexical_, i, count_);
+        GruPredictor::averageParameters(spelling_, i, count_);
+        GruPredictor::averageParameters(lexical_, i, count_);
         for (auto* other : predictors_) other->publish(i, count_);
         for (const auto& other : sections_) dictionary.import(other->dictionary);
         if (!finishedBlock()) return;
@@ -282,8 +282,8 @@ class Sections {
   std::barrier<> gate_;
   std::atomic<bool> failed_ = false;
   std::vector<std::unique_ptr<Section>> sections_;
-  std::vector<BlendedPredictor*> predictors_;
-  std::vector<SequenceNetwork*> spelling_, lexical_;
+  std::vector<ContextMixingPredictor*> predictors_;
+  std::vector<GruPredictor*> spelling_, lexical_;
   progress::Stream& progress_;
 };
 

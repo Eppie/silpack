@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "core/coding/predictor.h"
-#include "core/model/logistic.h"
+#include "core/coding/bit_predictor.h"
+#include "core/model/stretch_squash.h"
 #include "files/webster/markup_codes.h"
 
 namespace silpack::webster {
@@ -87,11 +87,11 @@ class HeadingOrder {
       tree_[256 + c] = {p[i], eligible, higher, hazard, copy ? 1.f : 0.f, permitted ? 1.f : 0.f};
     }
   }
-  Probability predict(Probability base, unsigned prefix, unsigned bit) {
+  BitProbability32 predict(BitProbability32 base, unsigned prefix, unsigned bit) {
     used_ = 0;
     if (base < 429497u || base > 4294537799u) return base;
     const float x = float(double(base) / 4294967296.);
-    auto odds = logit(x);
+    auto odds = stretch(x);
     unsigned strength = std::min(7u, unsigned(std::abs(odds)));
     float correction = 0;
     auto add = [&](unsigned v, float f) {
@@ -120,8 +120,8 @@ class HeadingOrder {
       signal(4, vote(l.move, r.move));
       signal(5, vote(l.hazard, r.hazard) - vote(l.move, r.move));
     }
-    prediction_ = logistic(std::clamp(odds + correction, -15.f, 15.f));
-    return Probability(prediction_ * 4294967296.);
+    prediction_ = squash(std::clamp(odds + correction, -15.f, 15.f));
+    return BitProbability32(prediction_ * 4294967296.);
   }
   void learn(int bit) {
     for (unsigned j = 0; j < used_; ++j) {

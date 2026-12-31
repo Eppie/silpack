@@ -6,7 +6,7 @@
 namespace silpack {
 namespace {
 
-using Detail = Aspect::Detail;
+using Detail = MixerContext::Detail;
 
 constexpr float kNewSetFade = 5000.0f;  // bits
 
@@ -37,12 +37,12 @@ std::size_t detailValue(Detail detail, const BitPosition& at) {
 
 }  // namespace
 
-MixerLayer::MixerLayer(std::vector<Aspect> aspects, std::size_t inputs, float initialWeight)
-    : aspects_(std::move(aspects)),
-      values_(aspects_.size()),
-      results_((aspects_.size() + Mixer::kLanes - 1) / Mixer::kLanes * Mixer::kLanes) {
-  for (const Aspect& aspect : aspects_) {
-    mixers_.emplace_back(inputs, aspect.count * detailCount(aspect.detail), initialWeight);
+MixerLayer::MixerLayer(std::vector<MixerContext> mixerContexts, std::size_t inputs, float initialWeight)
+    : mixerContexts_(std::move(mixerContexts)),
+      values_(mixerContexts_.size()),
+      results_((mixerContexts_.size() + Mixer::kLanes - 1) / Mixer::kLanes * Mixer::kLanes) {
+  for (const MixerContext& mixerContext : mixerContexts_) {
+    mixers_.emplace_back(inputs, mixerContext.count * detailCount(mixerContext.detail), initialWeight);
   }
 }
 
@@ -94,11 +94,11 @@ void MixerLayer::publish(std::size_t worker, std::size_t workers) {
 }
 
 void MixerLayer::beginByte() {
-  for (std::size_t i = 0; i < aspects_.size(); ++i) values_[i] = aspects_[i].value();
+  for (std::size_t i = 0; i < mixerContexts_.size(); ++i) values_[i] = mixerContexts_[i].value();
 }
 
 std::size_t MixerLayer::setOf(std::size_t mixer, const BitPosition& at) const {
-  const auto detail = aspects_[mixer].detail;
+  const auto detail = mixerContexts_[mixer].detail;
   return values_[mixer] * detailCount(detail) + detailValue(detail, at);
 }
 
@@ -112,7 +112,7 @@ void MixerLayer::update(std::span<const float> inputs, int bit, float learningRa
     const auto trained = static_cast<float>(mixer.timesTrained());
     const float slower = training.late + (1.0f - training.late) * training.halfway / (training.halfway + trained);
     const float rate = learningRate * slower * (1.0f + newSetBoost / (1.0f + trained / kNewSetFade));
-    mixer.update(inputs, bit, rate, training.feedback, training.combined);
+    mixer.update(inputs, bit, rate, training.feedbackFraction, training.combined);
   }
 }
 

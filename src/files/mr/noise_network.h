@@ -21,7 +21,7 @@ class NoiseNetwork {
  public:
   /// The number of values that it tells apart. The last one stands for all higher ones too.
   static constexpr std::size_t kValues = 48;
-  using Chances = std::array<float, kValues>;
+  using Probabilities = std::array<float, kValues>;
 
   /// Practices for a scan with this many slices, of `width` pixels wide. With `lessons` around
   /// 15,000, this takes a minute or two.
@@ -30,7 +30,7 @@ class NoiseNetwork {
   /// Looks at the pixels before the one at `at`. To be called for all pixels of a slice, in order.
   void visit(const float* at, std::size_t y, std::size_t x, const Origin& origin);
   /// How likely each value is for the pixel of the last visit. This takes a while the first time.
-  const Chances& expect();
+  const Probabilities& expect();
 
  private:
   // The states of all pixels in a part of an image, with a border of zeros.
@@ -52,8 +52,8 @@ class NoiseNetwork {
 
   void practice(const Placement& placement, std::size_t slices, std::size_t lessons);
   /// Works out how the weights should change to predict the pixels of these tiles better.
-  void study(std::span<Tile> tiles, std::span<const std::ptrdiff_t> offsets, Trainer::Gradients& gradients,
-             WorkerPool& workers) const;
+  void study(std::span<Tile> tiles, std::span<const std::ptrdiff_t> offsets,
+             AdamWTrainer::Gradients& gradients, WorkerPool& workers) const;
   // What it consists of, for a part of a tile that begins at pixel `first`.
   void takeStep(Tile& tile, std::size_t step, std::size_t first) const;
   void compare(Tile& tile, std::size_t first) const;
@@ -75,7 +75,7 @@ class NoiseNetwork {
   std::vector<std::size_t> ready_;
   std::size_t x_ = 0;
   std::size_t y_ = 0;
-  Chances chances_{};
+  Probabilities probabilities_{};
   bool isExpected_ = false;  // whether these are for the last visit
 };
 

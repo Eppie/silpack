@@ -332,7 +332,7 @@ std::optional<Screenshot> Finder::find() {
 
   // Find out roughly where the samples are.
   constexpr int kHalf = Axis::kUnit / 2;
-  solver_.setEffort(12);
+  solver_.setBeamWidth(12);
   chooseSections();
   cost_ = costOfSections();
   for (const Direction direction : {across_, down_, across_}) scan(direction, -kHalf, kHalf, 25000);
@@ -349,7 +349,7 @@ std::optional<Screenshot> Finder::find() {
   addColors(std::max<size_t>(7, flat.size() + 2), 6);
 
   // Then more precisely, looking at a few sections only.
-  solver_.setEffort(24);
+  solver_.setBeamWidth(24);
   chooseSections();
   const auto trySections = [&] { return costOfSections(); };
   cost_ = trySections();
@@ -357,7 +357,7 @@ std::optional<Screenshot> Finder::find() {
 
   // Now it should be clear which colors there are.
   screenshot_.palette = flat;
-  solver_.setEffort(40);
+  solver_.setBeamWidth(40);
   solveAll();
   addColors(12, 10);
   startOver();
@@ -370,7 +370,7 @@ std::optional<Screenshot> Finder::find() {
   startOver();
   addColors(12, 5);
   dropColors();
-  solver_.setEffort(100);
+  solver_.setBeamWidth(100);
   startOver();
   if (shareOfWrong(true) > 0.5) return std::nullopt;
   return screenshot_;
@@ -391,7 +391,7 @@ std::optional<Screenshot> Finder::tryAlternate() {
     return std::nullopt;
   screenshot_.palette = shades;
   screenshot_.resizeFor(width_, height_);
-  solver_.setEffort(18);
+  solver_.setBeamWidth(18);
   solver_.solve(screenshot_);
   solver_.ignoreHopeless(screenshot_);
   solver_.improve(screenshot_, 1);

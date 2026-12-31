@@ -34,14 +34,14 @@ bool endsWithFont(std::string_view text) {
 
 }  // namespace
 
-std::string NumberShortener::convert(std::string_view line, bool restores) {
+std::string PdfNumberTransform::convert(std::string_view line, bool restores) {
   if (line.find(" 0 R") != std::string_view::npos || line.find(" 0 obj") != std::string_view::npos) {
-    return convertReferences(line, restores);
+    return transformReferenceDeltas(line, restores);
   }
   return convertPageNumber(line, restores);
 }
 
-std::string NumberShortener::convertReferences(std::string_view line, bool restores) {
+std::string PdfNumberTransform::transformReferenceDeltas(std::string_view line, bool restores) {
   std::string result;
   while (!line.empty()) {
     const bool isStart = result.empty() || result.back() == ' ' || result.back() == '[';
@@ -65,7 +65,7 @@ std::string NumberShortener::convertReferences(std::string_view line, bool resto
   return result;
 }
 
-std::string NumberShortener::convertPageNumber(std::string_view line, bool restores) {
+std::string PdfNumberTransform::convertPageNumber(std::string_view line, bool restores) {
   constexpr std::string_view kStart = "[(", kEnd = ")]TJ", kNext = "=";
   std::string result;
   while (true) {
@@ -87,10 +87,10 @@ std::string NumberShortener::convertPageNumber(std::string_view line, bool resto
   }
 }
 
-void PositionFollower::next(std::string_view line, std::size_t position) {
+void XrefOffsetPredictor::next(std::string_view line, std::size_t position) {
   constexpr std::size_t kEntrySize = 20;
   if (line == "xref\n") {
-    tablePosition_ = position;
+    xrefOffset_ = position;
     place_ = Place::kTableStart;
   } else if (line == "startxref\n") {
     place_ = Place::kTableReference;
@@ -107,8 +107,8 @@ void PositionFollower::next(std::string_view line, std::size_t position) {
   }
 }
 
-std::string PositionFollower::expected() const {
-  if (place_ == Place::kTableReference) return std::to_string(tablePosition_) + '\n';
+std::string XrefOffsetPredictor::expected() const {
+  if (place_ == Place::kTableReference) return std::to_string(xrefOffset_) + '\n';
   if (place_ != Place::kTable) return "";
   const auto found = objects_.find(entry_);
   if (found == objects_.end()) return "";

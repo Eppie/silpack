@@ -31,7 +31,7 @@ add_library(silpack_core
   src/core/contexts/english_contexts.cpp
   src/core/contexts/shared_contexts.cpp
   src/core/contexts/tar_contexts.cpp
-  src/core/contexts/text_contexts.cpp
+  src/core/contexts/plain_text_contexts.cpp
   src/core/deflate/deflate.cpp
   src/core/gif/gif.cpp
   src/core/input/english_words.cpp
@@ -41,35 +41,35 @@ add_library(silpack_core
   src/core/input/tar_state.cpp
   src/core/input/word_state.cpp
   src/core/memory.cpp
-  src/core/model/blended_predictor.cpp
+  src/core/model/context_mixing_predictor.cpp
   src/core/model/byte_network.cpp
   src/core/model/context_predictor.cpp
   src/core/model/dense_layer.cpp
-  src/core/model/logit_correction.cpp
+  src/core/model/log_odds_correction.cpp
   src/core/model/match_model.cpp
   src/core/model/mixer.cpp
   src/core/model/mixer_layer.cpp
-  src/core/model/neural_net.cpp
-  src/core/model/sequence_network.cpp
+  src/core/model/dense_network.cpp
+  src/core/model/gru_predictor.cpp
   src/core/progress.cpp
   src/core/parallel.cpp
   src/core/team.cpp
-  src/core/symbols/blended_symbol_model.cpp
+  src/core/symbols/context_mixing_symbol_model.cpp
   src/core/symbols/candidate_scorer.cpp
   src/core/symbols/field_model.cpp
   src/core/symbols/value_history.cpp
-  src/core/symbols/guided_model.cpp
+  src/core/symbols/cdf_symbol_model.cpp
   src/core/symbols/number_model.cpp
   src/core/symbols/symbol_model.cpp
-  src/core/text/code_state.cpp
+  src/core/text/source_code_state.cpp
   src/core/text/markup_state.cpp
   src/core/text/pdf_page.cpp
-  src/core/text/text_contexts.cpp
+  src/core/text/structured_text_contexts.cpp
   src/core/text/text_state.cpp
   src/core/x86/instruction.cpp
 )
 target_include_directories(silpack_core PUBLIC src)
-option(SILPACK_SME "Use Arm SME for supported dense layers on Apple silicon" OFF)
+option(SILPACK_SME "Use Arm SME for dense layers and recurrent gradients on Apple silicon" OFF)
 if(SILPACK_SME)
   target_compile_definitions(silpack_core PRIVATE SILPACK_SME=1)
 endif()
@@ -94,9 +94,9 @@ add_library(silpack_files
   src/files/dickens/word_cache.cpp
   src/files/mozilla/branches.cpp
   src/files/mozilla/charset_tables.cpp
-  src/files/mozilla/code_coder.cpp
+  src/files/mozilla/alpha_instruction_coder.cpp
   src/files/mozilla/gif.cpp
-  src/files/mozilla/global_slots.cpp
+  src/files/mozilla/got_reference_model.cpp
   src/files/mozilla/guessed_number.cpp
   src/files/mozilla/identifier_forecast.cpp
   src/files/mozilla/instruction_forecast.cpp
@@ -108,19 +108,19 @@ add_library(silpack_files
   src/files/mozilla/mozilla_format.cpp
   src/files/mozilla/name_model.cpp
   src/files/mozilla/object_coder.cpp
-  src/files/mozilla/object_file.cpp
-  src/files/mozilla/package.cpp
-  src/files/mozilla/picture_coder.cpp
+  src/files/mozilla/ecoff_layout.cpp
+  src/files/mozilla/mozilla_package.cpp
+  src/files/mozilla/palette_pixel_coder.cpp
   src/files/mozilla/png.cpp
-  src/files/mozilla/record_coder.cpp
+  src/files/mozilla/ecoff_record_coder.cpp
   src/files/mozilla/register_forecast.cpp
   src/files/mozilla/relocation_coder.cpp
-  src/files/mozilla/text_model.cpp
+  src/files/mozilla/mozilla_text_model.cpp
   src/files/mozilla/training_examples.cpp
   src/files/mozilla/type_library.cpp
   src/files/mozilla/zip.cpp
   src/files/mr/dicom.cpp
-  src/files/mr/error_shape.cpp
+  src/files/mr/residual_histogram.cpp
   src/files/mr/local_least_squares.cpp
   src/files/mr/logistic_mixture.cpp
   src/files/mr/mr_format.cpp
@@ -131,20 +131,20 @@ add_library(silpack_files
   src/files/mr/slice_coder.cpp
   src/files/mr/split_model.cpp
   src/files/mr/wave_forecaster.cpp
-  src/files/nci/layout_coder.cpp
+  src/files/nci/molecule_layout_coder.cpp
   src/files/nci/molecule.cpp
   src/files/nci/molecule_coder.cpp
   src/files/nci/nci_format.cpp
-  src/files/nci/skeleton.cpp
+  src/files/nci/heavy_atom_graph.cpp
   src/files/nci/smiles_coder.cpp
   src/files/nci/structure_hash.cpp
   src/files/ooffice/address_book.cpp
   src/files/ooffice/call_coder.cpp
   src/files/ooffice/call_memory.cpp
-  src/files/ooffice/code_coder.cpp
+  src/files/ooffice/x86_instruction_coder.cpp
   src/files/ooffice/code_forecaster.cpp
   src/files/ooffice/code_history.cpp
-  src/files/ooffice/code_state.cpp
+  src/files/ooffice/x86_instruction_state.cpp
   src/files/ooffice/data_coder.cpp
   src/files/ooffice/data_model.cpp
   src/files/ooffice/function_table.cpp
@@ -157,37 +157,37 @@ add_library(silpack_files
   src/files/ooffice/program_coder.cpp
   src/files/ooffice/relocations.cpp
   src/files/ooffice/stack_analysis.cpp
-  src/files/ooffice/table_coder.cpp
+  src/files/ooffice/jump_table_coder.cpp
   src/files/osdb/osdb_format.cpp
   src/files/osdb/test_table.cpp
-  src/files/reymont/layout_coder.cpp
+  src/files/reymont/pdf_layout_coder.cpp
   src/files/reymont/novel.cpp
   src/files/reymont/pdf_frame.cpp
   src/files/reymont/pdf_writer.cpp
   src/files/reymont/reymont_format.cpp
   src/files/reymont/roman_font.cpp
   src/files/reymont/text_line.cpp
-  src/files/reymont/text_model.cpp
+  src/files/reymont/reymont_text_model.cpp
   src/files/reymont/typesetting.cpp
   src/files/samba/character_names.cpp
   src/files/samba/code_page.cpp
   src/files/samba/code_page_coder.cpp
-  src/files/samba/deflate.cpp
+  src/files/samba/zlib_stream.cpp
   src/files/samba/frame_coder.cpp
-  src/files/samba/gif.cpp
+  src/files/samba/samba_gif.cpp
   src/files/samba/header_list.cpp
-  src/files/samba/package.cpp
+  src/files/samba/samba_package.cpp
   src/files/samba/pdf.cpp
-  src/files/samba/picture_coder.cpp
+  src/files/samba/screenshot_pixel_coder.cpp
   src/files/samba/samba_format.cpp
   src/files/samba/screenshot.cpp
   src/files/samba/screenshot_coder.cpp
   src/files/samba/screenshot_finder.cpp
   src/files/samba/screenshot_solver.cpp
-  src/files/samba/similar_pixels.cpp
-  src/files/samba/text_model.cpp
+  src/files/samba/pixel_neighbor_index.cpp
+  src/files/samba/samba_text_model.cpp
   src/files/sao/digit_model.cpp
-  src/files/sao/motion_model.cpp
+  src/files/sao/proper_motion_model.cpp
   src/files/sao/sao_format.cpp
   src/files/sao/source_grid.cpp
   src/files/sao/star.cpp
@@ -199,10 +199,10 @@ add_library(silpack_files
   src/files/webster/line_wrapping.cpp
   src/files/webster/markup_codes.cpp
   src/files/webster/syllable_marks.cpp
-  src/files/webster/topic_forecast.cpp
+  src/files/webster/word_cooccurrence_predictor.cpp
   src/files/webster/webster_format.cpp
   src/files/xray/calibration.cpp
-  src/files/xray/equations.cpp
+  src/files/xray/normal_equations.cpp
   src/files/xray/image_coder.cpp
   src/files/xray/interference.cpp
   src/files/xray/network.cpp
@@ -210,7 +210,7 @@ add_library(silpack_files
   src/files/xray/pixel_coder.cpp
   src/files/xray/regression.cpp
   src/files/xray/row_wave.cpp
-  src/files/xray/spread_model.cpp
+  src/files/xray/residual_scale_model.cpp
   src/files/xray/stage.cpp
   src/files/xray/xray_format.cpp
   src/files/xml/data_contexts.cpp

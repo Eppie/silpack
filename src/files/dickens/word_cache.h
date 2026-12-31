@@ -21,7 +21,7 @@ class WordCache {
   void next(std::uint64_t identity, std::size_t group);
   void separator(std::uint8_t byte);
   void selectBlock(std::size_t block);
-  std::span<const float> chances() const { return chances_; }
+  std::span<const float> probabilities() const { return probabilities_; }
 
  private:
   // Keep a sample of a word's neighbors, including occasions on which it
@@ -92,7 +92,7 @@ class WordCache {
   unsigned time_ = 0;
   bool quoted_ = false, capital_ = false, sentence_ = true;
   std::vector<Features> features_;
-  std::vector<float> probabilities_;
-  std::array<float, 256> chances_{};
+  std::vector<float> wordProbabilities_;
+  std::array<float, 256> probabilities_{};
 };
 }  // namespace silpack::dickens

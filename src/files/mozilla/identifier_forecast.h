@@ -6,7 +6,7 @@
 #include <span>
 
 #include "core/text/text_state.h"
-#include "files/mozilla/field_match.h"
+#include "files/mozilla/field_compatibility_model.h"
 #include "files/mozilla/field_scores.h"
 
 namespace silpack::mozilla {
@@ -17,7 +17,7 @@ namespace silpack::mozilla {
 class IdentifierForecast {
  public:
   void next(const text::TextState& state, std::size_t setting);
-  std::span<const float> chances() const { return chances_; }
+  std::span<const float> probabilities() const { return probabilities_; }
   std::uint64_t part(std::size_t age) const { return parts_[age]; }
 
  private:
@@ -33,9 +33,9 @@ class IdentifierForecast {
     std::uint8_t before = 0, after = 0;
   };
   FieldScores<kCandidates, 27> scores_;
-  FieldMatch<kCandidates> match_;
+  FieldCompatibilityModel<kCandidates> match_;
   std::span<const float> weights_;
-  std::array<float, 256> chances_{};
+  std::array<float, 256> probabilities_{};
   std::array<Word, kCandidates> words_{};
   std::size_t count_ = 0;
   std::size_t clock_ = 0;

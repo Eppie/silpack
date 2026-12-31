@@ -11,7 +11,7 @@
 #include <vector>
 
 #include "core/bytes.h"
-#include "files/mozilla/object_file.h"
+#include "files/mozilla/ecoff_layout.h"
 
 namespace silpack::mozilla::glyphs {
 

@@ -5,10 +5,10 @@
 #include <span>
 #include <vector>
 
-#include "core/coding/predictor.h"
+#include "core/coding/bit_predictor.h"
 #include "core/model/context_predictor.h"
 #include "core/model/mixer.h"
-#include "core/model/refiner.h"
+#include "core/model/adaptive_probability_map.h"
 
 namespace silpack {
 
@@ -34,7 +34,7 @@ class SymbolModel {
   /// it is a guide.
   void begin(std::span<const std::uint64_t> contexts);
   /// For each bit of the symbol, highest first.
-  Probability p1() const;
+  BitProbability32 p1() const;
   void update(int bit);
 
  private:
@@ -48,7 +48,7 @@ class SymbolModel {
   std::vector<Mixer> mixers_;
   std::vector<float> results_;
   Mixer lastMixer_;
-  Refiner refiner_;
+  AdaptiveProbabilityMap apm_;
   float blend_ = 0.0f;
   float p_ = 0.5f;
 

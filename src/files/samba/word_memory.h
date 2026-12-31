@@ -11,7 +11,7 @@
 
 #include "core/bytes.h"
 #include "core/hash.h"
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 #include "core/text/text_state.h"
 #include "files/samba/forecast_correction.h"
 #include "files/samba/scope_forecast.h"
@@ -28,7 +28,7 @@ class WordMemory {
   using Key = std::uint64_t;
   using Index = std::uint32_t;
   using Byte = std::uint8_t;
-  using Chances = std::span<const float>;
+  using Probabilities = std::span<const float>;
   static constexpr std::size_t kContexts = 18;
   static constexpr std::size_t kDepth = 16;
   static constexpr std::size_t kBits = 21;
@@ -71,7 +71,7 @@ class WordMemory {
   std::array<Key, kContexts> contexts_{};
   std::array<Group, kContexts> groups_{};
   std::array<Offer, kContexts * kDepth> offers_{};
-  std::array<float, 256> outside_{}, chances_{};
+  std::array<float, 256> outside_{}, probabilities_{};
   bool ready_ = false;
   std::size_t num_ = 0;
   std::size_t section_ = 0;
@@ -232,7 +232,7 @@ class WordMemory {
       suffix_ = hashOf({suffix_, c | 32u});
     }
   }
-  void predict(const Bytes& bytes, Chances base) {
+  void predict(const Bytes& bytes, Probabilities base) {
     if (num_ == 0) return;
     // The network serves as a fallback for the part not predicted by the
     // lists. Leave its estimate of whether a word starts here unchanged.
@@ -254,7 +254,7 @@ class WordMemory {
       for (auto& x : outside_) x /= std::max(available, 0.001f);
     } else
       available = 1.f;
-    chances_.fill(0);
+    probabilities_.fill(0);
     float finish = 0;
     for (std::size_t j = 0; j < num_; ++j) {
       const auto& o = offers_[j];
@@ -263,22 +263,24 @@ class WordMemory {
       if (word_.length == o.length) {
         // Some separators repeat with the word, especially in source code.
         finish += amount * 0.65f;
-        chances_[c] += amount * 0.35f;
+        probabilities_[c] += amount * 0.35f;
       } else
-        chances_[c] += amount;
+        probabilities_[c] += amount;
     }
     const float keep = 1.0f - mass * factor;
     finish /= std::max(stop_, 0.000001f);
     for (std::size_t i = 0; i < 256; ++i) {
-      chances_[i] += base[i] * (letter(static_cast<Byte>(i)) ? keep : start ? 1.0f : keep + finish);
+      probabilities_[i] += base[i] * (letter(static_cast<Byte>(i)) ? keep : start ? 1.0f : keep + finish);
     }
-    correctOdds(base, chances_);
+    correctOdds(base, probabilities_);
     ready_ = true;
   }
 
  public:
-  Chances chances() const { return ready_ ? Chances(chances_) : Chances(kNeutralOdds); }
-  void next(const text::TextState& state, Chances base, const ScopeForecast& scope) {
+  Probabilities probabilities() const {
+    return ready_ ? Probabilities(probabilities_) : Probabilities(kNeutralOdds);
+  }
+  void next(const text::TextState& state, Probabilities base, const ScopeForecast& scope) {
     ready_ = false;
     if (section_ != state.section()) {
       section_ = state.section();

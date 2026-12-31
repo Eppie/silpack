@@ -4,7 +4,7 @@
 #include <cmath>
 #include <span>
 
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack::xray {
 namespace {
@@ -21,10 +21,10 @@ constexpr std::size_t kInputs = 10 + Stage::kMirrors + 3 * kNeighbors.size();
 constexpr std::size_t kHidden = 128;
 constexpr float kLearningRate = 0.001f;
 
-Mixture mixtureOf(std::span<const float> output) {
+GaussianMixture mixtureOf(std::span<const float> output) {
   // Different starting points let each part specialize as the network learns.
-  constexpr Mixture kInitial = {{{0.2f, -0.9f, 1.0f}, {0.5f, 0.0f, 0.9f}, {0.3f, 0.6f, 0.75f}}};
-  Mixture result;
+  constexpr GaussianMixture kInitial = {{{0.2f, -0.9f, 1.0f}, {0.5f, 0.0f, 0.9f}, {0.3f, 0.6f, 0.75f}}};
+  GaussianMixture result;
   float total = 0;
   for (std::size_t i = 0; i < result.size(); ++i) {
     auto& part = result[i];
@@ -43,9 +43,9 @@ Mixture mixtureOf(std::span<const float> output) {
 Calibration::Calibration(std::size_t width)
     : width_(width),
       pixels_(kRows * width),
-      network_({kInputs, kHidden, kHidden, NeuralNet::kBlock}, 1),
-      next_(network_.makeShard(1)),
-      batch_(network_.makeShard(kBatch)) {}
+      network_({kInputs, kHidden, kHidden, DenseNetwork::kBlock}, 1),
+      next_(network_.makeBatchShard(1)),
+      batch_(network_.makeBatchShard(kBatch)) {}
 
 Estimate Calibration::predict(std::size_t x, std::size_t y, Estimate estimate, float start,
                               float interference) {
@@ -96,8 +96,8 @@ void Calibration::learn(float pixel) {
   errors_[count_] = std::clamp(error, -5.0f, 5.0f);
   if (++count_ < kBatch) return;
   count_ = 0;
-  network_.run(batch_);
-  std::ranges::fill(batch_.slopes(), 0.0f);
+  network_.forward(batch_);
+  std::ranges::fill(batch_.outputGradientBuffer(), 0.0f);
   for (std::size_t i = 0; i < kBatch; ++i) {
     const std::size_t at = i * network_.outputs();
     const auto mixture = mixtureOf(batch_.outputs().subspan(at));
@@ -114,16 +114,17 @@ void Calibration::learn(float pixel) {
     // log width. A component learns in proportion to its share of the density.
     for (std::size_t k = 0; k < mixture.size(); ++k) {
       const float share = likelihood[k] / total;
-      batch_.slopes()[at + k * 3] = mixture[k].weight - share;
-      batch_.slopes()[at + k * 3 + 1] = std::clamp(share * z[k] / mixture[k].width, -4.0f, 4.0f);
-      batch_.slopes()[at + k * 3 + 2] = std::max(share * (1 - z[k] * z[k]), -8.0f);
+      batch_.outputGradientBuffer()[at + k * 3] = mixture[k].weight - share;
+      batch_.outputGradientBuffer()[at + k * 3 + 1] =
+          std::clamp(share * z[k] / mixture[k].width, -4.0f, 4.0f);
+      batch_.outputGradientBuffer()[at + k * 3 + 2] = std::max(share * (1 - z[k] * z[k]), -8.0f);
     }
   }
-  network_.findGradients(batch_);
+  network_.backward(batch_);
   // Average over roughly 100 batches. This smooths out pixel noise while
   // still tracking changes in brightness across the image.
-  network_.learn(std::span(&batch_, 1), kLearningRate, workers_, 0.99f);
-  network_.publish();
+  network_.step(std::span(&batch_, 1), kLearningRate, workers_, 0.99f);
+  network_.publishWeights();
 }
 
 }  // namespace silpack::xray

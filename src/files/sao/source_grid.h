@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 
-#include "core/symbols/guided_model.h"
+#include "core/symbols/cdf_symbol_model.h"
 #include "files/sao/star.h"
 
 namespace silpack::sao {
@@ -33,7 +33,7 @@ class SourceGrid {
   void begin(const Star& star);
 
   /// The chances of the digits 0 to 9.
-  const Expectation& expect(Coordinate coordinate);
+  const DiscreteDistribution& distribution(Coordinate coordinate);
   /// Call once the digit is known. The other coordinate can already profit from it.
   void learn(Coordinate coordinate, int digit);
 
@@ -51,12 +51,12 @@ class SourceGrid {
   using Offsets = std::array<float, kOffsets>;
   using Years = std::vector<float>;
 
-  class DigitExpectation final : public Expectation {
+  class DigitDistribution final : public DiscreteDistribution {
    public:
-    float below(std::int32_t value) const override {
+    float probabilityBelow(std::int32_t value) const override {
       return value > 9 ? 1.0f : below_[static_cast<std::size_t>(value)];
     }
-    void set(const std::array<float, 10>& chances);
+    void set(const std::array<float, 10>& probabilities);
 
    private:
     std::array<float, 10> below_{};
@@ -102,7 +102,7 @@ class SourceGrid {
   Offsets correction_;  // the table entry and the curve
   Offsets total_;
   Spread* spread_ = nullptr;
-  DigitExpectation expectation_;
+  DigitDistribution distribution_;
 };
 
 }  // namespace silpack::sao

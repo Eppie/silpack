@@ -104,21 +104,22 @@ void ScreenshotSolver::solveRows(Screenshot& screenshot, const Plan& plan, int r
   const int last =
       std::min(columns.end + (screenshot.across.step > Screenshot::Axis::kUnit / 3 ? 1 : 0), width - 1);
   const auto colorCount = static_cast<int>(shades.size());
-  waysTo_.resize(screenshot.width);
-  std::vector<Way> found;
+  beams_.resize(screenshot.width);
+  std::vector<BeamEntry> found;
   for (int column = first; column <= last; ++column) {
     const auto x = static_cast<size_t>(column);
     const End end = plan.columns[x];
     const std::uint8_t colorAbove = above ? above[x] : 0;
-    const std::vector<Way>* const before = column > first ? &waysTo_[x - 1] : nullptr;
+    const std::vector<BeamEntry>* const before = column > first ? &beams_[x - 1] : nullptr;
     float best = std::numeric_limits<float>::max() / 2;
     found.clear();
 
     const auto consider = [&](int upperColor, int lowerColor) {
-      Way way{.upper = static_cast<std::uint8_t>(upperColor), .lower = static_cast<std::uint8_t>(lowerColor)};
+      BeamEntry entry{.upper = static_cast<std::uint8_t>(upperColor),
+                      .lower = static_cast<std::uint8_t>(lowerColor)};
       float cost = below && lowerColor != below[x] ? 1.0f : 0.0f;
-      const int upperShade = shades[way.upper];
-      const int lowerShade = shades[way.lower];
+      const int upperShade = shades[entry.upper];
+      const int lowerShade = shades[entry.lower];
       for (size_t i = 0; i < stripCount; ++i) {
         const Strip& strip = strips[i];
         // At steps between 1/3 and 1/2, four samples sometimes span
@@ -134,37 +135,37 @@ void ScreenshotSolver::solveRows(Screenshot& screenshot, const Plan& plan, int r
                             : strip.rowOfLast == 0 ? blend(upperShade, strip.samples, shades[colorAbove])
                             : strip.rowOfLast == 1 ? blend(lowerShade, strip.samples, upperShade)
                                                    : blend(shades[below[x]], strip.samples, lowerShade);
-        way.averages[i] = static_cast<std::int16_t>(average);
+        entry.averages[i] = static_cast<std::int16_t>(average);
         if (end.pixel >= 0 && end.samples == kSamples && average != strip.shades[end.pixel])
           cost += strip.wrongCosts[end.pixel];
       }
       if (!before) {
-        way.cost = cost + (way.upper == colorAbove ? 0.0f : 3.0f);
+        entry.cost = cost + (entry.upper == colorAbove ? 0.0f : 3.0f);
       } else {
         // The ways to the column before are sorted, so later ones can only be better by so much.
-        way.cost = std::numeric_limits<float>::max();
+        entry.cost = std::numeric_limits<float>::max();
         for (size_t i = 0; i < before->size(); ++i) {
-          const Way& previous = (*before)[i];
+          const BeamEntry& previous = (*before)[i];
           float total = previous.cost + cost;
-          if (total >= way.cost || total > best + kMargin) break;
-          total += costOf(way.upper, previous.upper, colorAbove) +
-                   0.9f * costOf(way.lower, previous.lower, way.upper);
+          if (total >= entry.cost || total > best + kMargin) break;
+          total += costOf(entry.upper, previous.upper, colorAbove) +
+                   0.9f * costOf(entry.lower, previous.lower, entry.upper);
           if (end.pixel >= 0 && end.samples < kSamples) {
-            for (size_t j = 0; j < stripCount && total < way.cost; ++j) {
+            for (size_t j = 0; j < stripCount && total < entry.cost; ++j) {
               const int shade = MaySpanThree && end.three && column > first + 1
-                                    ? averageOfFour(way.averages[j] + 2 * previous.averages[j] +
-                                                    waysTo_[x - 2][previous.previous].averages[j])
-                                    : blend(way.averages[j], end.samples, previous.averages[j]);
+                                    ? averageOfFour(entry.averages[j] + 2 * previous.averages[j] +
+                                                    beams_[x - 2][previous.backpointer].averages[j])
+                                    : blend(entry.averages[j], end.samples, previous.averages[j]);
               if (shade != strips[j].shades[end.pixel]) total += strips[j].wrongCosts[end.pixel];
             }
           }
-          if (total >= way.cost) continue;
-          way.cost = total;
-          way.previous = static_cast<std::uint16_t>(i);
+          if (total >= entry.cost) continue;
+          entry.cost = total;
+          entry.backpointer = static_cast<std::uint16_t>(i);
         }
       }
-      best = std::min(best, way.cost);
-      if (way.cost <= best + kMargin) found.push_back(way);
+      best = std::min(best, entry.cost);
+      if (entry.cost <= best + kMargin) found.push_back(entry);
     };
 
     if (column < columns.begin || column >= columns.end) {
@@ -181,21 +182,21 @@ void ScreenshotSolver::solveRows(Screenshot& screenshot, const Plan& plan, int r
       }
     }
 
-    std::vector<Way>& ways = waysTo_[x];
-    ways.clear();
-    std::ranges::copy_if(found, std::back_inserter(ways),
-                         [&](const Way& way) { return way.cost <= best + kMargin; });
-    std::ranges::stable_sort(ways, {}, &Way::cost);
-    if (ways.size() > ways_) ways.resize(ways_);
+    std::vector<BeamEntry>& beam = beams_[x];
+    beam.clear();
+    std::ranges::copy_if(found, std::back_inserter(beam),
+                         [&](const BeamEntry& entry) { return entry.cost <= best + kMargin; });
+    std::ranges::stable_sort(beam, {}, &BeamEntry::cost);
+    if (beam.size() > beamWidth_) beam.resize(beamWidth_);
   }
 
   size_t i = 0;
   for (int column = last; column >= first; --column) {
     const auto x = static_cast<size_t>(column);
-    const Way& way = waysTo_[x][i];
-    upper[x] = way.upper;
-    lower[x] = way.lower;
-    i = way.previous;
+    const BeamEntry& entry = beams_[x][i];
+    upper[x] = entry.upper;
+    lower[x] = entry.lower;
+    i = entry.backpointer;
   }
 }
 

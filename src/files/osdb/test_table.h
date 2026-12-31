@@ -24,14 +24,15 @@ inline constexpr std::string_view kFirstAddress = "SILICON VALLEY";
 // shuffles come from the "minimal standard" random number generator, x = 16807 * x mod 2^31 - 1.
 // So the whole table follows from where the generator was when it shuffled each column, and from
 // the lengths of the addresses.
-struct Recipe {
+struct TableParameters {
   std::array<std::uint32_t, kColumns> states{};  // the first number of each shuffle
   std::array<std::uint8_t, kTexts> addressLengths{};
 };
 
-/// Works out the recipe of a table, or nothing if the input is not exactly such a table.
-std::optional<Recipe> findRecipe(ByteView input);
+/// Infers the parameters of a table, or nothing if the input is not exactly such a table.
+std::optional<TableParameters> findTableParameters(ByteView input);
 
-Bytes makeTable(const Recipe& recipe, std::size_t limit = std::numeric_limits<std::size_t>::max());
+Bytes makeTable(const TableParameters& parameters,
+                std::size_t limit = std::numeric_limits<std::size_t>::max());
 
 }  // namespace silpack::osdb

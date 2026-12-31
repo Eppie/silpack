@@ -4,7 +4,7 @@
 #include <stdexcept>
 
 #include "core/hash.h"
-#include "files/ooffice/code_state.h"
+#include "files/ooffice/x86_instruction_state.h"
 #include "files/ooffice/import_ordinals.h"
 
 namespace silpack::ooffice {
@@ -56,26 +56,26 @@ void DataCoder::codeBytes(std::uint32_t start, std::uint32_t end) {
 }
 
 std::uint32_t DataCoder::wordBefore(std::uint32_t position, std::uint32_t age) const {
-  return position >= 4 * age ? readWord(outline_, position - 4 * age) : 0;
+  return position >= 4 * age ? readLe32(outline_, position - 4 * age) : 0;
 }
 
 void DataCoder::codeAllButPointers(std::uint32_t start, std::uint32_t end, SymbolCoder& symbols,
                                    progress::Stream& progress) {
   ImportOrdinals imports;
-  const std::uint32_t placeholder = layout_.base + PeImage::kHeaderSize;
+  const std::uint32_t placeholder = layout_.imageBase + PeImage::kHeaderSize;
   std::uint32_t position = start;
   for (; end - position >= 4; position += 4, progress.advance(4)) {
     if (codeIsPointer(position)) {
       pointers_.push_back(position);
-      writeWord(outline_, position, placeholder);
+      writeLe32(outline_, position, placeholder);
       for (std::uint32_t i = 0; i < 4; ++i) bytes_.skip(outline_[position + i]);
     } else {
-      if (position >= layout_.importsStart && position < layout_.importsEnd) {
-        if (const auto entry = imports.code(symbols, readWord(image_, position))) {
+      if (position >= layout_.iatRva && position < layout_.iatEndRva) {
+        if (const auto entry = imports.code(symbols, readLe32(image_, position))) {
           // Keep the ordinary byte model in sync. The same entries often
           // appear again later, in the import lookup table.
-          writeWord(image_, position, *entry);
-          writeWord(outline_, position, *entry);
+          writeLe32(image_, position, *entry);
+          writeLe32(outline_, position, *entry);
           for (std::uint32_t i = 0; i < 4; ++i) bytes_.skip(outline_[position + i]);
           continue;
         }
@@ -89,7 +89,7 @@ void DataCoder::codeAllButPointers(std::uint32_t start, std::uint32_t end, Symbo
 bool DataCoder::codeIsPointer(std::uint32_t position) {
   const auto word = [&](std::uint32_t age) -> uint64_t { return wordBefore(position, age); };
   const bool isPointer = coder_.code(
-      isPointer_, layout_.isAddress(readWord(image_, position)),
+      isPointer_, layout_.isAddress(readLe32(image_, position)),
       {.contexts = {kinds_ & 0xFF, kinds_ & 0xFFFF, kinds_ & 0xFFFFFFFF, hashOf({word(1), kinds_ & 0xF}),
                     hashOf({word(1), word(2)}), hashOf({word(1), word(2), word(3), word(4)}),
                     hashOf({word(2), kinds_ & 0xFF}), hashOf({word(1) >> 24, kinds_ & 0xFFF}),
@@ -111,14 +111,14 @@ void DataCoder::codePointers(const FunctionTable& functions,
   std::sort(places_.begin(), places_.end(),
             [](const Place& a, const Place& b) { return a.address < b.address; });
 
-  for (const std::uint32_t address : mentioned) things_.push_back(address - layout_.base);
+  for (const std::uint32_t address : mentioned) things_.push_back(address - layout_.imageBase);
   for (const PeImage::Section& section : layout_.sections) {
-    if (section.isCode || section.address != section.start) continue;
-    const std::uint32_t end = section.start <= layout_.relocationsStart
-                                  ? std::min(section.end, layout_.relocationsStart)
-                                  : section.end;
-    for (std::size_t at = std::size_t{section.start} + 4; at + 4 <= end; at += 4) {
-      if (outline_[at - 1] == 0 && readWord(outline_, at) != 0)
+    if (section.isExecutable || section.rva != section.rawDataOffset) continue;
+    const std::uint32_t end = section.rawDataOffset <= layout_.baseRelocFileOffset
+                                  ? std::min(section.rawDataEnd, layout_.baseRelocFileOffset)
+                                  : section.rawDataEnd;
+    for (std::size_t at = std::size_t{section.rawDataOffset} + 4; at + 4 <= end; at += 4) {
+      if (outline_[at - 1] == 0 && readLe32(outline_, at) != 0)
         things_.push_back(static_cast<std::uint32_t>(at));
     }
   }
@@ -134,13 +134,13 @@ void DataCoder::codePointers(const FunctionTable& functions,
 }
 
 void DataCoder::codePointer(std::uint32_t position) {
-  if (gap_ > 1 || tables_.contains(position + layout_.base)) slot_ = 0;
-  const std::uint32_t old = readWord(image_, position) - layout_.base;
+  if (gap_ > 1 || tables_.contains(position + layout_.imageBase)) slot_ = 0;
+  const std::uint32_t old = readLe32(image_, position) - layout_.imageBase;
   const auto found = std::lower_bound(places_.begin(), places_.end(), old,
                                       [](const Place& p, std::uint32_t a) { return p.address < a; });
   const bool isPlace = found != places_.end() && found->address == old;
   const uint64_t word = wordBefore(position, 1),
-                 next = outline_.size() - position >= 8 ? readWord(outline_, position + 4) : 0;
+                 next = outline_.size() - position >= 8 ? readLe32(outline_, position + 4) : 0;
   const bool isFunction =
       coder_.code(isFunction_, isPlace,
                   {.contexts = {hashOf({functionHistory_ & 0xFF, gap_}),
@@ -160,7 +160,7 @@ void DataCoder::codePointer(std::uint32_t position) {
     address = codeAddress(position, old);
   }
   functionHistory_ = functionHistory_ << 1 | isFunction;
-  writeWord(image_, position, address + layout_.base);
+  writeLe32(image_, position, address + layout_.imageBase);
   ++slot_;
 }
 
@@ -255,14 +255,14 @@ void DataCoder::describeAddresses(std::uint32_t position) {
     for (std::int64_t i = middle - back; i <= middle + ahead; ++i) {
       if (i < 0 || i >= static_cast<std::int64_t>(things_.size())) continue;
       const std::uint32_t thing = things_[static_cast<std::size_t>(i)];
-      if (std::find(candidates_.begin(), candidates_.end(), thing + layout_.base) != candidates_.end())
+      if (std::find(candidates_.begin(), candidates_.end(), thing + layout_.imageBase) != candidates_.end())
         continue;
       const uint64_t step = hashOf({origin, static_cast<uint64_t>(i - middle)}),
-                     isMentioned = tables_.contains(thing + layout_.base);
+                     isMentioned = tables_.contains(thing + layout_.imageBase);
       const uint64_t distance = signedDistance((std::int64_t{thing} - center) / 4, 40);
       // A code reference may point into zero-filled virtual memory.
       const uint64_t firstByte = thing < outline_.size() ? outline_[thing] : 0;
-      candidates_.push_back(thing + layout_.base);
+      candidates_.push_back(thing + layout_.imageBase);
       features_.insert(features_.end(), {
                                             hashOf({step, gap_}),
                                             hashOf({step, gap_, functionHistory_ & 7}),
@@ -284,7 +284,7 @@ void DataCoder::describeAddresses(std::uint32_t position) {
 
 std::uint32_t DataCoder::codeAddress(std::uint32_t position, std::uint32_t address) {
   describeAddresses(position);
-  const std::uint32_t whole = address + layout_.base, step = lastByGap_[200 + gap_],
+  const std::uint32_t whole = address + layout_.imageBase, step = lastByGap_[200 + gap_],
                       stepHere = lastByGap_[300 + gap_];
   const uint64_t word = wordBefore(position, 1), last = lastAddress_;
   std::uint32_t result = 0;
@@ -294,17 +294,17 @@ std::uint32_t DataCoder::codeAddress(std::uint32_t position, std::uint32_t addre
       if (i < 3 && value >> (8 * i + 8) != result) return {};
       return {static_cast<int>(value >> (8 * i) & 0xFF), gap_};
     };
-    result =
-        result << 8 |
-        coder_.code(
-            address_, whole >> (8 * i) & 0xFF,
-            {.contexts = {s, hashOf({s, last}), hashOf({s, gap_}), hashOf({s, word}), hashOf({s, last, gap_}),
-                          hashOf({s, position >> 8}), hashOf({s, functionHistory_ & 0xFF})},
-             .guesses = {guess(lastAddress_ + layout_.base + step), guess(position + layout_.base + stepHere),
-                         guess(lastAddress_ + layout_.base)},
-             .sets = {static_cast<std::size_t>(i), gap_ * 16 + (functionHistory_ & 0xF)}});
+    result = result << 8 |
+             coder_.code(address_, whole >> (8 * i) & 0xFF,
+                         {.contexts = {s, hashOf({s, last}), hashOf({s, gap_}), hashOf({s, word}),
+                                       hashOf({s, last, gap_}), hashOf({s, position >> 8}),
+                                       hashOf({s, functionHistory_ & 0xFF})},
+                          .guesses = {guess(lastAddress_ + layout_.imageBase + step),
+                                      guess(position + layout_.imageBase + stepHere),
+                                      guess(lastAddress_ + layout_.imageBase)},
+                          .sets = {static_cast<std::size_t>(i), gap_ * 16 + (functionHistory_ & 0xF)}});
   }
-  result -= layout_.base;
+  result -= layout_.imageBase;
   lastByGap_[200 + gap_] = result - lastAddress_;
   lastByGap_[300 + gap_] = result - position;
   lastByGap_[100 + gap_] = result;

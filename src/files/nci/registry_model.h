@@ -31,8 +31,8 @@ class RegistryModel {
       const double base = left / (left + right);
       const double lower = mass * base + nearby(low, mid);
       const double upper = mass * (1 - base) + nearby(mid, mid + half);
-      const double chance = std::clamp(upper / (lower + upper), 1e-7, 1.0 - 1e-7);
-      const int bit = coder.codeBit(serial >= mid, static_cast<Probability>(chance * 4294967296.0));
+      const double probability = std::clamp(upper / (lower + upper), 1e-7, 1.0 - 1e-7);
+      const int bit = coder.codeBit(serial >= mid, static_cast<BitProbability32>(probability * 4294967296.0));
       prefix = prefix * 2 + bit;
       ++counts[static_cast<std::size_t>(bit)];
       if (bit) low = mid;

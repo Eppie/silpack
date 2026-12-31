@@ -11,8 +11,8 @@
 #include "core/file_model.h"
 #include "core/input/english_words.h"
 #include "core/input/letter_match.h"
-#include "core/model/prefix_network.h"
-#include "core/model/review_network.h"
+#include "core/model/word_prefix_predictor.h"
+#include "core/model/replay_network.h"
 #include "core/symbols/value_history.h"
 #include "files/xml/xml_document.h"
 
@@ -32,8 +32,8 @@ class XmlModel final : public FileModel {
             .second = 0.002f,
             .firstSetLate = 0.35f,
             .firstSetHalfway = 100000.0f,
-            .refiner = 0.012f,
-            .feedback = 0.75f,
+            .apmRate = 0.012f,
+            .feedbackFraction = 0.75f,
             .normalize = true};
   }
 
@@ -49,14 +49,14 @@ class XmlModel final : public FileModel {
   std::size_t byteForecasts() const override { return 3; }
   std::span<const float> byteForecast(std::size_t which) const override {
     if (!insideText() || !proseFile()) return empty_;
-    if (which == 2) return continuations_.chances();
-    return which ? words_.chances() : spelling_.chances();
+    if (which == 2) return continuations_.probabilities();
+    return which ? words_.probabilities() : spelling_.probabilities();
   }
-  std::vector<Context> refinerContexts() const override;
+  std::vector<Context> apmContexts() const override;
 
   std::vector<Context> contexts() const override;
-  std::vector<Aspect> aspects() const override;
-  std::vector<Aspect> mainAspects() const override;
+  std::vector<MixerContext> firstLayerMixerContexts() const override;
+  std::vector<MixerContext> secondLayerMixerContexts() const override;
 
   std::uint64_t currentUnit() const override;
   const Bytes* plainText() const override { return &document_.words().plainText(); }
@@ -76,8 +76,10 @@ class XmlModel final : public FileModel {
 
   // In coded order the two prose groups are the specifications and the plays.
   bool proseFile() const { return fileKind() == 1 || fileKind() == 2; }
-  ReviewNetwork<3> spelling_{{.tokens = 4608, .cells = 144, .horizon = 96, .outputRate = 0.04f}, 2};
-  PrefixNetwork words_{{.tokens = 32768, .cells = 160, .horizon = 64, .outputRate = 0.04f}};
+  ReplayNetwork<3> spelling_{
+      {.tokenCount = 4608, .hiddenSize = 144, .bpttWindow = 96, .outputLearningRate = 0.04f}, 2};
+  WordPrefixPredictor words_{
+      {.tokenCount = 32768, .hiddenSize = 160, .bpttWindow = 64, .outputLearningRate = 0.04f}};
   Assistant assistant_;
   std::array<float, 256> empty_{};
   void recall();

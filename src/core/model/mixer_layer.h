@@ -6,7 +6,7 @@
 #include <vector>
 
 #include "core/memory.h"
-#include "core/model/aspect.h"
+#include "core/model/mixer_context.h"
 #include "core/model/mixer.h"
 #include "core/team.h"
 
@@ -17,7 +17,7 @@ namespace silpack {
 struct MixerTraining {
   float late = 1.0f;
   float halfway = 1.0f;
-  float feedback = 0.0f;
+  float feedbackFraction = 0.0f;
   float combined = 0.5f;
 };
 
@@ -28,11 +28,10 @@ struct BitPosition {
   std::size_t matched = 0;        // 0 if no match model expects anything, else 1 + the expected bit
 };
 
-// Mixers that all see the same inputs, but each pick their weights by a different aspect
-// of the situation.
+// All mixers see the same inputs. Each selects weights using its own mixer context.
 class MixerLayer {
  public:
-  MixerLayer(std::vector<Aspect> aspects, std::size_t inputs, float initialWeight);
+  MixerLayer(std::vector<MixerContext> mixerContexts, std::size_t inputs, float initialWeight);
 
   /// A group of identical layers can share training between blocks. The first
   /// holds the list of participants, which must outlive all calls to publish().
@@ -47,10 +46,10 @@ class MixerLayer {
 
   std::size_t size() const { return mixers_.size(); }
 
-  /// Call at the start of each byte, once everything that the aspects look at is current.
+  /// Call at the start of each byte, once the mixer contexts are current.
   void beginByte();
 
-  /// Returns one blend per mixer, as logits, padded with zeros to a multiple of
+  /// Returns the log-odds from each mixer, padded with zeros to a multiple of
   /// Mixer::kLanes.
   std::span<const float> mix(std::span<const float> inputs, const BitPosition& at) {
     mix(inputs, at, {0, mixers_.size()});
@@ -85,7 +84,7 @@ class MixerLayer {
 
   std::vector<MixerLayer*> peers_;
   std::vector<std::vector<std::uint32_t>> previousCounts_;
-  std::vector<Aspect> aspects_;
+  std::vector<MixerContext> mixerContexts_;
   std::vector<std::size_t> values_;
   std::vector<Mixer> mixers_;
   AlignedVector<float> results_;

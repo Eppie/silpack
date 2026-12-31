@@ -258,8 +258,8 @@ std::optional<Novel> unpack(std::string_view file) {
   if (!file.starts_with("%PDF-1.3\n")) return std::nullopt;
   Novel novel;
   BlockFinder finder(novel);
-  NumberShortener numbers;
-  PositionFollower positions;
+  PdfNumberTransform numbers;
+  XrefOffsetPredictor positions;
   for (std::size_t position = 0; position < file.size();) {
     const std::string_view line = firstLine(file.substr(position));
     const auto length = streamLength(file.substr(position));
@@ -280,8 +280,8 @@ std::optional<Novel> unpack(std::string_view file) {
 
 std::string packUp(const Novel& novel) {
   std::string file;
-  NumberShortener numbers;
-  PositionFollower positions;
+  PdfNumberTransform numbers;
+  XrefOffsetPredictor positions;
   auto block = novel.blocks.begin();
   std::optional<std::size_t> openLength;  // where the length of the next stream goes
   std::size_t streamStart = 0;

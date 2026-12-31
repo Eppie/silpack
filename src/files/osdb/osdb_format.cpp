@@ -9,13 +9,13 @@
 namespace silpack::osdb {
 namespace {
 
-void codeRecipe(SymbolCoder& coder, Recipe& recipe) {
-  for (std::uint32_t& state : recipe.states) state = coder.codeEvenly(state, 31);
+void codeTableParameters(SymbolCoder& coder, TableParameters& parameters) {
+  for (std::uint32_t& state : parameters.states) state = coder.codeEvenly(state, 31);
   // Most addresses are a little longer than the one before.
   NumberModel growth;
   std::int64_t last = 0;
-  for (std::size_t i = 0; i < recipe.addressLengths.size(); ++i) {
-    auto& length = recipe.addressLengths[i];
+  for (std::size_t i = 0; i < parameters.addressLengths.size(); ++i) {
+    auto& length = parameters.addressLengths[i];
     const std::int64_t longest = i == 0 ? kFirstAddress.size() : kMaxAddress;
     const auto delta = growth.code(coder, length - last);
     if (delta < -last || delta > longest - last) throw std::runtime_error("invalid OSDB address length");
@@ -25,24 +25,24 @@ void codeRecipe(SymbolCoder& coder, Recipe& recipe) {
 }
 
 bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
-  auto recipe = findRecipe(input);
-  if (!recipe) return false;
+  auto parameters = findTableParameters(input);
+  if (!parameters) return false;
   SymbolEncoder symbols(encoder);
-  codeRecipe(symbols, *recipe);
+  codeTableParameters(symbols, *parameters);
   return true;
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder symbols(decoder);
-  Recipe recipe;
-  codeRecipe(symbols, recipe);
-  return makeTable(recipe, size);
+  TableParameters parameters;
+  codeTableParameters(symbols, parameters);
+  return makeTable(parameters, size);
 }
 
 }  // namespace
 
 // The Silesia file `osdb`: a table of a database benchmark, in the format of MySQL. It can be made
-// again from scratch, so only the recipe is coded. See test_table.h.
+// again from scratch, so only the table parameters are coded. See test_table.h.
 const FileFormat kFormat{tryEncode, decode};
 
 }  // namespace silpack::osdb

@@ -5,32 +5,31 @@
 #include <span>
 #include <vector>
 
-#include "core/model/sequence_network.h"
+#include "core/model/gru_predictor.h"
 
 namespace silpack {
 
-// A SequenceNetwork that reads a file one byte at a time and forecasts the next, for
-// FileModel::byteForecast(). Slow, but it sees further back than contexts do.
+// A GruPredictor with one output head for the next byte.
 class ByteNetwork {
  public:
-  /// `options.tokens` is how many different hints there are; the byte values come on top.
-  explicit ByteNetwork(const SequenceNetwork::Options& options);
+  /// options.tokenCount counts distinct hints. Each byte value gets an additional token.
+  explicit ByteNetwork(const GruPredictor::Options& options);
 
   /// Takes in the next byte, and hints of the caller's about what comes after it.
   void next(std::uint8_t byte, std::span<const std::uint32_t> hints = {});
   /// The chance of each value of the next byte.
-  std::span<const float> chances() const { return chances_; }
+  std::span<const float> probabilities() const { return probabilities_; }
 
-  SequenceNetwork& network() { return network_; }
+  GruPredictor& network() { return network_; }
   void continueFrom(ByteNetwork& other) {
     network_.continueFrom(other.network_);
-    chances_ = network_.lastForecast();
+    probabilities_ = network_.lastForecast();
   }
 
  private:
-  SequenceNetwork network_;
-  std::size_t output_;
-  std::span<const float> chances_;
+  GruPredictor network_;
+  std::size_t outputHead_;
+  std::span<const float> probabilities_;
   std::vector<std::uint32_t> tokens_;
 };
 

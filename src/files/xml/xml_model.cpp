@@ -5,7 +5,7 @@
 
 #include "core/contexts/english_contexts.h"
 #include "core/contexts/tar_contexts.h"
-#include "core/contexts/text_contexts.h"
+#include "core/contexts/plain_text_contexts.h"
 #include "core/hash.h"
 #include "files/xml/contexts.h"
 
@@ -23,11 +23,11 @@ std::size_t toBits(std::uint64_t hash, int bits) { return hashOf({hash}) >> (64 
 std::vector<Context> XmlModel::contexts() const {
   std::vector<Context> contexts;
   bindContexts(xmlContexts(), document_, contexts);
-  bindContexts(textContexts(), document_.words(), contexts);
+  bindContexts(plainTextContexts(), document_.words(), contexts);
   bindContexts(wordContexts(), document_, contexts);
   bindContexts(dataContexts(), document_, contexts);
   bindContexts(tarContexts(), document_.tar(), contexts);
-  // The first eight contexts repeat the word combinations in textContexts().
+  // The first eight contexts repeat the word combinations in plainTextContexts().
   for (const auto& context : englishContexts().subspan(8)) {
     contexts.push_back({context.name,
                         [this, context]() -> std::optional<std::uint64_t> {
@@ -52,8 +52,8 @@ std::vector<Context> XmlModel::contexts() const {
   return contexts;
 }
 
-std::vector<Aspect> XmlModel::aspects() const {
-  using Detail = Aspect::Detail;
+std::vector<MixerContext> XmlModel::firstLayerMixerContexts() const {
+  using Detail = MixerContext::Detail;
   return {
       {"matching letters", 64,
        [this] { return 4 * match_.lengthLevel() + 2u * match_.expectsGap() + match_.isGapPending(); },
@@ -76,9 +76,9 @@ std::vector<Aspect> XmlModel::aspects() const {
   };
 }
 
-std::vector<Aspect> XmlModel::mainAspects() const {
+std::vector<MixerContext> XmlModel::secondLayerMixerContexts() const {
   return {
-      {"text, tag or attribute", kParts, [this] { return part(); }, Aspect::Detail::kBitsSoFar},
+      {"text, tag or attribute", kParts, [this] { return part(); }, MixerContext::Detail::kBitsSoFar},
       {"open element", 256, [this] { return elementClass(); }},
   };
 }
@@ -136,7 +136,7 @@ void XmlModel::recall() {
     note(hashOf({tail & 65535, forms_.ending(i)}));
     note(hashOf({tail & 16777215, forms_.previous(i)}));
   }
-  continuations_.begin(clues_, spelling_.chances());
+  continuations_.begin(clues_, spelling_.probabilities());
 }
 
 void XmlModel::readText(std::uint8_t byte) {
@@ -179,7 +179,7 @@ void XmlModel::readWord(std::uint8_t byte) {
   }
 }
 
-std::vector<Context> XmlModel::refinerContexts() const {
+std::vector<Context> XmlModel::apmContexts() const {
   const WordState& words = document_.words();
   return {
       {"word so far, word before", [&words] { return hashOf({words.current(), words.previous(1)}); }},

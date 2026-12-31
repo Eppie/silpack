@@ -125,9 +125,9 @@ Instruction decode(ByteView code, std::uint32_t position) {
   Instruction x;
   x.position = position;
   std::size_t at = position;
-  while (x.prefixes < kMaxPrefixes && isPrefix(code[at])) {
+  while (x.prefixCount < kMaxPrefixes && isPrefix(code[at])) {
     (code[at] == kOperandSizePrefix ? x.has16BitOperands : x.hasOtherPrefix) = true;
-    ++x.prefixes;
+    ++x.prefixCount;
     ++at;
   }
   x.opcode = code[at++];

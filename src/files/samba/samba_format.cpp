@@ -21,18 +21,18 @@
 #include "files/samba/code_page_coder.h"
 #include "files/samba/frame_coder.h"
 #include "files/samba/header_list.h"
-#include "files/samba/package.h"
-#include "files/samba/picture_coder.h"
+#include "files/samba/samba_package.h"
+#include "files/samba/screenshot_pixel_coder.h"
 #include "files/samba/screenshot_coder.h"
 #include "files/samba/screenshot_finder.h"
-#include "files/samba/text_model.h"
+#include "files/samba/samba_text_model.h"
 
 namespace silpack::samba {
 namespace {
 
 ModelFactory textModel(std::vector<text::Section> sections) {
   return [sections = std::move(sections)](const History& history) {
-    return std::make_unique<TextModel>(history, sections);
+    return std::make_unique<SambaTextModel>(history, sections);
   };
 }
 
@@ -109,7 +109,7 @@ class SizeCoder {
 // right size and is filled in.
 
 /// The headers, and the sizes that planText() needs.
-void codeStart(StreamCoder& coder, Package& package, std::size_t tarSize) {
+void codeStart(StreamCoder& coder, SambaPackage& package, std::size_t tarSize) {
   HeaderList list = splitHeaders(package.headers);
   SizeCoder sizes(coder.symbols(), coder.symbols().limit());
   sizes.codeLength(list.first, 0, 0, kTarBlock);
@@ -138,7 +138,7 @@ void codeStart(StreamCoder& coder, Package& package, std::size_t tarSize) {
   }
 }
 
-void codeTables(StreamCoder& coder, Package& package) {
+void codeTables(StreamCoder& coder, SambaPackage& package) {
   SizeCoder sizes(coder.symbols(), coder.symbols().limit());
   Bytes text;
   for (CodePage& page : package.tables) {
@@ -158,9 +158,9 @@ void codeTables(StreamCoder& coder, Package& package) {
 }
 
 /// Finds the screenshots that the pictures were made from. This takes a while for each.
-void findScreenshots(Package& package) {
+void findScreenshots(SambaPackage& package) {
   std::vector<GifPicture*> pictures;
-  for (Gif& gif : package.gifs) {
+  for (SambaGif& gif : package.gifs) {
     for (GifPicture& picture : gif.pictures) pictures.push_back(&picture);
   }
   // This overlaps the longer text stream, and leaves processors for the team that codes it.
@@ -183,11 +183,11 @@ void findScreenshots(Package& package) {
       workers);
 }
 
-void codeGifs(StreamCoder& coder, Package& package) {
+void codeGifs(StreamCoder& coder, SambaPackage& package) {
   FrameCoder frames(coder.symbols());
   ScreenshotCoder screenshots(coder.symbols());
-  PictureCoder pictures(coder.symbols());
-  for (Gif& gif : package.gifs) {
+  ScreenshotPixelCoder pictures(coder.symbols());
+  for (SambaGif& gif : package.gifs) {
     frames.code(gif.frame);
     if (gif.pictures.empty()) {
       auto decoded = readGifFrame(gif.frame);
@@ -206,12 +206,12 @@ void codeGifs(StreamCoder& coder, Package& package) {
 // These do not depend on each other, so they are coded at the same time, each into a stream
 // of its own.
 struct PartCoder {
-  std::function<void(StreamCoder&, Package&)> code;
-  std::function<void(Package&)> prepare = {};  // only when compressing
+  std::function<void(StreamCoder&, SambaPackage&)> code;
+  std::function<void(SambaPackage&)> prepare = {};  // only when compressing
 };
 const std::vector<PartCoder>& partCoders() {
   static const std::vector<PartCoder> kPartCoders = {
-      {[](StreamCoder& coder, Package& package) {
+      {[](StreamCoder& coder, SambaPackage& package) {
         coder.codeText(package.text, textModel(package.sections), package.sections);
       }},
       {codeTables},
@@ -232,7 +232,7 @@ void codeStreams(SymbolCoder& coder, std::vector<Bytes>& streams, std::size_t bu
 bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   auto parsed = unpack(input);
   if (!parsed) return false;
-  Package& package = *parsed;
+  SambaPackage& package = *parsed;
   StreamEncoder coder(encoder);
   codeStart(coder, package, input.size());
 
@@ -249,7 +249,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
-  Package package;
+  SambaPackage package;
   StreamDecoder coder(decoder);
   codeStart(coder, package, size);
   planText(package, size, decoder.limit());

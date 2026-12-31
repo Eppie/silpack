@@ -11,7 +11,7 @@
 
 namespace silpack {
 
-// Blends several predictions into one: a weighted sum of their logits. There are many
+// A logistic mixer combines predictions by summing weighted log-odds. There are many
 // sets of weights, and the caller picks one for each bit. The set in use is trained
 // after every bit to favor whichever inputs have been right.
 //
@@ -36,7 +36,7 @@ class Mixer {
     for (std::size_t i = 0; i < inputs_; i += kCacheLine / sizeof(float)) __builtin_prefetch(weights + i);
   }
 
-  /// Returns the blend, as a logit.
+  /// Returns the combined log-odds.
   float mix(std::span<const float> inputs, std::size_t set);
 
   /// Scale for the first layer when large inputs would amplify a shared error.
@@ -44,7 +44,7 @@ class Mixer {
 
   /// Trains the weights that the last mix() used. `inputs` must still be the same.
   /// With feedback, also learn from the combined prediction of the next layer.
-  void update(std::span<const float> inputs, int bit, float learningRate, float feedback = 0.0f,
+  void update(std::span<const float> inputs, int bit, float learningRate, float feedbackFraction = 0.0f,
               float combined = 0.5f);
 
   /// How often the set that the last mix() used has been trained.

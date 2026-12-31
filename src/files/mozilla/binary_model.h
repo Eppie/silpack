@@ -20,12 +20,12 @@ class BinaryModel final : public FileModel {
   using FileModel::FileModel;
 
   bool calibrate() const override { return true; }
-  LearningRates learningRates() const override { return {.feedback = 0.75f, .normalize = true}; }
+  LearningRates learningRates() const override { return {.feedbackFraction = 0.75f, .normalize = true}; }
   int tableBits() const override { return 18; }
   std::size_t byteForecasts() const override { return 2; }
   std::span<const float> byteForecast(std::size_t i) const override {
-    if (i && !values_.chances().empty()) return values_.chances();
-    return network_.chances();
+    if (i && !values_.probabilities().empty()) return values_.probabilities();
+    return network_.probabilities();
   }
 
   std::vector<Context> contexts() const override {
@@ -60,7 +60,7 @@ class BinaryModel final : public FileModel {
     network_.next(byte, hints);
     // Compare the network with recent bytes in the same position of
     // earlier array elements. An array may use elements several words wide.
-    if (!values_.chances().empty()) values_.update(byte);
+    if (!values_.probabilities().empty()) values_.update(byte);
     std::array<std::uint64_t, 20> clues{};
     const auto& data = history_.bytes();
     std::size_t slot = 0;
@@ -73,12 +73,13 @@ class BinaryModel final : public FileModel {
       clues[slot++] = hashOf({stride, 2, at(1), at(2), at(3), at(4)});
       clues[slot++] = hashOf({stride, 3, at(1), bytes & 65535});
     }
-    values_.begin(clues, network_.chances());
+    values_.begin(clues, network_.probabilities());
   }
 
  private:
   ValueHistory values_;
-  ByteNetwork network_{{.tokens = 8192, .cells = 80, .horizon = 64, .outputRate = 0.018f}};
+  ByteNetwork network_{
+      {.tokenCount = 8192, .hiddenSize = 80, .bpttWindow = 64, .outputLearningRate = 0.018f}};
 };
 
 }  // namespace silpack::mozilla

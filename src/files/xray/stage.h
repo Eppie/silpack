@@ -6,10 +6,10 @@
 #include <span>
 #include <vector>
 
-#include "files/xray/image.h"
+#include "files/xray/pixel_history.h"
 #include "files/xray/local_average.h"
 #include "files/xray/regression.h"
-#include "files/xray/spread_model.h"
+#include "files/xray/residual_scale_model.h"
 
 namespace silpack::xray {
 
@@ -49,7 +49,7 @@ class Stage {
 
   /// The extra terms are more numbers that the correction can be based on: other predictions of the
   /// same pixel.
-  Estimate improve(const Image& image, Estimate estimate, std::span<const float> extraTerms);
+  Estimate improve(const PixelHistory& image, Estimate estimate, std::span<const float> extraTerms);
   void learn(float pixel);
 
   /// What must end each row. The stage has to stay where it is.
@@ -72,13 +72,13 @@ class Stage {
     float correction = 0.0f;
   };
 
-  void findTerms(const Image& image, std::span<const float> extraTerms);
-  void consult(Expert& expert, const Image& image);
+  void findTerms(const PixelHistory& image, std::span<const float> extraTerms);
+  void consult(Expert& expert, const PixelHistory& image);
 
   float maxCorrection_;
   std::vector<Expert> experts_;
   LocalRegression blend_;
-  SpreadModel spread_;
+  ResidualScaleModel spread_;
 
   // For the pixel at hand:
   std::size_t x_ = 0;

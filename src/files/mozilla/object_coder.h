@@ -10,7 +10,7 @@
 #include "core/bytes.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/library.h"
-#include "files/mozilla/package.h"
+#include "files/mozilla/mozilla_package.h"
 
 namespace silpack::mozilla {
 

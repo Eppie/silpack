@@ -14,7 +14,8 @@ namespace silpack::dickens {
 /// The last two groups below those collect words seen twice and once, respectively.
 /// The number of groups must be positive.
 /// Returns the class of each word number.
-std::vector<std::uint8_t> classifyWords(const std::vector<std::uint32_t>& words, std::size_t vocabulary,
-                                        std::size_t classes, std::size_t singles);
+std::vector<std::uint8_t> clusterWordsByExchange(const std::vector<std::uint32_t>& words,
+                                                 std::size_t vocabulary, std::size_t classes,
+                                                 std::size_t singles);
 
 }  // namespace silpack::dickens

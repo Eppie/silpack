@@ -10,7 +10,7 @@
 
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
-#include "files/nci/skeleton.h"
+#include "files/nci/heavy_atom_graph.h"
 
 namespace silpack::nci {
 
@@ -25,7 +25,7 @@ class SmilesCoder {
 
   /// Compressing: returns whether the walk could be coded. If not, the text is still to be
   /// coded in another way. Decompressing: fills in `smiles` or returns false.
-  bool code(const Skeleton& skeleton, const std::vector<int>& hydrogens, std::string& smiles);
+  bool code(const HeavyAtomGraph& heavyGraph, const std::vector<int>& hydrogens, std::string& smiles);
 
  private:
   static constexpr std::size_t kStartContexts = 6;
@@ -46,14 +46,15 @@ class SmilesCoder {
 
   /// Where the walk can start, or continue from `from`. Sorted, so that similar choices look
   /// the same, and with interchangeable atoms next to each other.
-  std::vector<Option> options(const Skeleton& skeleton, int from, const std::vector<bool>& visited) const;
+  std::vector<Option> options(const HeavyAtomGraph& heavyGraph, int from,
+                              const std::vector<bool>& visited) const;
   /// The walk that gives `smiles`: atoms in the order of their first visit.
-  std::optional<std::vector<int>> findWalk(const Skeleton& skeleton, std::string_view smiles) const;
-  std::string write(const Skeleton& skeleton, const std::vector<int>& walk) const;
+  std::optional<std::vector<int>> findWalk(const HeavyAtomGraph& heavyGraph, std::string_view smiles) const;
+  std::string write(const HeavyAtomGraph& heavyGraph, const std::vector<int>& walk) const;
 
   /// Codes which option is taken. `next` is the atom, which only the compressor knows.
   int codeStart(const std::vector<Option>& options, int next);
-  int codeTurn(const Skeleton& skeleton, const std::vector<Option>& options, int from, int cameFrom,
+  int codeTurn(const HeavyAtomGraph& heavyGraph, const std::vector<Option>& options, int from, int cameFrom,
                int next);
 
   SymbolCoder& coder_;

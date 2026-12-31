@@ -15,7 +15,7 @@ namespace silpack::reymont {
 // Look for previously seen spellings of the current word in the recent text.
 class RecentWords {
  public:
-  RecentWords() { chances_.fill(1.0f / 256); }
+  RecentWords() { probabilities_.fill(1.0f / 256); }
 
   void letter(std::uint8_t lower, bool capital) {
     if (!length_) capital_ = capital;
@@ -44,7 +44,7 @@ class RecentWords {
     }
     forecast();
   }
-  std::span<const float> chances() const { return chances_; }
+  std::span<const float> probabilities() const { return probabilities_; }
 
  private:
   struct Entry {
@@ -60,35 +60,35 @@ class RecentWords {
 
   void forecast() {
     if (candidates_.empty()) {
-      chances_.fill(1.0f / 256);
+      probabilities_.fill(1.0f / 256);
       return;
     }
-    chances_.fill(0);
+    probabilities_.fill(0);
     float sum = 0;
     for (auto [entry, weight] : candidates_) {
       sum += weight;
       if (length_ == entry->word.size()) {
-        chances_[' '] += weight * .72f;
-        chances_[','] += weight * .18f;
-        chances_['.'] += weight * .1f;
+        probabilities_[' '] += weight * .72f;
+        probabilities_[','] += weight * .18f;
+        probabilities_['.'] += weight * .1f;
       } else {
         const auto byte = static_cast<std::uint8_t>(entry->word[length_]);
         if (length_) {
-          chances_[byte] += weight;
+          probabilities_[byte] += weight;
         } else {
           const float capital = entry->capital ? .8f : .12f;
-          chances_[byte & 0xdf] += weight * capital;
-          chances_[byte] += weight * (1.0f - capital);
+          probabilities_[byte & 0xdf] += weight * capital;
+          probabilities_[byte] += weight * (1.0f - capital);
         }
       }
     }
-    for (auto& c : chances_) c = c * (.99f / sum) + .01f / 256;
+    for (auto& c : probabilities_) c = c * (.99f / sum) + .01f / 256;
   }
 
   std::array<Entry, 512> recent_{};
   std::vector<Candidate> candidates_;
   std::vector<std::uint32_t> counts_ = std::vector<std::uint32_t>(1 << 20);
-  std::array<float, 256> chances_{};
+  std::array<float, 256> probabilities_{};
   std::size_t length_ = 0;
   std::size_t position_ = 0;
   bool capital_ = false;

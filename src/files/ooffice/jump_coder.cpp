@@ -24,7 +24,7 @@ std::uint32_t byteOf(std::uint32_t number, int byte) { return number >> (8 * byt
 
 }  // namespace
 
-JumpCoder::JumpCoder(FieldCoder& coder, const CodeState& state)
+JumpCoder::JumpCoder(FieldCoder& coder, const X86InstructionState& state)
     : coder_(coder),
       state_(state),
       targets_({.features = kFeatures, .situations = 256}),
@@ -76,7 +76,8 @@ void JumpCoder::describeTargets(int size, std::uint32_t next) {
                    distance = coarse(position - base);
     const uint64_t references = atMost(label.references, 4),
                    age = atMost(state_.history.size() - label.jumpedAt, 20);
-    const uint64_t isSameTest = label.machine.flags == m.flags(), isSameLive = label.machine.live == m.live();
+    const uint64_t isSameTest = label.machine.flags == m.flags(),
+                   sameUnreadWrites = label.machine.unreadWrites == m.unreadWrites();
     const uint64_t depth = static_cast<uint64_t>(label.machine.depth) - static_cast<uint64_t>(m.depth());
     candidates_.push_back(position - base);
     features_.insert(features_.end(), {
@@ -89,7 +90,7 @@ void JumpCoder::describeTargets(int size, std::uint32_t next) {
                                           hashOf({t, depth, isLast, r}),
                                           hashOf({s, label.source, a.form, isLast}),
                                           hashOf({t, distance, isLast, references}),
-                                          hashOf({s, isSameLive, isLast, r, a.opcode}),
+                                          hashOf({s, sameUnreadWrites, isLast, r, a.opcode}),
                                       });
   }
 
@@ -163,7 +164,7 @@ std::int32_t JumpCoder::codeShort(std::int32_t distance) {
                     hashOf({o, nearest_[4]}),
                     hashOf({o, a.opcode, b.opcode, c.opcode}),
                     hashOf({o, m.flags()}),
-                    hashOf({m.live(), o}),
+                    hashOf({m.unreadWrites(), o}),
                     hashOf({o, nearest_[1]}),
                     hashOf({o, nearest_[2]}),
                     hashOf({o, instructions / 4}),
@@ -178,7 +179,7 @@ std::int32_t JumpCoder::codeShort(std::int32_t distance) {
                     hashOf({o, state_.formsSinceBreak}),
                     hashOf({o, a.full, call}),
                     hashOf({o, instructions, 7}),
-                    hashOf({o, m.live(), a.form, nearest_[0]}),
+                    hashOf({o, m.unreadWrites(), a.form, nearest_[0]}),
                     hashOf({o, a.full, b.form, c.form}),
                     hashOf({o, tested}),
                     hashOf({o, tested, a.opcode, call})},

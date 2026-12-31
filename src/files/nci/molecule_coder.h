@@ -6,15 +6,15 @@
 #include <string>
 #include <vector>
 
-#include "core/model/sequence_network.h"
-#include "core/symbols/blended_symbol_model.h"
+#include "core/model/gru_predictor.h"
+#include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
-#include "files/nci/layout_coder.h"
+#include "files/nci/molecule_layout_coder.h"
 #include "files/nci/molecule.h"
 #include "files/nci/registry_model.h"
-#include "files/nci/skeleton.h"
+#include "files/nci/heavy_atom_graph.h"
 #include "files/nci/smiles_coder.h"
 
 namespace silpack::nci {
@@ -31,10 +31,10 @@ class MoleculeCoder {
   void codeCatalogNumbers(Molecule& molecule);
 
   // Regular molecules, piece by piece.
-  Skeleton codeSkeleton(Molecule& molecule);
-  void codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, int left);
-  void codeBondList(const Skeleton& skeleton, std::vector<Bond>& bonds);
-  void codeHydrogens(const Skeleton& skeleton, const std::vector<int>& parents, Molecule& molecule);
+  HeavyAtomGraph codeHeavyAtomGraph(Molecule& molecule);
+  void codeAtom(HeavyAtomGraph& heavyGraph, const HeavyAtomGraph& whole, int i, int left);
+  void codeBondList(const HeavyAtomGraph& heavyGraph, std::vector<Bond>& bonds);
+  void codeHydrogens(const HeavyAtomGraph& heavyGraph, const std::vector<int>& parents, Molecule& molecule);
 
   // All other molecules.
   bool codeFragments(Molecule& molecule);
@@ -74,47 +74,54 @@ class MoleculeCoder {
   // Read the graph one field at a time. Each type of field has a different set of
   // possible answers, but the recurrent state follows the whole chain.
   enum Field : std::size_t { kLinkCount, kDistance, kElement, kOrder };
-  SequenceNetwork chain_{{.tokens = 3072, .cells = 160, .horizon = 96, .rate = 0.002f, .outputRate = 0.04f}};
-  std::array<std::size_t, 4> fields_{chain_.addOutput(8), chain_.addOutput(256), chain_.addOutput(128),
-                                     chain_.addOutput(4)};
+  GruPredictor chain_{{.tokenCount = 3072,
+                       .hiddenSize = 160,
+                       .bpttWindow = 96,
+                       .recurrentLearningRate = 0.002f,
+                       .outputLearningRate = 0.04f}};
+  std::array<std::size_t, 4> fields_{chain_.addOutputHead(8), chain_.addOutputHead(256),
+                                     chain_.addOutputHead(128), chain_.addOutputHead(4)};
   std::uint32_t lastField_ = 0;
   // A second view follows the graph through recent element types and the
   // remaining bond capacity of earlier atoms, regardless of their indices.
-  SequenceNetwork neighbors_{
-      {.tokens = 4096, .cells = 128, .horizon = 64, .rate = 0.003f, .outputRate = 0.04f}};
-  std::array<std::size_t, 4> local_{neighbors_.addOutput(8), neighbors_.addOutput(256),
-                                    neighbors_.addOutput(128), neighbors_.addOutput(4)};
+  GruPredictor neighbors_{{.tokenCount = 4096,
+                           .hiddenSize = 128,
+                           .bpttWindow = 64,
+                           .recurrentLearningRate = 0.003f,
+                           .outputLearningRate = 0.04f}};
+  std::array<std::size_t, 4> local_{neighbors_.addOutputHead(8), neighbors_.addOutputHead(256),
+                                    neighbors_.addOutputHead(128), neighbors_.addOutputHead(4)};
 
-  BlendedSymbolModel links_{{.bits = 3,
-                             .contexts = 13,
-                             .aspects = {64, 32, 32},
-                             .tableBits = 18,
-                             .forecasts = 2,
-                             .correctForecast = true}};
-  BlendedSymbolModel linkBack_{{.bits = 8,
-                                .contexts = 12,
-                                .aspects = {64, 32, 32},
-                                .tableBits = 18,
-                                .forecasts = 2,
-                                .correctForecast = true}};
-  BlendedSymbolModel linkedElement_{{.bits = 7,
-                                     .contexts = 15,
-                                     .aspects = {64, 32, 32},
-                                     .tableBits = 18,
-                                     .forecasts = 2,
-                                     .correctForecast = true}};
-  BlendedSymbolModel linkOrder_{{.bits = 2,
-                                 .contexts = 12,
-                                 .aspects = {64, 32, 32},
-                                 .tableBits = 18,
-                                 .forecasts = 2,
-                                 .correctForecast = true}};
+  ContextMixingSymbolModel links_{{.bits = 3,
+                                   .contexts = 13,
+                                   .mixerContextSizes = {64, 32, 32},
+                                   .tableBits = 18,
+                                   .forecasts = 2,
+                                   .correctForecast = true}};
+  ContextMixingSymbolModel linkBack_{{.bits = 8,
+                                      .contexts = 12,
+                                      .mixerContextSizes = {64, 32, 32},
+                                      .tableBits = 18,
+                                      .forecasts = 2,
+                                      .correctForecast = true}};
+  ContextMixingSymbolModel linkedElement_{{.bits = 7,
+                                           .contexts = 15,
+                                           .mixerContextSizes = {64, 32, 32},
+                                           .tableBits = 18,
+                                           .forecasts = 2,
+                                           .correctForecast = true}};
+  ContextMixingSymbolModel linkOrder_{{.bits = 2,
+                                       .contexts = 12,
+                                       .mixerContextSizes = {64, 32, 32},
+                                       .tableBits = 18,
+                                       .forecasts = 2,
+                                       .correctForecast = true}};
   SymbolModel linkedCharge_{{.bits = 3, .contexts = 3, .guides = 2}};
   SymbolModel linkedParity_{{.bits = 2, .contexts = 3, .guides = 2}};
   SymbolModel bondRank_{{.bits = 8, .contexts = 3, .guides = 2}};
   SymbolModel bondFlipped_{{.bits = 1, .contexts = 3, .guides = 2}};
   SymbolModel hydrogens_{{.bits = 3, .contexts = 3, .guides = 2}};
-  LayoutCoder layout_;
+  MoleculeLayoutCoder layout_;
 
   SymbolModel element_{{.bits = 7, .contexts = 4, .guides = 2}};
   SymbolModel charge_{{.bits = 3, .contexts = 2}};

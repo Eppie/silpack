@@ -7,7 +7,7 @@
 #include <vector>
 
 #include "core/memory.h"
-#include "core/model/chance_tree.h"
+#include "core/model/prefix_probability_tree.h"
 
 namespace silpack {
 
@@ -19,7 +19,7 @@ class ValueHistory {
   // The same number of clues and values on every call, as in FieldModel.
   void begin(std::span<const std::uint64_t> clues, std::span<const float> forecast);
   void predict(float* inputs, std::uint32_t partial) const;
-  std::span<const float> chances() const { return chances_; }
+  std::span<const float> probabilities() const { return probabilities_; }
   void update(std::uint32_t actual);
 
  private:
@@ -49,8 +49,8 @@ class ValueHistory {
   std::vector<Entry*> current_;
   std::vector<Weight> weights_;
   std::vector<Term> terms_;
-  std::vector<float> chances_;
-  ChanceTree tree_;  // of them
+  std::vector<float> probabilities_;
+  PrefixProbabilityTree tree_;  // of them
 };
 
 }  // namespace silpack

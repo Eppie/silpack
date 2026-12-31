@@ -6,7 +6,7 @@
 #include <unordered_map>
 #include <vector>
 
-#include "files/ooffice/code_state.h"
+#include "files/ooffice/x86_instruction_state.h"
 
 namespace silpack::ooffice {
 
@@ -16,7 +16,7 @@ class CallMemory {
   using Id = FunctionTable::Id;
   static constexpr std::size_t kFeatures = 18;
 
-  explicit CallMemory(const CodeState& state) : state_(state) {}
+  explicit CallMemory(const X86InstructionState& state) : state_(state) {}
 
   /// Finds the functions that the current instruction may refer to, and describes them for a
   /// CandidateScorer. `manner` tells calls from jumps and such.
@@ -45,7 +45,7 @@ class CallMemory {
   void describe(Id id, std::uint64_t manner, std::size_t rank);
   Usage& usage(Id id);
 
-  const CodeState& state_;
+  const X86InstructionState& state_;
   std::vector<Usage> usages_;
   std::vector<Id> recent_;                         // latest last, each once
   std::unordered_map<Id, Successors> successors_;  // of each function: what was called next

@@ -14,7 +14,7 @@
 #include "files/mozilla/guessed_number.h"
 #include "files/mozilla/jump_hints.h"
 #include "files/mozilla/link_order.h"
-#include "files/mozilla/record_coder.h"
+#include "files/mozilla/ecoff_record_coder.h"
 #include "files/mozilla/relocation_coder.h"
 
 namespace silpack::mozilla {
@@ -40,11 +40,11 @@ std::span<std::uint8_t> partOf(Bytes& contents, const Section& section) {
 }
 
 // The table of symbols. Most of its values come in some order.
-class SymbolTableCoder {
+class DynamicSymbolTableCoder {
  public:
-  explicit SymbolTableCoder(SymbolCoder& coder) : coder_(coder) {}
+  explicit DynamicSymbolTableCoder(SymbolCoder& coder) : coder_(coder) {}
 
-  void code(Bytes& contents, const ObjectLayout& layout) {
+  void code(Bytes& contents, const EcoffLayout& layout) {
     const Section& table = layout.section(".dynsym");
     const ByteView text = sectionBytes(contents, layout, ".dynstr");
     ends_.clear();
@@ -179,7 +179,8 @@ class ProcedureTableCoder {
     constexpr std::size_t kInstructions = 8;
     for (std::size_t i = 0; i < kInstructions && offset + 4 <= end; ++i, offset += 4) {
       const auto word = static_cast<uint32_t>(readNumber(contents, offset, 4));
-      if (word >> 16 == (kLoadAddress << 10 | kStack << 5 | kStack)) return hashOf({word & 0xFFFF, i}) | 1;
+      if (word >> 16 == (kLoadAddress << 10 | kStackPointer << 5 | kStackPointer))
+        return hashOf({word & 0xFFFF, i}) | 1;
       if (word >> 26 == kJump) return hashOf({i}) & ~uint64_t{1};
     }
     return 2;
@@ -192,15 +193,15 @@ class ProcedureTableCoder {
 
 // The global offset table: addresses of everything that the code refers to in other libraries, or
 // that other libraries may replace.
-class OffsetTableCoder {
+class GotCoder {
  public:
-  explicit OffsetTableCoder(SymbolCoder& coder) : coder_(coder) {}
+  explicit GotCoder(SymbolCoder& coder) : coder_(coder) {}
 
   /// Tells about the symbols of a library. It takes all of them before the first table.
   void addDefinitions(const Library& library) {
     for (const Symbol& symbol : library.symbols) {
       if (symbol.section != 0 && symbol.section != kCommon)
-        definitions_.try_emplace(symbol.name, symbol.value);
+        definitions_.try_emplace(symbol.nameId, symbol.value);
     }
   }
 
@@ -211,19 +212,19 @@ class OffsetTableCoder {
     recent_ = 0;
     for (std::size_t i = 0; i < table.size / 8; ++i) {
       const std::size_t entry = table.offset + 8 * i;
-      const auto symbol = library.symbolOfSlot(i);
+      const auto symbol = library.symbolOfGotEntry(i);
       uint64_t value = readNumber(contents, entry, 8);
       if (symbol) {
         const Symbol& about = library.symbols[*symbol];
-        const auto before = find(values_, about.name);
-        const auto definition = find(definitions_, about.name);
+        const auto before = find(values_, about.nameId);
+        const auto definition = find(definitions_, about.nameId);
         const uint64_t state = hashOf({before.has_value(), before == about.value, definition.has_value(),
                                        definition == about.value, before == definition});
         value = named_.code(coder_, value, 8, {before, about.value, definition, 0},
                             {hashOf({about.section, about.kind, state}), hashOf({state, wasOwn_}),
-                             hashOf({about.name, state})});
+                             hashOf({about.nameId, state})});
         wasOwn_ = (wasOwn_ << 1 | static_cast<uint32_t>(value == about.value)) & 0xFF;
-        values_[about.name] = value;
+        values_[about.nameId] = value;
       } else {
         const auto guess =
             unnamed_.codeGuess(coder_, value, {last + 0x10000, last, 0}, {std::min<std::size_t>(i, 3)});
@@ -295,14 +296,14 @@ class OffsetTableCoder {
 
 /// Whether the table is in the order in which the linker leaves it.
 bool isSorted(std::span<const Relocation> relocations) {
-  return std::ranges::is_sorted(relocations, {}, &Relocation::symbol);
+  return std::ranges::is_sorted(relocations, {}, &Relocation::symbolIndex);
 }
 
-void writeRelocations(Bytes& contents, const ObjectLayout& layout, std::span<const Relocation> relocations) {
+void writeRelocations(Bytes& contents, const EcoffLayout& layout, std::span<const Relocation> relocations) {
   std::size_t entry = layout.section(".rel.dyn").offset;
   for (const Relocation& relocation : relocations) {
-    writeNumber(contents, entry, 8, relocation.place);
-    writeNumber(contents, entry + 8, 4, relocation.symbol << 8 | (relocation.type & 0xFF));
+    writeNumber(contents, entry, 8, relocation.relocationAddress);
+    writeNumber(contents, entry + 8, 4, relocation.symbolIndex << 8 | (relocation.type & 0xFF));
     writeNumber(contents, entry + 12, 4, relocation.unused);
     entry += Library::kRelocationSize;
   }
@@ -319,22 +320,22 @@ void predictFrame(ByteView code, std::span<std::uint8_t> descriptor) {
     const uint32_t op = word >> 26, a = field(word, 21, 5), b = field(word, 16, 5);
     const uint32_t immediate = field(word, 0, 16);
     if (op == kJump || op >= kFirstBranch) break;
-    if (op == kLoadAddress && a == kStack && b == kStack && immediate >= 0x8000) {
+    if (op == kLoadAddress && a == kStackPointer && b == kStackPointer && immediate >= 0x8000) {
       const uint32_t frame = (0x10000 - immediate) / 8;
       descriptor[4] = static_cast<std::uint8_t>(frame);
       descriptor[5] = static_cast<std::uint8_t>(frame >> 8);
       descriptor[6] = static_cast<std::uint8_t>(i);
-    } else if (op == kStoreQuad && b == kStack && a == kReturn) {
+    } else if (op == kStoreQuad && b == kStackPointer && a == kReturnAddress) {
       descriptor[1] = static_cast<std::uint8_t>(immediate / 8);
-    } else if (op == kStoreQuad && b == kStack && a >= 9 && a <= 15) {
+    } else if (op == kStoreQuad && b == kStackPointer && a >= 9 && a <= 15) {
       descriptor[3] |= 1u << (a - 8);
-    } else if (op == 0x27 && b == kStack && a >= 2 && a <= 9) {
+    } else if (op == 0x27 && b == kStackPointer && a >= 2 && a <= 9) {
       descriptor[2] |= 1u << (a - 2);  // floating-point register
-    } else if (op == 0x11 && a == kZero && b == kReturn && (immediate & 0xFFE0) == 0x400 &&
+    } else if (op == 0x11 && a == kZero && b == kReturnAddress && (immediate & 0xFFE0) == 0x400 &&
                descriptor[4] == 0 && descriptor[5] == 0) {
       // Moving the return address to another register instead of the stack.
       descriptor[0] = 0x33;
-      descriptor[1] = kReturn << 3;
+      descriptor[1] = kReturnAddress << 3;
       descriptor[2] = static_cast<std::uint8_t>(field(word, 0, 5));
     } else {
       continue;
@@ -345,7 +346,7 @@ void predictFrame(ByteView code, std::span<std::uint8_t> descriptor) {
 
 // In each .pdata entry the procedure is relative to the table, while
 // its descriptor in .xdata is relative to the pointer itself.
-Bytes predictUnwindInfo(ByteView contents, const ObjectLayout& layout) {
+Bytes predictUnwindInfo(ByteView contents, const EcoffLayout& layout) {
   const auto& table = layout.section(".pdata");
   const auto& text = layout.section(".text");
   const auto& data = layout.section(".xdata");
@@ -371,7 +372,7 @@ template <typename Visit>
 void visitRest(ByteView contents, const Library& library, Visit visit) {
   std::vector<char> isPointer(contents.size());
   for (const Relocation& relocation : library.readRelocations(contents)) {
-    if (const auto offset = library.layout.offsetOf(relocation.place, 8))
+    if (const auto offset = library.layout.offsetOf(relocation.relocationAddress, 8))
       std::fill_n(isPointer.begin() + static_cast<std::ptrdiff_t>(*offset), 8, 1);
   }
   const Bytes predicted = predictUnwindInfo(contents, library.layout);
@@ -389,17 +390,17 @@ void visitRest(ByteView contents, const Library& library, Visit visit) {
 }  // namespace
 
 bool isObject(ByteView contents) {
-  if (contents.size() < ObjectLayout::kFixedHeaderSize || contents[0] != 0x83 || contents[1] != 0x01)
+  if (contents.size() < EcoffLayout::kFixedHeaderSize || contents[0] != 0x83 || contents[1] != 0x01)
     return false;
   Library library;
-  const auto layout = ObjectLayout::read(contents);
+  const auto layout = EcoffLayout::read(contents);
   if (!layout || layout->sections().size() > kMaxSections) return false;
   library.layout = *layout;
   const auto areZeros = [&](std::size_t begin, std::size_t end) {
     return std::ranges::all_of(contents.subspan(begin, end - begin),
                                [](std::uint8_t byte) { return byte == 0; });
   };
-  std::size_t end = ObjectLayout::headerSize(contents);
+  std::size_t end = EcoffLayout::headerSize(contents);
   for (const Section& section : layout->sections()) {
     if (section.size == 0) continue;
     if (section.offset < end || !areZeros(end, section.offset)) return false;
@@ -411,7 +412,7 @@ bool isObject(ByteView contents) {
     const std::size_t padding = section.size % size;
     return areZeros(section.offset + section.size - padding, section.offset + section.size);
   };
-  NameNumbers numbers;
+  NameInterner numbers;
   return areZeros(end, contents.size()) && isTableOf(".text", 4) &&
          isTableOf(".dynsym", Library::kSymbolSize) && isTableOf(".rel.dyn", Library::kRelocationSize) &&
          isTableOf(".pdata", Library::kProcedureSize) && isTableOf(".got", 8) &&
@@ -423,9 +424,9 @@ ObjectCoder::ObjectCoder(const std::vector<File*>& files) {
 }
 
 void ObjectCoder::readLibraries() {
-  NameNumbers numbers;
+  NameInterner numbers;
   for (Object& object : objects_) {
-    object.library.layout = ObjectLayout::read(object.contents).value();
+    object.library.layout = EcoffLayout::read(object.contents).value();
     object.library.readSymbols(object.contents, numbers);
     object.library.readProcedures(object.contents);
   }
@@ -442,17 +443,17 @@ Bytes ObjectCoder::takeSections(const char* name) const {
 
 void ObjectCoder::codeSymbols(SymbolCoder& coder, const ReadNames& readNames,
                               std::span<std::promise<void>> ready) {
-  RecordCoder records(coder);
-  SymbolTableCoder symbols(coder);
-  NameNumbers numbers;
+  EcoffRecordCoder records(coder);
+  DynamicSymbolTableCoder symbols(coder);
+  NameInterner numbers;
   for (Object& object : objects_) {
-    records.code(std::span(object.contents).first(ObjectLayout::kFixedHeaderSize), 1);
-    const std::size_t headerSize = ObjectLayout::headerSize(object.contents);
+    records.code(std::span(object.contents).first(EcoffLayout::kFixedHeaderSize), 1);
+    const std::size_t headerSize = EcoffLayout::headerSize(object.contents);
     records.code(std::span(object.contents)
-                     .subspan(ObjectLayout::kFixedHeaderSize, headerSize - ObjectLayout::kFixedHeaderSize),
+                     .subspan(EcoffLayout::kFixedHeaderSize, headerSize - EcoffLayout::kFixedHeaderSize),
                  2);
-    ObjectLayout& layout = object.library.layout;
-    layout = ObjectLayout::read(object.contents).value();
+    EcoffLayout& layout = object.library.layout;
+    layout = EcoffLayout::read(object.contents).value();
     if (readNames) readNames(partOf(object.contents, layout.section(".dynstr")));
     for (const Section& section : layout.sections()) {
       if (section.size > 0 && !isData(section) && !isTable(section))
@@ -484,8 +485,8 @@ void ObjectCoder::codeInstructions(SymbolCoder& coder, std::span<std::future<voi
   for (const Object& object : objects_)
     total += knowsSizes ? object.library.layout.section(".text").size : object.contents.size();
   progress::Stream progress(total);
-  CodeCoder instructions(coder);
-  NameNumbers numbers;
+  AlphaInstructionCoder instructions(coder);
+  NameInterner numbers;
   for (Object& object : objects_) {
     if (!symbols.empty()) {
       symbols.front().get();
@@ -493,7 +494,7 @@ void ObjectCoder::codeInstructions(SymbolCoder& coder, std::span<std::future<voi
     }
     Library& library = object.library;
     CodeSection code = readCode(object.contents, library, numbers);
-    removeJumpHints(code);
+    subtractPredictedJumpHints(code);
     instructions.code(code, progress);
     if (!knowsSizes) progress.advance(object.contents.size() - 4 * code.words.size());
     // The hints have to wait for the global offset table.
@@ -534,8 +535,8 @@ void ObjectCoder::codePointers(SymbolCoder& coder) {
   const std::vector<LinkOrder> orders = findOrders();
   ProcedureTableCoder procedures(coder);
   RelocationCoder relocationCoder(coder);
-  OffsetTableCoder offsets(coder);
-  RecordCoder records(coder);
+  GotCoder offsets(coder);
+  EcoffRecordCoder records(coder);
   GuessedNumber leftOver({.guesses = 1, .contexts = 1});
   uint64_t lastLeftOver = 0;
   // Only the code could tell where procedures are. Some others are left.
@@ -557,7 +558,7 @@ void ObjectCoder::codePointers(SymbolCoder& coder) {
   for (std::size_t i = 0; i < objects_.size(); ++i) {
     Bytes& contents = objects_[i].contents;
     const Library& library = objects_[i].library;
-    const ObjectLayout& layout = library.layout;
+    const EcoffLayout& layout = library.layout;
     procedures.code(contents, library);
 
     std::vector<Relocation> relocations = orders[i].records;
@@ -566,7 +567,7 @@ void ObjectCoder::codePointers(SymbolCoder& coder) {
                          sectionBytes(contents, layout, ".text"));
     if (sorts) relocationCoder.codeOrder(relocations, orders[i].positions);
     for (const Relocation& relocation : relocations) {
-      if (const auto offset = layout.offsetOf(relocation.place, 8))
+      if (const auto offset = layout.offsetOf(relocation.relocationAddress, 8))
         writeNumber(contents, *offset, 8, relocation.value);
     }
     if (sorts) sortLikeLinker(relocations);
@@ -606,11 +607,11 @@ void ObjectCoder::putRest(ByteView rest) {
 }
 
 void ObjectCoder::moveTo(const std::vector<File*>& files) {
-  NameNumbers numbers;
+  NameInterner numbers;
   for (std::size_t i = 0; i < files.size(); ++i) {
     // By now, all that calls depend on is known.
     CodeSection code = readCode(objects_[i].contents, objects_[i].library, numbers);
-    restoreJumpHints(code);
+    addPredictedJumpHints(code);
     std::size_t offset = objects_[i].library.layout.section(".text").offset;
     for (const uint32_t word : code.words) {
       writeNumber(objects_[i].contents, offset, 4, word);

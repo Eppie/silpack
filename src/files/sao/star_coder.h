@@ -4,12 +4,12 @@
 #include <cstddef>
 #include <cstdint>
 
-#include "core/symbols/guided_model.h"
+#include "core/symbols/cdf_symbol_model.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
 #include "files/sao/digit_model.h"
-#include "files/sao/motion_model.h"
+#include "files/sao/proper_motion_model.h"
 #include "files/sao/source_grid.h"
 #include "files/sao/star.h"
 
@@ -50,7 +50,7 @@ class StarCoder {
   std::size_t nextNeighbor_ = 0;
   std::size_t knownNeighbors_ = 0;
   std::array<Error, 2> localErrors(const Neighbor& here) const;
-  Error codeComponent(GuidedModel& model, SignedNumber& motion, Error correction);
+  Error codeComponent(CdfSymbolModel& model, SignedNumber& motion, Error correction);
 
   SymbolCoder& coder_;
   std::array<Star, 4> recent_{};
@@ -74,10 +74,10 @@ class StarCoder {
   SymbolModel magnitude_{{.bits = 8, .contexts = 3}};
   NumberModel otherMagnitude_;
   // Learn at two scales. The slower model retains broader trends in the sky.
-  MotionModel motions_{1, 0.0015f};
-  MotionModel gradual_{2, 0.0006f};
-  GuidedModel motionRa_;
-  GuidedModel motionDec_;
+  ProperMotionModel motions_{1, 0.0015f};
+  ProperMotionModel gradual_{2, 0.0006f};
+  CdfSymbolModel motionRa_;
+  CdfSymbolModel motionDec_;
   SourceGrid grid_;
   DigitModel lastDigit_;
 };

@@ -11,7 +11,7 @@
 #include "core/bytes.h"
 #include "core/contexts/context.h"
 #include "core/input/history.h"
-#include "core/model/aspect.h"
+#include "core/model/mixer_context.h"
 
 namespace silpack {
 
@@ -41,7 +41,7 @@ class FileModel {
   /// How many neighboring slots each half byte of a context may go in, a power of 2. More
   /// keep more of what is used often, but take longer to look through.
   virtual std::size_t tableWays() const { return 2; }
-  /// How fast the mixers and refiners learn. The first layer of mixers slows down from `first`
+  /// How fast the mixers and adaptive probability maps learn. The first layer of mixers slows down from `first`
   /// toward `firstLate`, and is halfway there after `firstHalfway` bytes.
   struct LearningRates {
     float first = 0.0015f;
@@ -51,10 +51,10 @@ class FileModel {
     // Each set of weights of the first layer slows down too, as it is trained; see MixerLayer.
     float firstSetLate = 1.0f;
     float firstSetHalfway = 1.0f;
-    float refiner = 0.02f;
+    float apmRate = 0.02f;
     // Share this fraction of the second layer's prediction error with each
     // first-layer mixer. Optionally normalize the step by input strength.
-    float feedback = 0.0f;
+    float feedbackFraction = 0.0f;
     bool normalize = false;
   };
   /// Review the combined bit prediction against the surviving byte forecasts.
@@ -67,12 +67,12 @@ class FileModel {
 
   /// These come on top of the contexts that every file gets.
   virtual std::vector<Context> contexts() const { return {}; }
-  /// Each of these gets a refiner of its own, on top of the shared ones. At most 11.
-  virtual std::vector<Context> refinerContexts() const { return {}; }
-  /// Each aspect gets its own mixer in the first layer.
-  virtual std::vector<Aspect> aspects() const { return {}; }
+  /// Each of these gets an adaptive probability map of its own, on top of the shared ones. At most 11.
+  virtual std::vector<Context> apmContexts() const { return {}; }
+  /// Each mixer context gets its own mixer in the first layer.
+  virtual std::vector<MixerContext> firstLayerMixerContexts() const { return {}; }
   /// The same for the second layer, which blends the results of the first.
-  virtual std::vector<Aspect> mainAspects() const { return {}; }
+  virtual std::vector<MixerContext> secondLayerMixerContexts() const { return {}; }
 
   // Asked for every byte.
 

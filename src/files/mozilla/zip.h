@@ -4,7 +4,7 @@
 #include <vector>
 
 #include "core/bytes.h"
-#include "files/mozilla/package.h"
+#include "files/mozilla/mozilla_package.h"
 
 namespace silpack::mozilla {
 

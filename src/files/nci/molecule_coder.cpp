@@ -95,16 +95,16 @@ int MoleculeCoder::codeSmall(SymbolModel& model, int value, std::initializer_lis
 void MoleculeCoder::code(Molecule& molecule, std::size_t maxRecordBytes) {
   remaining_ = maxRecordBytes;
   codeCatalogNumbers(molecule);
-  std::optional<Skeleton> skeleton;
+  std::optional<HeavyAtomGraph> heavyGraph;
   if (codeSmall(regular_, isRegular(molecule), {0})) {
-    skeleton = codeSkeleton(molecule);
+    heavyGraph = codeHeavyAtomGraph(molecule);
   } else if (!codeFragments(molecule)) {
     codeAtoms(molecule);
     codeBonds(molecule);
   }
   codeZeroSigns(molecule);
   codeProperties(molecule);
-  if (!skeleton || !smiles_.code(*skeleton, countHydrogens(*skeleton, molecule), molecule.smiles)) {
+  if (!heavyGraph || !smiles_.code(*heavyGraph, countHydrogens(*heavyGraph, molecule), molecule.smiles)) {
     codeText(molecule.smiles, smilesText_);
   }
   codeHash(molecule);
@@ -156,9 +156,9 @@ void MoleculeCoder::codeCatalogNumbers(Molecule& molecule) {
     molecule.comment = choice == 1 ? molecule.casNumber : " ";
 }
 
-Skeleton MoleculeCoder::codeSkeleton(Molecule& molecule) {
+HeavyAtomGraph MoleculeCoder::codeHeavyAtomGraph(Molecule& molecule) {
   // What the compressor knows and the decompressor finds out.
-  Skeleton whole;
+  HeavyAtomGraph whole;
   const int heavyAtoms = countHeavyAtoms(molecule);
   for (int i = 0; i < heavyAtoms; ++i) whole.addAtom(molecule.atoms[static_cast<std::size_t>(i)]);
   std::vector<Bond> bonds;
@@ -172,30 +172,30 @@ Skeleton MoleculeCoder::codeSkeleton(Molecule& molecule) {
     bonds.push_back(bond);
   }
 
-  Skeleton skeleton;
+  HeavyAtomGraph heavyGraph;
   const auto count = count_.codeBounded(coder_, static_cast<std::size_t>(heavyAtoms), kMaxHeavyAtoms, 1);
   if (count == 0) throw std::runtime_error("empty NCI skeleton");
   const int size = static_cast<int>(count);
-  for (int i = 0; i < size; ++i) codeAtom(skeleton, whole, i, size - i);
+  for (int i = 0; i < size; ++i) codeAtom(heavyGraph, whole, i, size - i);
 
-  codeBondList(skeleton, bonds);
+  codeBondList(heavyGraph, bonds);
   molecule.bonds = std::move(bonds);
   molecule.atoms.resize(static_cast<std::size_t>(size) + molecule.atoms.size() -
                         static_cast<std::size_t>(heavyAtoms));
   for (int i = 0; i < size; ++i) {
     Atom& atom = molecule.atoms[static_cast<std::size_t>(i)];
-    atom.element = skeleton.atom(i).element;
-    atom.charge = skeleton.atom(i).charge;
-    atom.parity = skeleton.atom(i).parity;
+    atom.element = heavyGraph.atom(i).element;
+    atom.charge = heavyGraph.atom(i).charge;
+    atom.parity = heavyGraph.atom(i).parity;
   }
-  codeHydrogens(skeleton, hydrogenParents, molecule);
-  layout_.code(skeleton, molecule);
-  return skeleton;
+  codeHydrogens(heavyGraph, hydrogenParents, molecule);
+  layout_.code(heavyGraph, molecule);
+  return heavyGraph;
 }
 
 /// Adds atom `i` to `skeleton`, with its bonds to earlier atoms.
-void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, int left) {
-  std::vector<Skeleton::Neighbor> links;
+void MoleculeCoder::codeAtom(HeavyAtomGraph& heavyGraph, const HeavyAtomGraph& whole, int i, int left) {
+  std::vector<HeavyAtomGraph::Neighbor> links;
   if (i < whole.size()) {
     for (const auto& neighbor : whole.neighbors(i)) {
       if (neighbor.atom < i) links.push_back(neighbor);
@@ -203,9 +203,10 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
     std::ranges::sort(links, [](const auto& a, const auto& b) { return a.atom > b.atom; });
   }
   const auto kind = [&](int a) {
-    return a < 0 ? 0 : hashOf({u(skeleton.atom(a).element), u(skeleton.degree(a)), u(skeleton.bondSum(a))});
+    return a < 0 ? 0
+                 : hashOf({u(heavyGraph.atom(a).element), u(heavyGraph.degree(a)), u(heavyGraph.bondSum(a))});
   };
-  const auto elementOf = [&](int a) { return a < 0 ? 0 : u(skeleton.atom(a).element); };
+  const auto elementOf = [&](int a) { return a < 0 ? 0 : u(heavyGraph.atom(a).element); };
 
   // Many drawings share entire chains. Describe the last few atoms by their
   // positions relative to earlier neighbors, so a chain can match anywhere.
@@ -213,7 +214,7 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
     std::uint64_t hash = 0;
     for (int j = i - 1; j >= 0 && i - j <= length; --j) {
       hash = hashOf({hash, elementOf(j)});
-      for (const auto& link : skeleton.neighbors(j)) {
+      for (const auto& link : heavyGraph.neighbors(j)) {
         if (link.atom < j) hash = hashOf({hash, u(j - link.atom), u(link.order)});
       }
     }
@@ -221,7 +222,7 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
   };
   const auto shortChain = chain(3), middle = chain(6), longChain = chain(11), full = chain(i);
   const auto remaining = u(std::min(left, 5));
-  const auto field = [&](Field which, BlendedSymbolModel& model, int value,
+  const auto field = [&](Field which, ContextMixingSymbolModel& model, int value,
                          std::initializer_list<std::optional<std::uint64_t>> contexts) {
     const auto first = contexts.begin()->value();
     const auto second = (contexts.begin() + 1)->value();
@@ -238,7 +239,7 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
     for (int j = std::max(0, i - 8); j < i; ++j) {
       const auto element = elementOf(j);
       const int typical = element == 6 ? 4 : element == 7 ? 3 : element == 8 ? 2 : 1;
-      open = open * 2 + (skeleton.bondSum(j) < typical);
+      open = open * 2 + (heavyGraph.bondSum(j) < typical);
     }
     const std::array<std::uint32_t, 9> hints = {lastField_,
                                                 1024 + static_cast<std::uint32_t>(which),
@@ -251,7 +252,7 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
                                                 3940 + static_cast<std::uint32_t>(std::min(i, 8))};
     neighbors_.advance(hints);
     const std::array forecasts = {chain_.forecast(fields_[which]), neighbors_.forecast(local_[which])};
-    const std::array<std::size_t, 3> aspects = {first & 63, second & 31, remaining};
+    const std::array<std::size_t, 3> mixerContexts = {first & 63, second & 31, remaining};
     // An open bond near the end of the chain is a strong clue to which
     // atom a link can reach. Retain the whole pattern for short branches.
     const std::array<std::uint64_t, 8> links = {open,
@@ -262,7 +263,7 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
                                                 hashOf({first, remaining}),
                                                 hashOf({lastField_, shortChain}),
                                                 hashOf({open, lastField_})};
-    model.begin(contexts, {}, aspects, forecasts, links);
+    model.begin(contexts, {}, mixerContexts, forecasts, links);
     const auto actual = coder_.codeWith(model, static_cast<std::uint32_t>(value));
     chain_.learn(actual);
     neighbors_.learn(actual);
@@ -280,8 +281,8 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
   for (auto& link : links) {
     // For a second bond, what matters is the size of the ring that it closes.
     const int first = count == 0 ? -1 : links[0].atom;
-    const std::uint64_t ring5 = first >= 4 ? u(skeleton.distance(first, i - 5, 9)) : 0;
-    const std::uint64_t ring6 = first >= 5 ? u(skeleton.distance(first, i - 6, 9)) : 0;
+    const std::uint64_t ring5 = first >= 4 ? u(heavyGraph.boundedBondDistance(first, i - 5, 9)) : 0;
+    const std::uint64_t ring6 = first >= 5 ? u(heavyGraph.boundedBondDistance(first, i - 6, 9)) : 0;
     const std::uint64_t place = hashOf({u(count), u(static_cast<int>(links.size()))});
     const int back =
         field(kDistance, linkBack_, before - link.atom,
@@ -313,11 +314,11 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
              hashOf({remaining, kind(parent), back}), hashOf({u(left), kind(parent), kind(other)}),
              hashOf({elementOf(parent), kind(i - 1), kind(i - 2), remaining})});
   if (atom.element <= kHydrogen || atom.element >= kElements) throw std::runtime_error("invalid NCI heavy atom");
-  skeleton.addAtom(atom);
+  heavyGraph.addAtom(atom);
   for (auto& link : links) {
     const std::uint64_t ends = hashOf({kind(link.atom), kind(i)});
     int lastOrder = 0;  // of the bond before this one in the chain
-    for (const auto& neighbor : skeleton.neighbors(link.atom)) lastOrder = neighbor.order;
+    for (const auto& neighbor : heavyGraph.neighbors(link.atom)) lastOrder = neighbor.order;
     link.order = field(
         kOrder, linkOrder_, link.order,
         {ends, hashOf({ends, u(lastOrder)}), hashOf({ends, u(count), u(i - link.atom)}),
@@ -325,22 +326,22 @@ void MoleculeCoder::codeAtom(Skeleton& skeleton, const Skeleton& whole, int i, i
          hashOf({elementOf(link.atom), elementOf(i)}), hashOf({back, ends, shortChain}),
          hashOf({back, ends, middle}), hashOf({back, ends, longChain}), hashOf({back, ends, full, u(left)}),
          hashOf({ends, u(lastOrder), remaining}), hashOf({back, kind(i - 1), elementOf(i), remaining})});
-    skeleton.addBond(link.atom, i, link.order);
+    heavyGraph.addBond(link.atom, i, link.order);
   }
   atom.charge =
       codeSmall(linkedCharge_, atom.charge, {kind(i), hashOf({kind(i), kind(parent)}), elementOf(i)});
   atom.parity =
       codeSmall(linkedParity_, atom.parity, {kind(i), hashOf({kind(i), kind(parent)}), elementOf(i)});
-  skeleton.setCharge(i, atom.charge);
-  skeleton.setParity(i, atom.parity);
+  heavyGraph.setCharge(i, atom.charge);
+  heavyGraph.setParity(i, atom.parity);
 }
 
 /// The skeleton says which bonds there are. This adds the order they are listed in, and
 /// which of its two atoms each one names first.
-void MoleculeCoder::codeBondList(const Skeleton& skeleton, std::vector<Bond>& bonds) {
+void MoleculeCoder::codeBondList(const HeavyAtomGraph& heavyGraph, std::vector<Bond>& bonds) {
   std::vector<Bond> left;  // in the usual order
-  for (int i = 0; i < skeleton.size(); ++i) {
-    for (const auto& neighbor : skeleton.neighbors(i)) {
+  for (int i = 0; i < heavyGraph.size(); ++i) {
+    for (const auto& neighbor : heavyGraph.neighbors(i)) {
       if (neighbor.atom < i) left.push_back({neighbor.atom, i, neighbor.order});
     }
   }
@@ -367,24 +368,24 @@ void MoleculeCoder::codeBondList(const Skeleton& skeleton, std::vector<Bond>& bo
 }
 
 /// `parents` has the atom that each hydrogen belongs to.
-void MoleculeCoder::codeHydrogens(const Skeleton& skeleton, const std::vector<int>& parents,
+void MoleculeCoder::codeHydrogens(const HeavyAtomGraph& heavyGraph, const std::vector<int>& parents,
                                   Molecule& molecule) {
-  std::vector<int> counts(static_cast<std::size_t>(skeleton.size()));
+  std::vector<int> counts(static_cast<std::size_t>(heavyGraph.size()));
   for (const int parent : parents) ++counts[static_cast<std::size_t>(parent)];
 
   int total = 0;
-  for (int i = 0; i < skeleton.size(); ++i) {
-    const Atom& atom = skeleton.atom(i);
-    const std::uint64_t kind = hashOf({u(atom.element), u(atom.charge), u(skeleton.bondSum(i))});
+  for (int i = 0; i < heavyGraph.size(); ++i) {
+    const Atom& atom = heavyGraph.atom(i);
+    const std::uint64_t kind = hashOf({u(atom.element), u(atom.charge), u(heavyGraph.bondSum(i))});
     int& count = counts[static_cast<std::size_t>(i)];
     count = codeSmall(hydrogens_, count,
-                      {kind, hashOf({kind, u(skeleton.degree(i)), u(atom.parity)}), u(atom.element)});
-    for (int k = 0; k < count; ++k) molecule.bonds.push_back({i, skeleton.size() + total++, 1});
+                      {kind, hashOf({kind, u(heavyGraph.degree(i)), u(atom.parity)}), u(atom.element)});
+    for (int k = 0; k < count; ++k) molecule.bonds.push_back({i, heavyGraph.size() + total++, 1});
   }
-  if (molecule.bonds.size() > kMaxCount || std::cmp_greater(skeleton.size() + total, kMaxCount))
+  if (molecule.bonds.size() > kMaxCount || std::cmp_greater(heavyGraph.size() + total, kMaxCount))
     throw std::runtime_error("too many NCI hydrogens");
-  molecule.atoms.resize(static_cast<std::size_t>(skeleton.size() + total));
-  for (int i = skeleton.size(); i < skeleton.size() + total; ++i) {
+  molecule.atoms.resize(static_cast<std::size_t>(heavyGraph.size() + total));
+  for (int i = heavyGraph.size(); i < heavyGraph.size() + total; ++i) {
     molecule.atoms[static_cast<std::size_t>(i)].element = kHydrogen;
   }
 }
@@ -398,7 +399,7 @@ bool MoleculeCoder::codeFragments(Molecule& molecule) {
   do {
     if (i == pieces.size()) pieces.emplace_back();
     auto& piece = pieces[i++];
-    codeSkeleton(piece);
+    codeHeavyAtomGraph(piece);
     if (piece.atoms.size() > kMaxCount - molecule.atoms.size() ||
         piece.bonds.size() > kMaxCount - molecule.bonds.size())
       throw std::runtime_error("oversized NCI fragment list");

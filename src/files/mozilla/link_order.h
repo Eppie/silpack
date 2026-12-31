@@ -8,11 +8,11 @@ namespace silpack::mozilla {
 
 // A place in a library that the loader has to adjust.
 struct Relocation {
-  std::uint64_t place = 0;
-  std::uint32_t symbol = 0;  // what the place refers to
+  std::uint64_t relocationAddress = 0;
+  std::uint32_t symbolIndex = 0;  // what the place refers to
   std::uint32_t type = 0;
   std::uint32_t unused = 0;   // whatever happened to be in memory
-  std::uint32_t section = 0;  // the number of the section that the place is in
+  std::uint32_t sectionNumber = 0;  // the number of the section that the place is in
   std::uint64_t value = 0;    // what is there now
 };
 

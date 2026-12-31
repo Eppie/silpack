@@ -16,11 +16,13 @@ namespace silpack {
 // already recognized, such as an XML element or the shape of a token in C.
 class TextForecast : public FileModel {
  public:
-  explicit TextForecast(const History& history, std::size_t cells = 192)
-      : FileModel(history), network_({.tokens = 16384, .cells = cells, .horizon = 64, .outputRate = 0.04f}) {}
+  explicit TextForecast(const History& history, std::size_t hiddenSize = 192)
+      : FileModel(history),
+        network_(
+            {.tokenCount = 16384, .hiddenSize = hiddenSize, .bpttWindow = 64, .outputLearningRate = 0.04f}) {}
 
   std::size_t byteForecasts() const override { return 1; }
-  std::span<const float> byteForecast(std::size_t) const override { return network_.chances(); }
+  std::span<const float> byteForecast(std::size_t) const override { return network_.probabilities(); }
   std::size_t tableWays() const override { return 8; }
   LearningRates learningRates() const override {
     return {.first = 0.0015f,
@@ -29,7 +31,7 @@ class TextForecast : public FileModel {
             .second = 0.002f,
             .firstSetLate = 0.35f,
             .firstSetHalfway = 100000.0f,
-            .refiner = 0.012f};
+            .apmRate = 0.012f};
   }
 
  protected:
@@ -41,13 +43,13 @@ class TextForecast : public FileModel {
     network_.next(byte, hints);
   }
 
-  std::vector<Context> refiners(const WordState& words, Context setting) const {
+  std::vector<Context> textApmContexts(const WordState& words, Context setting) const {
     return {
         {"word so far, word before", [&words] { return hashOf({words.current(), words.previous(1)}); }},
         setting,
         {"forecast of the next byte",
          [this] {
-           const auto p = network_.chances();
+           const auto p = network_.probabilities();
            const auto best = std::max_element(p.begin(), p.end());
            return hashOf(
                {static_cast<std::uint64_t>(best - p.begin()), static_cast<std::uint64_t>(*best * 8)});

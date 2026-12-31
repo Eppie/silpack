@@ -5,7 +5,7 @@
 #include <span>
 #include <vector>
 
-#include "core/model/prefix_network.h"
+#include "core/model/word_prefix_predictor.h"
 
 namespace silpack::reymont {
 
@@ -13,7 +13,7 @@ namespace silpack::reymont {
 // passages with a separate state, including all their spelling choices.
 class WordReview {
  public:
-  explicit WordReview(const SequenceNetwork::Options& options) : model_(options), window_(options.horizon) {}
+  explicit WordReview(const GruPredictor::Options& options) : model_(options), window_(options.bpttWindow) {}
 
   void next(std::uint8_t byte, std::uint64_t hash, std::span<const std::uint32_t> tokens) {
     model_.learn(byte);
@@ -25,7 +25,7 @@ class WordReview {
     model_.forecast(hash, tokens);
   }
 
-  std::span<const float> chances() const { return model_.chances(); }
+  std::span<const float> probabilities() const { return model_.probabilities(); }
 
  private:
   struct Letter {
@@ -38,7 +38,7 @@ class WordReview {
   };
 
   void review() {
-    model_.network().exchangeState(state_);
+    model_.network().swapHiddenState(state_);
     for (int pass = 0; pass < 2; ++pass) {
       random_ = random_ * 1664525u + 1013904223u;
       const auto positions = examples_.size() - window_ + 1;
@@ -52,10 +52,10 @@ class WordReview {
         }
       }
     }
-    model_.network().exchangeState(state_);
+    model_.network().swapHiddenState(state_);
   }
 
-  PrefixNetwork model_;
+  WordPrefixPredictor model_;
   std::size_t window_;
   std::uint32_t random_ = 4043;
   std::vector<Example> examples_;

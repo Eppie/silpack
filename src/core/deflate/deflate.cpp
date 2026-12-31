@@ -16,7 +16,7 @@ constexpr std::size_t kEndOfBlock = 256;
 
 constexpr std::size_t kLiteralCodes = 286;
 constexpr std::size_t kDistanceCodes = 30;
-constexpr std::size_t kLengthCodes = 19;
+constexpr std::size_t kCodeLengthAlphabetSize = 19;
 
 enum BlockType : unsigned { kStored = 0, kFixed = 1, kDynamic = 2 };
 
@@ -62,10 +62,10 @@ std::size_t codeOf(const std::array<Range, count>& ranges, std::size_t value) {
 constexpr std::uint8_t kRepeatPrevious = 16;  // 3 to 6 times, 2 extra bits
 constexpr std::uint8_t kRepeatZero = 17;      // 3 to 10 times, 3 extra bits
 constexpr std::uint8_t kRepeatZeroLong = 18;  // 11 to 138 times, 7 extra bits
-constexpr std::array<std::uint8_t, kLengthCodes> kLengthCodeOrder = {16, 17, 18, 0, 8,  7, 9,  6, 10, 5,
-                                                                     11, 4,  12, 3, 13, 2, 14, 1, 15};
+constexpr std::array<std::uint8_t, kCodeLengthAlphabetSize> kCodeLengthOrder = {
+    16, 17, 18, 0, 8, 7, 9, 6, 10, 5, 11, 4, 12, 3, 13, 2, 14, 1, 15};
 
-std::size_t extraBitsOfLengthCode(std::size_t code) {
+std::size_t codeLengthExtraBits(std::size_t code) {
   return code == kRepeatPrevious ? 2 : code == kRepeatZero ? 3 : code == kRepeatZeroLong ? 7 : 0;
 }
 
@@ -85,7 +85,7 @@ constexpr std::array<std::uint8_t, kDistanceCodes> kFixedDistanceLengths = [] {
 
 /// Codes are assigned in order of length, then of symbol. They are written highest bit first,
 /// while everything else is written lowest bit first, so they are stored reversed.
-std::vector<std::uint16_t> assignCodes(std::span<const std::uint8_t> lengths) {
+std::vector<std::uint16_t> assignCanonicalHuffmanCodes(std::span<const std::uint8_t> lengths) {
   std::array<std::size_t, 16> withLength{};
   for (const std::uint8_t length : lengths) ++withLength[length];
   std::array<std::size_t, 16> next{};
@@ -131,9 +131,9 @@ class BitReader {
 };
 
 /// Decodes one symbol at a time, bit by bit.
-class SymbolReader {
+class HuffmanDecoder {
  public:
-  explicit SymbolReader(std::span<const std::uint8_t> lengths) {
+  explicit HuffmanDecoder(std::span<const std::uint8_t> lengths) {
     for (const std::uint8_t length : lengths) ++counts_[length];
     counts_[0] = 0;
     for (std::size_t length = 1; length < counts_.size(); ++length) {
@@ -165,16 +165,16 @@ bool readCodeLengths(BitReader& bits, std::vector<std::uint8_t>& literals,
                      std::vector<std::uint8_t>& distances) {
   const std::size_t literalCount = bits.read(5) + 257;
   const std::size_t distanceCount = bits.read(5) + 1;
-  const std::size_t lengthCount = bits.read(4) + 4;
-  std::array<std::uint8_t, kLengthCodes> lengthLengths{};
-  for (std::size_t i = 0; i < lengthCount; ++i)
-    lengthLengths[kLengthCodeOrder[i]] = static_cast<std::uint8_t>(bits.read(3));
-  const SymbolReader reader(lengthLengths);
+  const std::size_t headerCodeCount = bits.read(4) + 4;
+  std::array<std::uint8_t, kCodeLengthAlphabetSize> headerCodeLengths{};
+  for (std::size_t i = 0; i < headerCodeCount; ++i)
+    headerCodeLengths[kCodeLengthOrder[i]] = static_cast<std::uint8_t>(bits.read(3));
+  const HuffmanDecoder reader(headerCodeLengths);
 
   std::vector<std::uint8_t> lengths;
   while (lengths.size() < literalCount + distanceCount) {
     const std::size_t code = reader.read(bits);
-    if (code >= kLengthCodes || bits.failed()) return false;
+    if (code >= kCodeLengthAlphabetSize || bits.failed()) return false;
     if (code < kRepeatPrevious) {
       lengths.push_back(static_cast<std::uint8_t>(code));
       continue;
@@ -182,7 +182,7 @@ bool readCodeLengths(BitReader& bits, std::vector<std::uint8_t>& literals,
     if (code == kRepeatPrevious && lengths.empty()) return false;
     const std::uint8_t value = code == kRepeatPrevious ? lengths.back() : std::uint8_t{0};
     const std::size_t least = code == kRepeatZeroLong ? 11 : 3;
-    lengths.insert(lengths.end(), least + bits.read(extraBitsOfLengthCode(code)), value);
+    lengths.insert(lengths.end(), least + bits.read(codeLengthExtraBits(code)), value);
   }
   if (lengths.size() != literalCount + distanceCount) return false;
   const auto middle = lengths.begin() + static_cast<std::ptrdiff_t>(literalCount);
@@ -193,8 +193,8 @@ bool readCodeLengths(BitReader& bits, std::vector<std::uint8_t>& literals,
 
 /// Reads a block with compressed contents, after its header. Returns the number of literals
 /// and matches in it.
-std::optional<std::size_t> readBlock(BitReader& bits, const SymbolReader& literals,
-                                     const SymbolReader& distances, Bytes& output) {
+std::optional<std::size_t> readBlock(BitReader& bits, const HuffmanDecoder& literals,
+                                     const HuffmanDecoder& distances, Bytes& output) {
   for (std::size_t count = 0;; ++count) {
     const std::size_t symbol = literals.read(bits);
     if (symbol == kEndOfBlock) return count;
@@ -233,11 +233,12 @@ std::optional<Bytes> decode(ByteView input, std::vector<std::size_t>* blockLengt
     }
     std::optional<std::size_t> length;
     if (type == kFixed) {
-      length = readBlock(bits, SymbolReader(fixedLengths()), SymbolReader(kFixedDistanceLengths), contents);
+      length =
+          readBlock(bits, HuffmanDecoder(fixedLengths()), HuffmanDecoder(kFixedDistanceLengths), contents);
     } else if (type == kDynamic) {
       std::vector<std::uint8_t> literals, distances;
       if (!readCodeLengths(bits, literals, distances)) return std::nullopt;
-      length = readBlock(bits, SymbolReader(literals), SymbolReader(distances), contents);
+      length = readBlock(bits, HuffmanDecoder(literals), HuffmanDecoder(distances), contents);
     }
     if (!length || bits.failed()) return std::nullopt;
     if (blockLengths) blockLengths->push_back(*length);
@@ -253,11 +254,11 @@ struct Token {
 
 // Find repeats in a chain of positions with the same three-byte hash,
 // searching the most recent position first.
-class MatchFinder {
+class HashChainMatchFinder {
  public:
   // The two encoders differ at the edge of the search window.
   enum class Window { kAbsolute, kSliding };
-  MatchFinder(ByteView data, Window window) : data_(data), window_(window), previous_(data.size()) {}
+  HashChainMatchFinder(ByteView data, Window window) : data_(data), window_(window), previous_(data.size()) {}
 
   // Level 1 takes a match immediately and skips the insides of long matches.
   std::vector<Token> greedy() {
@@ -285,13 +286,13 @@ class MatchFinder {
   // Level 6 prefers a longer match starting at the next position.
   std::vector<Token> lazy(bool filtered) {
     std::vector<Token> result;
-    Match previous;
+    Lz77Match previous;
     bool pending = false;  // the byte before `position` has not been coded
     std::size_t position = 0;
     while (position < data_.size()) {
       if (window_ == Window::kSliding) moveWindow(position);
       const std::size_t candidate = insert(position);
-      Match match;
+      Lz77Match match;
       if (candidate != kNone && previous.length < kMaxLazy) {
         match = longestMatch(position, candidate, previous.length, kDefault);
         if ((filtered && match.length <= 5) ||
@@ -331,7 +332,7 @@ class MatchFinder {
   static constexpr std::size_t kMaxDistance = kWindow - kLookahead;
   static constexpr std::size_t kNone = ~std::size_t{0};
 
-  struct Match {
+  struct Lz77Match {
     std::size_t start = 0;
     std::size_t length = kMinMatch - 1;
   };
@@ -356,11 +357,11 @@ class MatchFinder {
     if (position - bufferStart_ >= kWindow + kMaxDistance) bufferStart_ += kWindow;
   }
 
-  Match longestMatch(std::size_t position, std::size_t candidate, std::size_t lengthToBeat,
-                     Effort effort) const {
+  Lz77Match longestMatch(std::size_t position, std::size_t candidate, std::size_t lengthToBeat,
+                         Effort effort) const {
     const std::size_t longest = std::min(kMaxMatch, data_.size() - position);
     const std::size_t nice = std::min(effort.nice, longest);
-    Match best{.start = 0, .length = lengthToBeat};
+    Lz77Match best{.start = 0, .length = lengthToBeat};
     std::size_t tries = lengthToBeat >= kGoodLength ? effort.tries / 4 : effort.tries;
     // In a sliding buffer only the first candidate can be exactly
     // kMaxDistance away. The absolute search includes that distance throughout.
@@ -506,13 +507,13 @@ class HuffmanLengths {
   std::vector<std::uint8_t> lengths_;
 };
 
-struct LengthCode {
+struct CodeLengthSymbol {
   std::uint8_t code;
   std::uint8_t extra;
 };
 
 /// Writes a list of code lengths as symbols of the code for code lengths.
-void codeLengths(std::span<const std::uint8_t> lengths, std::vector<LengthCode>& output) {
+void encodeCodeLengthRuns(std::span<const std::uint8_t> lengths, std::vector<CodeLengthSymbol>& output) {
   for (std::size_t i = 0; i < lengths.size();) {
     const std::uint8_t value = lengths[i];
     std::size_t run = 1;
@@ -539,8 +540,8 @@ void codeLengths(std::span<const std::uint8_t> lengths, std::vector<LengthCode>&
 
 void writeTokens(std::span<const Token> tokens, std::span<const std::uint8_t> literalLengths,
                  std::span<const std::uint8_t> distanceLengths, BitWriter& bits) {
-  const auto literalCodes = assignCodes(literalLengths);
-  const auto distanceCodes = assignCodes(distanceLengths);
+  const auto literalCodes = assignCanonicalHuffmanCodes(literalLengths);
+  const auto distanceCodes = assignCanonicalHuffmanCodes(distanceLengths);
   for (const Token token : tokens) {
     if (token.distance == 0) {
       bits.write(literalCodes[token.value], literalLengths[token.value]);
@@ -564,7 +565,7 @@ std::size_t bitCount(std::span<const std::size_t> counts, std::span<const std::u
 void writeBlock(std::span<const Token> tokens, bool last, BitWriter& bits,
                 std::optional<ByteView> original = std::nullopt) {
   std::vector<std::size_t> literalCounts(kLiteralCodes), distanceCounts(kDistanceCodes),
-      lengthCounts(kLengthCodes);
+      headerSymbolCounts(kCodeLengthAlphabetSize);
   literalCounts[kEndOfBlock] = 1;
   std::size_t extraBits = 0;  // of lengths and distances
   for (const Token token : tokens) {
@@ -588,17 +589,17 @@ void writeBlock(std::span<const Token> tokens, bool last, BitWriter& bits,
   const std::size_t literalsUsed = literalLengths.size();
   const std::size_t distancesUsed = distanceLengths.size();
 
-  std::vector<LengthCode> header;
-  codeLengths(literalLengths, header);
-  codeLengths(distanceLengths, header);
-  for (const LengthCode& code : header) ++lengthCounts[code.code];
-  const auto lengthLengths = HuffmanLengths(lengthCounts, 7).take();
-  std::size_t used = kLengthCodes;
-  while (used > 4 && lengthLengths[kLengthCodeOrder[used - 1]] == 0) --used;
+  std::vector<CodeLengthSymbol> header;
+  encodeCodeLengthRuns(literalLengths, header);
+  encodeCodeLengthRuns(distanceLengths, header);
+  for (const CodeLengthSymbol& code : header) ++headerSymbolCounts[code.code];
+  const auto headerCodeLengths = HuffmanLengths(headerSymbolCounts, 7).take();
+  std::size_t used = kCodeLengthAlphabetSize;
+  while (used > 4 && headerCodeLengths[kCodeLengthOrder[used - 1]] == 0) --used;
 
   std::size_t headerBits = 5 + 5 + 4 + 3 * used;
-  for (const LengthCode& code : header)
-    headerBits += lengthLengths[code.code] + extraBitsOfLengthCode(code.code);
+  for (const CodeLengthSymbol& code : header)
+    headerBits += headerCodeLengths[code.code] + codeLengthExtraBits(code.code);
   literalLengths.resize(kLiteralCodes);
   distanceLengths.resize(kDistanceCodes);
   const std::size_t dynamicBits = headerBits + bitCount(literalCounts, literalLengths) +
@@ -628,11 +629,11 @@ void writeBlock(std::span<const Token> tokens, bool last, BitWriter& bits,
   bits.write(literalsUsed - 257, 5);
   bits.write(distancesUsed - 1, 5);
   bits.write(used - 4, 4);
-  for (std::size_t i = 0; i < used; ++i) bits.write(lengthLengths[kLengthCodeOrder[i]], 3);
-  const auto lengthCodes = assignCodes(lengthLengths);
-  for (const LengthCode& code : header) {
-    bits.write(lengthCodes[code.code], lengthLengths[code.code]);
-    bits.write(code.extra, extraBitsOfLengthCode(code.code));
+  for (std::size_t i = 0; i < used; ++i) bits.write(headerCodeLengths[kCodeLengthOrder[i]], 3);
+  const auto headerCodes = assignCanonicalHuffmanCodes(headerCodeLengths);
+  for (const CodeLengthSymbol& code : header) {
+    bits.write(headerCodes[code.code], headerCodeLengths[code.code]);
+    bits.write(code.extra, codeLengthExtraBits(code.code));
   }
   writeTokens(tokens, literalLengths, distanceLengths, bits);
 }
@@ -650,7 +651,7 @@ std::optional<Bytes> decodePrefix(ByteView input) { return decode(input, nullptr
 
 Bytes encodeBlocks(const Inflated& inflated, bool filtered) {
   const std::vector<Token> tokens =
-      MatchFinder(inflated.contents, MatchFinder::Window::kSliding).lazy(filtered);
+      HashChainMatchFinder(inflated.contents, HashChainMatchFinder::Window::kSliding).lazy(filtered);
   BitWriter bits;
   std::size_t position = 0;
   for (std::size_t i = 0; i < inflated.blockLengths.size(); ++i) {
@@ -663,7 +664,7 @@ Bytes encodeBlocks(const Inflated& inflated, bool filtered) {
 
 Bytes encodeStream(ByteView content, int level) {
   constexpr std::size_t kBlockTokens = 16383;
-  MatchFinder finder(content, MatchFinder::Window::kAbsolute);
+  HashChainMatchFinder finder(content, HashChainMatchFinder::Window::kAbsolute);
   const auto tokens = level == 1 ? finder.greedy() : finder.lazy(false);
   BitWriter bits;
   std::size_t position = 0;

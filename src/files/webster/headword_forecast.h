@@ -20,13 +20,13 @@ namespace silpack::webster {
 // related forms, which tend to come in succession, as in "dry", "dryer", "dryness".
 class HeadwordForecast {
  public:
-  HeadwordForecast() { chances_.fill(1.0f / 256); }
-  std::span<const float> chances() const { return chances_; }
+  HeadwordForecast() { probabilities_.fill(1.0f / 256); }
+  std::span<const float> probabilities() const { return probabilities_; }
   void next(std::uint8_t byte, const EntryState& state) {
     if (byte == closingTag(Element::kHeadword)) {
       observePair(previous_, state.headword());
       previous_ = state.headword();
-      chances_.fill(1.0f / 256);
+      probabilities_.fill(1.0f / 256);
     }
     if (state.element() == Element::kHeadword) {
       if (byte == openingTag(Element::kHeadword)) start();
@@ -86,13 +86,13 @@ class HeadwordForecast {
   }
 
   void predict(std::string_view prefix, bool first) {
-    chances_.fill(0.0f);
+    probabilities_.fill(0.0f);
     float total = 0;
     auto offer = [&](std::string_view spelling, float weight) {
       auto next = spelling.size() == prefix.size()
                       ? closingTag(Element::kHeadword)
                       : static_cast<std::uint8_t>(spelling[prefix.size()] & (first ? 0xDF : 0xFF));
-      chances_[next] += weight;
+      probabilities_[next] += weight;
       total += weight;
     };
     for (const auto& word : candidates_) {
@@ -104,20 +104,20 @@ class HeadwordForecast {
         if (c >= lower) {
           auto next = static_cast<std::uint8_t>(c & (first ? 0xdf : 0xff));
           float weight = c == lower ? .9f : 0.01f;
-          chances_[next] += weight;
+          probabilities_[next] += weight;
           total += weight;
         }
       }
     }
     if (total == 0.0f) {
-      chances_.fill(1.0f / 256);
+      probabilities_.fill(1.0f / 256);
       return;
     }
-    for (auto& p : chances_) p = .02f / 256 + p * (.98f / total);
+    for (auto& p : probabilities_) p = .02f / 256 + p * (.98f / total);
   }
   std::string previous_;
   std::unordered_map<std::uint64_t, Changes> changes_;
   std::vector<Candidate> candidates_;
-  std::array<float, 256> chances_{};
+  std::array<float, 256> probabilities_{};
 };
 }  // namespace silpack::webster

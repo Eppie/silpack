@@ -6,8 +6,8 @@
 #include <cstdint>
 #include <vector>
 
-#include "core/coding/predictor.h"
-#include "core/model/logistic.h"
+#include "core/coding/bit_predictor.h"
+#include "core/model/stretch_squash.h"
 #include "files/webster/markup_codes.h"
 
 namespace silpack::webster {
@@ -21,11 +21,11 @@ class StructureCorrection {
   // and tag of the prefix do not describe the start of another section.
   void continueFrom(const StructureCorrection& other) { weights_ = other.weights_; }
 
-  Probability predict(Probability base) {
+  BitProbability32 predict(BitProbability32 base) {
     active_ = 0;
     const float p = static_cast<float>(static_cast<double>(base) / 4294967296.);
     if (p <= .0005f || p >= .9995f) return base;
-    const float odds = logit(p);
+    const float odds = stretch(p);
     const float sign = odds > 0 ? 1.f : -1.f;
     const unsigned confidence = std::min(7u, static_cast<unsigned>(std::abs(odds)));
     float adjustment = 0;
@@ -60,8 +60,8 @@ class StructureCorrection {
       context(start_, tag_);
       context(start_, last);
     }
-    prediction_ = logistic(std::clamp(odds + adjustment, -15.f, 15.f));
-    return static_cast<Probability>(static_cast<double>(prediction_) * 4294967296.);
+    prediction_ = squash(std::clamp(odds + adjustment, -15.f, 15.f));
+    return static_cast<BitProbability32>(static_cast<double>(prediction_) * 4294967296.);
   }
 
   void learn(int bit) {

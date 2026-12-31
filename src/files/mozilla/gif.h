@@ -18,7 +18,7 @@ struct GifFrame {
   std::size_t height = 0;
   bool isInterlaced = false;
   std::vector<std::uint32_t> palette;
-  Bytes pixels;  // numbers of colors in the palette, row by row from the top
+  Bytes colorIndices;  // numbers of colors in the palette, row by row from the top
 };
 
 // A GIF file without its LZW compression.

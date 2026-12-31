@@ -94,7 +94,7 @@ Bytes encodeWords(ByteView text) {
     i = end - 1;
   }
   const std::vector<std::uint8_t> classOf =
-      classifyWords(series, keys.size() + kBoundaries, kClasses, kSingles);
+      clusterWordsByExchange(series, keys.size() + kBoundaries, kClasses, kSingles);
 
   Bytes out;
   out.reserve(text.size());

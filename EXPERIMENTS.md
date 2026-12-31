@@ -2,6 +2,8 @@
 
 The selected archives save **536,580 bytes** over v0.2.0. Their total is **18,972,095 bytes**. This is **27,905 bytes below 19 million**.
 
+The measurements precede the [source terminology changes](TERMINOLOGY.md). Trial labels and earlier names refer to the measured sources.
+
 ## Measurement
 
 The size is the sum of twelve separate archive lengths in bytes, including headers, alignment and data needed to undo preprocessing. Each file must compress and decompress in at most 600 seconds per direction. Each new result below passed a byte comparison with the original. Elapsed times include file I/O on one Apple silicon Mac. Some local jobs overlapped. Measurements come from the individual builds that passed each test. The combined source also includes changes to other models, performance optimizations and additional input checks. The whole corpus has not been timed again at a single revision or tested on another architecture. Keep the matching source or executable with each archive because the archive format does not identify the model revision. Earlier version results in the main README apply to that release.

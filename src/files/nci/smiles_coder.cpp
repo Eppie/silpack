@@ -90,15 +90,16 @@ std::optional<std::vector<WrittenAtom>> parse(std::string_view smiles) {
 
 }  // namespace
 
-bool SmilesCoder::code(const Skeleton& skeleton, const std::vector<int>& hydrogens, std::string& smiles) {
-  const int size = skeleton.size();
+bool SmilesCoder::code(const HeavyAtomGraph& heavyGraph, const std::vector<int>& hydrogens,
+                       std::string& smiles) {
+  const int size = heavyGraph.size();
   names_.clear();
   looks_.assign(z(size), {});
   for (int i = 0; i < size; ++i) {
-    const Atom& atom = skeleton.atom(i);
+    const Atom& atom = heavyGraph.atom(i);
     names_.push_back(atomName(atom, hydrogens[z(i)]));
-    looks_[z(i)][0] =
-        hashOf({u(atom.element), u(atom.charge), u(atom.parity), u(hydrogens[z(i)]), u(skeleton.degree(i))});
+    looks_[z(i)][0] = hashOf(
+        {u(atom.element), u(atom.charge), u(atom.parity), u(hydrogens[z(i)]), u(heavyGraph.degree(i))});
   }
   for (std::size_t distance = 1; distance < kDistances; ++distance) {
     // The last one looks much further, to tell apart all atoms that are different.
@@ -109,7 +110,7 @@ bool SmilesCoder::code(const Skeleton& skeleton, const std::vector<int>& hydroge
       const std::vector<std::uint64_t> before = now;
       for (int i = 0; i < size; ++i) {
         std::uint64_t sum = 0;
-        for (const auto& neighbor : skeleton.neighbors(i))
+        for (const auto& neighbor : heavyGraph.neighbors(i))
           sum += hashOf({before[z(neighbor.atom)], u(neighbor.order)});
         now[z(i)] = hashOf({before[z(i)], sum});
       }
@@ -118,7 +119,7 @@ bool SmilesCoder::code(const Skeleton& skeleton, const std::vector<int>& hydroge
   }
 
   std::vector<int> walk;
-  if (const auto found = findWalk(skeleton, smiles)) walk = *found;
+  if (const auto found = findWalk(heavyGraph, smiles)) walk = *found;
   if (!coder_.code(isWalk_, !walk.empty(), {0})) return false;
 
   // Take the walk, and code each decision on the way.
@@ -127,31 +128,31 @@ bool SmilesCoder::code(const Skeleton& skeleton, const std::vector<int>& hydroge
   std::vector<bool> visited(z(size));
   while (static_cast<int>(taken.size()) < size) {
     const int from = path.empty() ? -1 : path.back();
-    const std::vector<Option> choice = options(skeleton, from, visited);
+    const std::vector<Option> choice = options(heavyGraph, from, visited);
     if (choice.empty()) {
       path.pop_back();
       continue;
     }
     const int next = taken.size() < walk.size() ? walk[taken.size()] : -1;
     const int cameFrom = path.size() < 2 ? -1 : path[path.size() - 2];
-    const int atom = from < 0 ? codeStart(choice, next) : codeTurn(skeleton, choice, from, cameFrom, next);
+    const int atom = from < 0 ? codeStart(choice, next) : codeTurn(heavyGraph, choice, from, cameFrom, next);
     visited[z(atom)] = true;
     taken.push_back(atom);
     path.push_back(atom);
   }
-  smiles = write(skeleton, taken);
+  smiles = write(heavyGraph, taken);
   return true;
 }
 
-std::vector<SmilesCoder::Option> SmilesCoder::options(const Skeleton& skeleton, int from,
+std::vector<SmilesCoder::Option> SmilesCoder::options(const HeavyAtomGraph& heavyGraph, int from,
                                                       const std::vector<bool>& visited) const {
   std::vector<Option> result;
   if (from < 0) {
-    for (int i = 0; i < skeleton.size(); ++i) {
+    for (int i = 0; i < heavyGraph.size(); ++i) {
       if (!visited[z(i)]) result.push_back({.atom = i, .looks = looks_[z(i)].back()});
     }
   } else {
-    for (const auto& neighbor : skeleton.neighbors(from)) {
+    for (const auto& neighbor : heavyGraph.neighbors(from)) {
       if (!visited[z(neighbor.atom)]) {
         result.push_back(
             {.atom = neighbor.atom, .order = neighbor.order, .looks = looks_[z(neighbor.atom)].back()});
@@ -166,7 +167,7 @@ std::vector<SmilesCoder::Option> SmilesCoder::options(const Skeleton& skeleton, 
         std::vector<int> next;
         for (const int atom : frontier) {
           ++option.reach;
-          for (const auto& neighbor : skeleton.neighbors(atom)) {
+          for (const auto& neighbor : heavyGraph.neighbors(atom)) {
             const int n = neighbor.atom;
             if (visited[z(n)] && (n != from || atom != option.atom) && option.ringSteps == 0)
               option.ringSteps = steps;
@@ -206,11 +207,11 @@ int SmilesCoder::codeStart(const std::vector<Option>& options, int next) {
   return options.back().atom;
 }
 
-int SmilesCoder::codeTurn(const Skeleton& skeleton, const std::vector<Option>& options, int from,
+int SmilesCoder::codeTurn(const HeavyAtomGraph& heavyGraph, const std::vector<Option>& options, int from,
                           int cameFrom, int next) {
   const auto kind = [](const Option& o) { return hashOf({u(o.order), o.ringSteps > 0}); };
   const std::uint64_t here =
-      hashOf({u(skeleton.atom(from).element), u(skeleton.degree(from)), u(skeleton.bondSum(from))});
+      hashOf({u(heavyGraph.atom(from).element), u(heavyGraph.degree(from)), u(heavyGraph.bondSum(from))});
   for (std::size_t i = 0; i + 1 < options.size(); ++i) {
     // Compare it with the next one, and only roughly with those after that.
     const Option& a = options[i];
@@ -225,8 +226,8 @@ int SmilesCoder::codeTurn(const Skeleton& skeleton, const std::vector<Option>& o
             {base, hashOf({base, u(std::min(a.reach, 12)), u(std::min(b.reach, 20))}),
              hashOf({base, looksA[0], looksB[0]}), hashOf({base, looksA[1], looksB[1]}),
              hashOf({looksA[2], looksB[2], i}), hashOf({base, u(a.ringSteps), u(b.ringSteps), sameRing}),
-             hashOf({base, here, cameFrom < 0, u(skeleton.atom(a.atom).element),
-                     u(skeleton.atom(b.atom).element)}),
+             hashOf({base, here, cameFrom < 0, u(heavyGraph.atom(a.atom).element),
+                     u(heavyGraph.atom(b.atom).element)}),
              hashOf({looksA[3], looksB[3], cameFrom < 0 ? 0 : looks_[z(cameFrom)][0]})})) {
       return a.atom;
     }
@@ -234,10 +235,10 @@ int SmilesCoder::codeTurn(const Skeleton& skeleton, const std::vector<Option>& o
   return options.back().atom;
 }
 
-std::optional<std::vector<int>> SmilesCoder::findWalk(const Skeleton& skeleton,
+std::optional<std::vector<int>> SmilesCoder::findWalk(const HeavyAtomGraph& heavyGraph,
                                                       std::string_view smiles) const {
   const auto written = parse(smiles);
-  if (!written || static_cast<int>(written->size()) != skeleton.size()) return std::nullopt;
+  if (!written || static_cast<int>(written->size()) != heavyGraph.size()) return std::nullopt;
 
   // Try to find an atom of the molecule for each one in the text, in order. On a dead end, go
   // back to the last one that has another option.
@@ -248,11 +249,11 @@ std::optional<std::vector<int>> SmilesCoder::findWalk(const Skeleton& skeleton,
   };
   std::vector<Attempt> attempts;
   std::vector<int> walk;
-  std::vector<bool> visited(z(skeleton.size()));
+  std::vector<bool> visited(z(heavyGraph.size()));
   const auto fits = [&](const WrittenAtom& atom, int candidate) {
     if (names_[z(candidate)] != atom.name) return false;
     std::size_t bonds = 0;
-    for (const auto& neighbor : skeleton.neighbors(candidate)) {
+    for (const auto& neighbor : heavyGraph.neighbors(candidate)) {
       if (!visited[z(neighbor.atom)]) continue;
       ++bonds;
       if (atom.parent >= 0 && neighbor.atom == walk[z(atom.parent)]) {
@@ -267,11 +268,11 @@ std::optional<std::vector<int>> SmilesCoder::findWalk(const Skeleton& skeleton,
 
   for (int step = 0; step < kMaxSteps; ++step) {
     if (walk.size() == written->size()) {
-      return write(skeleton, walk) == smiles ? std::optional(walk) : std::nullopt;
+      return write(heavyGraph, walk) == smiles ? std::optional(walk) : std::nullopt;
     }
     const WrittenAtom& atom = (*written)[walk.size()];
     if (attempts.size() == walk.size()) {
-      attempts.push_back({options(skeleton, atom.parent < 0 ? -1 : walk[z(atom.parent)], visited)});
+      attempts.push_back({options(heavyGraph, atom.parent < 0 ? -1 : walk[z(atom.parent)], visited)});
     }
     Attempt& attempt = attempts.back();
     while (attempt.next < attempt.options.size() && !fits(atom, attempt.options[attempt.next].atom))
@@ -290,7 +291,7 @@ std::optional<std::vector<int>> SmilesCoder::findWalk(const Skeleton& skeleton,
   return std::nullopt;
 }
 
-std::string SmilesCoder::write(const Skeleton& skeleton, const std::vector<int>& walk) const {
+std::string SmilesCoder::write(const HeavyAtomGraph& heavyGraph, const std::vector<int>& walk) const {
   const int size = static_cast<int>(walk.size());
   std::vector<int> positionOf(z(size));
   for (int i = 0; i < size; ++i) positionOf[z(walk[z(i)])] = i;
@@ -302,7 +303,7 @@ std::string SmilesCoder::write(const Skeleton& skeleton, const std::vector<int>&
   std::vector<int> lastChild(z(size), -1);
   std::vector<std::pair<int, int>> ringBonds;
   for (int i = 0; i < size; ++i) {
-    for (const auto& neighbor : skeleton.neighbors(walk[z(i)])) {
+    for (const auto& neighbor : heavyGraph.neighbors(walk[z(i)])) {
       const int j = positionOf[z(neighbor.atom)];
       if (j < i && j > parent[z(i)]) {
         parent[z(i)] = j;
@@ -310,7 +311,7 @@ std::string SmilesCoder::write(const Skeleton& skeleton, const std::vector<int>&
       }
     }
     if (parent[z(i)] >= 0) lastChild[z(parent[z(i)])] = i;
-    for (const auto& neighbor : skeleton.neighbors(walk[z(i)])) {
+    for (const auto& neighbor : heavyGraph.neighbors(walk[z(i)])) {
       const int j = positionOf[z(neighbor.atom)];
       if (j < i && j != parent[z(i)]) ringBonds.emplace_back(j, i);
     }

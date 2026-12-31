@@ -4,7 +4,7 @@
 #include <cmath>
 
 #include "core/memory.h"
-#include "core/model/float16.h"
+#include "core/model/float32x16.h"
 #include "core/team.h"
 
 namespace silpack::mr {
@@ -28,21 +28,22 @@ void combine(const float* a, const float* b, float factor, float* to, std::size_
 }
 
 /// The sums of the products of `x` and each of four columns, from row `begin` to `end`.
-Float4 productsWith(const float* x, const std::array<const float*, 4>& columns, std::size_t begin,
-                    std::size_t end) {
-  std::array<Float16, 4> wide;
-  wide.fill(Float16::zero());
+Float32x4 productsWith(const float* x, const std::array<const float*, 4>& columns, std::size_t begin,
+                       std::size_t end) {
+  std::array<Float32x16, 4> wide;
+  wide.fill(Float32x16::zero());
   std::size_t i = begin;
-  for (; i + Float16::kSize <= end; i += Float16::kSize) {
-    const Float16 factors = Float16::load(x + i);
-    for (std::size_t k = 0; k < 4; ++k) wide[k] = wide[k].plusProduct(factors, Float16::load(columns[k] + i));
-  }
-  std::array<Float4, 4> totals;
-  for (std::size_t k = 0; k < 4; ++k) totals[k] = sumOfQuarters(wide[k]);
-  for (; i < end; i += Float4::kSize) {
-    const Float4 factors = Float4::load(x + i);
+  for (; i + Float32x16::kSize <= end; i += Float32x16::kSize) {
+    const Float32x16 factors = Float32x16::load(x + i);
     for (std::size_t k = 0; k < 4; ++k)
-      totals[k] = totals[k].plusProduct(factors, Float4::load(columns[k] + i));
+      wide[k] = wide[k].plusProduct(factors, Float32x16::load(columns[k] + i));
+  }
+  std::array<Float32x4, 4> totals;
+  for (std::size_t k = 0; k < 4; ++k) totals[k] = sumOfQuarters(wide[k]);
+  for (; i < end; i += Float32x4::kSize) {
+    const Float32x4 factors = Float32x4::load(x + i);
+    for (std::size_t k = 0; k < 4; ++k)
+      totals[k] = totals[k].plusProduct(factors, Float32x4::load(columns[k] + i));
   }
   return sums(totals[0], totals[1], totals[2], totals[3]);
 }
@@ -199,11 +200,11 @@ void LocalLeastSquares::solve() {
       subtractProducts(table, pivots, group, std::min(group + kTogether, inputs_));
     }
   }
-  substitute();
+  backSubstitute();
 }
 
 // The last equation has one unknown, and each one before it has one more.
-void LocalLeastSquares::substitute() {
+void LocalLeastSquares::backSubstitute() {
   // The row of the pixel itself is on the other side of the equations.
   std::fill(weights_.begin(), weights_.end(), 0.0f);
   weights_[inputs_] = -1.0f;

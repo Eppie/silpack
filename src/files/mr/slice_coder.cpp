@@ -5,7 +5,7 @@
 #include <bit>
 #include <cmath>
 
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 #include "core/team.h"
 
 namespace silpack::mr {
@@ -82,7 +82,7 @@ float* SliceCoder::Record::errorRow(std::size_t y) {
   return &errors_[(y + kErrorRows) % kErrorRows * stride_ + kErrorBorder];
 }
 
-const Forecast& SliceCoder::Record::note(float value, std::size_t y, std::size_t x) {
+const PixelForecast& SliceCoder::Record::note(float value, std::size_t y, std::size_t x) {
   float total = 0.0f;
   for (const auto& [up, right, weight] : kErrorWeights) {
     total += errorRow(y + kErrorRows - up)[static_cast<std::ptrdiff_t>(x) + right] * weight;
@@ -93,7 +93,7 @@ const Forecast& SliceCoder::Record::note(float value, std::size_t y, std::size_t
 }
 
 float SliceCoder::Record::below(std::uint32_t value) const {
-  return shapes_[level_].below((static_cast<float>(value) - 0.5f - forecast_.value) / forecast_.error);
+  return shapes_[level_].cdf((static_cast<float>(value) - 0.5f - forecast_.value) / forecast_.error);
 }
 
 void SliceCoder::Record::learn(float pixel, std::size_t y, std::size_t x) {
@@ -104,7 +104,7 @@ void SliceCoder::Record::learn(float pixel, std::size_t y, std::size_t x) {
 
 void SliceCoder::Record::skip(std::size_t y, std::size_t x) { errorRow(y)[x] = kBlankError; }
 
-float SliceCoder::Range::logit() const {
+float SliceCoder::Range::splitLogOdds() const {
   const float lower = belowSplit - belowLow + kMinShare;
   const float upper = belowHigh - belowSplit + kMinShare;
   return std::clamp(naturalLog(upper / lower), -kMaxOpinion, kMaxOpinion);
@@ -219,10 +219,11 @@ std::uint32_t SliceCoder::codeInRange(std::uint32_t value, const LogisticMixture
   // The simulated scan predicts only the dark parts of a slice. In bright areas, or after a split
   // that rules out all the values the model knows, it has no opinion.
   const float trust = std::clamp((kDark - network_.forecast()) * 0.1f, 0.0f, 1.0f);
-  NoiseNetwork::Chances cumulative{};
+  NoiseNetwork::Probabilities cumulative{};
   if (trust > 0.0f) {
-    const NoiseNetwork::Chances& chances = noise_.expect();
-    for (std::size_t i = 1; i < cumulative.size(); ++i) cumulative[i] = cumulative[i - 1] + chances[i - 1];
+    const NoiseNetwork::Probabilities& probabilities = noise_.expect();
+    for (std::size_t i = 1; i < cumulative.size(); ++i)
+      cumulative[i] = cumulative[i - 1] + probabilities[i - 1];
   }
   Range dark;
   std::uint32_t low = 0;
@@ -231,10 +232,10 @@ std::uint32_t SliceCoder::codeInRange(std::uint32_t value, const LogisticMixture
   while (high - low > 1) {
     const std::uint32_t split = findSplit(expected, ranges_.back(), low, high);
     for (std::size_t i = 0; i < records_.size(); ++i) ranges_[i].belowSplit = records_[i].below(split);
-    ranges_.back().belowSplit = expected.below(static_cast<float>(split) - 0.5f);
-    for (std::size_t i = 0; i < ranges_.size(); ++i) split_.opinions()[i] = ranges_[i].logit();
+    ranges_.back().belowSplit = expected.cdf(static_cast<float>(split) - 0.5f);
+    for (std::size_t i = 0; i < ranges_.size(); ++i) split_.opinions()[i] = ranges_[i].splitLogOdds();
     dark.belowSplit = split < cumulative.size() ? cumulative[split] : dark.belowHigh;
-    split_.opinions().back() = split < cumulative.size() ? dark.logit() * trust : 0.0f;
+    split_.opinions().back() = split < cumulative.size() ? dark.splitLogOdds() * trust : 0.0f;
     split_.begin(situation_);
     const auto bit = static_cast<int>(coder_.codeWith(split_, value >= split));
     for (Range& range : ranges_) range.narrow(bit);
@@ -251,7 +252,7 @@ std::uint32_t SliceCoder::codeInRange(std::uint32_t value, const LogisticMixture
 std::uint32_t SliceCoder::findSplit(const LogisticMixture& expected, const Range& range, std::uint32_t low,
                                     std::uint32_t high) const {
   const float middle = (range.belowLow + range.belowHigh) * 0.5f;
-  const auto below = [&](std::uint32_t value) { return expected.below(static_cast<float>(value) - 0.5f); };
+  const auto below = [&](std::uint32_t value) { return expected.cdf(static_cast<float>(value) - 0.5f); };
   // Every split from `first` to `last` leaves something on both sides.
   std::uint32_t first = low + 1;
   std::uint32_t last = high - 1;

@@ -18,7 +18,7 @@ void ProgramCoder::code(const PeImage* parsed) {
   FieldCoder fields(&coder_);
   DataCoder data(fields, image_);
   const PeImage& layout = data.codeHeader(parsed);
-  const std::uint32_t tableStart = layout.relocationsStart, tableSize = layout.relocationsSize;
+  const std::uint32_t tableStart = layout.baseRelocFileOffset, tableSize = layout.baseRelocSize;
 
   // The relocations follow from the rest, if they are as usual.
   std::optional<Places> relocations;
@@ -27,7 +27,7 @@ void ProgramCoder::code(const PeImage* parsed) {
 
   std::size_t codeSize = 0;
   for (const PeImage::Section& section : layout.sections)
-    if (section.isCode) codeSize += section.end - section.start;
+    if (section.isExecutable) codeSize += section.rawDataEnd - section.rawDataOffset;
   progress::Stream dataProgress(image_.size() - std::min(codeSize, image_.size()));
   progress::Stream codeProgress(codeSize);
   const auto codeBytes = [&](std::uint32_t start, std::uint32_t end) {
@@ -37,16 +37,16 @@ void ProgramCoder::code(const PeImage* parsed) {
 
   std::uint32_t position = PeImage::kHeaderSize;
   for (const PeImage::Section& section : layout.sections) {
-    codeBytes(position, section.start);
-    position = section.end;
-    if (section.isCode) continue;
-    if (omitsRelocations && tableStart >= section.start && tableStart < section.end) {
-      codeBytes(section.start, tableStart);
-      codeBytes(tableStart + tableSize, section.end);
-    } else if (section.address == section.start) {
-      data.codeAllButPointers(section.start, section.end, coder_, dataProgress);
+    codeBytes(position, section.rawDataOffset);
+    position = section.rawDataEnd;
+    if (section.isExecutable) continue;
+    if (omitsRelocations && tableStart >= section.rawDataOffset && tableStart < section.rawDataEnd) {
+      codeBytes(section.rawDataOffset, tableStart);
+      codeBytes(tableStart + tableSize, section.rawDataEnd);
+    } else if (section.rva == section.rawDataOffset) {
+      data.codeAllButPointers(section.rawDataOffset, section.rawDataEnd, coder_, dataProgress);
     } else {
-      codeBytes(section.start, section.end);
+      codeBytes(section.rawDataOffset, section.rawDataEnd);
     }
   }
   codeBytes(position, static_cast<std::uint32_t>(image_.size()));
@@ -63,13 +63,13 @@ void ProgramCoder::code(const PeImage* parsed) {
 
 void ProgramCoder::codeInstructions(FieldCoder& fields, const PeImage& layout, DataCoder& data,
                                     Places& places, bool isEncoding, progress::Stream& progress) {
-  const auto codeSections = [&](CodeCoder& code, progress::Stream* stream) {
+  const auto codeSections = [&](X86InstructionCoder& code, progress::Stream* stream) {
     for (const PeImage::Section& section : layout.sections) {
-      if (section.isCode) code.codeSection(section, stream);
+      if (section.isExecutable) code.codeSection(section, stream);
     }
   };
-  const auto finish = [&](const CodeCoder::Facts* facts) {
-    CodeCoder code(fields, layout, image_, data.outline(), facts);
+  const auto finish = [&](const X86InstructionCoder::Facts* facts) {
+    X86InstructionCoder code(fields, layout, image_, data.outline(), facts);
     codeSections(code, &progress);
     data.codePointers(code.functions(), code.mentioned());
     places.insert(places.end(), code.addresses().begin(), code.addresses().end());
@@ -77,10 +77,10 @@ void ProgramCoder::codeInstructions(FieldCoder& fields, const PeImage& layout, D
   if (!isEncoding) return finish(nullptr);
 
   FieldCoder nothing(nullptr);
-  CodeCoder dryRun(nothing, layout, image_, data.outline(), nullptr);
+  X86InstructionCoder dryRun(nothing, layout, image_, data.outline(), nullptr);
   codeSections(dryRun, nullptr);
-  const StackAnalysis stack(image_, layout.base, dryRun.listing());
-  const CodeCoder::Facts facts{dryRun.listing(), stack};
+  const StackAnalysis stack(image_, layout.imageBase, dryRun.listing());
+  const X86InstructionCoder::Facts facts{dryRun.listing(), stack};
   finish(&facts);
 }
 

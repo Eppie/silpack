@@ -8,7 +8,7 @@
 namespace silpack::samba {
 
 struct PdfStream {
-  int level = 0;  // for deflate()
+  int level = 0;  // for encodeZlibStream()
   Bytes content;
 };
 

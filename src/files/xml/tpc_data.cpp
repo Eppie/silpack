@@ -19,7 +19,7 @@ class RandomColumn {
 
   /// A number in [low, high].
   long number(long low, long high) {
-    const double fraction = static_cast<double>(next()) / static_cast<double>(kModulus);
+    const double fraction = static_cast<double>(nextLcgValue()) / static_cast<double>(kModulus);
     return low + static_cast<long>(fraction * static_cast<double>(high - low + 1));
   }
 
@@ -32,7 +32,7 @@ class RandomColumn {
     while (result.size() < length) {
       // Five characters per random number, six bits each. The original program had an
       // integer overflow that negated the number, and an octal 067 where 077 was meant.
-      auto bits = static_cast<std::uint32_t>(-static_cast<std::int64_t>(next()));
+      auto bits = static_cast<std::uint32_t>(-static_cast<std::int64_t>(nextLcgValue()));
       for (int i = 0; i < 5; ++i, bits >>= 6) result += kAlphabet[bits & 067];
     }
     result.resize(length);
@@ -42,7 +42,7 @@ class RandomColumn {
  private:
   static constexpr std::uint64_t kModulus = 2147483647;  // 2^31 - 1
 
-  std::uint64_t next() { return state_ = state_ * 16807 % kModulus; }
+  std::uint64_t nextLcgValue() { return state_ = state_ * 16807 % kModulus; }
 
   std::uint64_t state_;
 };

@@ -136,17 +136,17 @@ std::vector<Context> NameModel::contexts() const {
   };
 }
 
-std::vector<Aspect> NameModel::aspects() const {
+std::vector<MixerContext> NameModel::firstLayerMixerContexts() const {
   return {
       {"phase", kPhases * 32, [this] { return phase_ * 32 + std::min<std::size_t>(lettersLeft_, 31); },
-       Aspect::Detail::kPosition},
+       MixerContext::Detail::kPosition},
       {"class", 512,
        [this] {
          return phase_ == kClass ? 256 + letterBefore() : std::size_t{0} + followsOwner_ * 2 + phase_;
        },
-       Aspect::Detail::kPosition},
+       MixerContext::Detail::kPosition},
       {"part number", kPhases * 16, [this] { return phase_ * 16 + std::min<std::size_t>(partNumber_, 15); },
-       Aspect::Detail::kMatch},
+       MixerContext::Detail::kMatch},
   };
 }
 

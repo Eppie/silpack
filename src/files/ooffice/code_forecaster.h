@@ -6,18 +6,18 @@
 #include <unordered_map>
 #include <vector>
 
-#include "core/model/sequence_network.h"
+#include "core/model/gru_predictor.h"
 #include "core/symbols/field_coder.h"
-#include "files/ooffice/code_state.h"
-#include "files/ooffice/field_match.h"
+#include "files/ooffice/x86_instruction_state.h"
+#include "files/ooffice/instruction_match_model.h"
 
 namespace silpack::ooffice {
 
 // Forecasts the fields of instructions with a neural network that reads the code as one long
-// sequence of fields. It also gets to know what the CodeState says.
+// sequence of fields. It also gets to know what the X86InstructionState says.
 class CodeForecaster final : public SymbolForecaster {
  public:
-  explicit CodeForecaster(const CodeState& state);
+  explicit CodeForecaster(const X86InstructionState& state);
 
   std::span<const float> forecast(const FieldModel& model) override;
   void beginInstruction() { match_.start(); }
@@ -40,10 +40,13 @@ class CodeForecaster final : public SymbolForecaster {
   Field& field(const FieldModel& model);
   void addFacts();
 
-  const CodeState& state_;
-  FieldMatch match_;
-  SequenceNetwork network_{
-      {.tokens = kTokens, .cells = 128, .horizon = 64, .rate = 0.0025f, .outputRate = 0.027f}};
+  const X86InstructionState& state_;
+  InstructionMatchModel match_;
+  GruPredictor network_{{.tokenCount = kTokens,
+                         .hiddenSize = 128,
+                         .bpttWindow = 64,
+                         .recurrentLearningRate = 0.0025f,
+                         .outputLearningRate = 0.027f}};
   std::unordered_map<const FieldModel*, Field> fields_;
   std::vector<std::uint32_t> tokens_;  // that the network has not seen yet
 };

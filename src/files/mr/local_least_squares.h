@@ -53,7 +53,7 @@ class LocalLeastSquares {
   /// Fills in some entries of all tables in nearby_.
   void addUpRow(Range entries);
   void solve();
-  void substitute();
+  void backSubstitute();
   /// From columns `begin` to `end`, at most four. `begin` must be a multiple of 4.
   void subtractProducts(float* table, const std::array<const float*, 4>& pivots, std::size_t begin,
                         std::size_t end) const;

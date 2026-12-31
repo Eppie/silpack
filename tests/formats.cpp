@@ -13,7 +13,7 @@
 #include "core/deflate/deflate.h"
 #include "files/mozilla/glyph_tables.h"
 #include "files/mozilla/name_order.h"
-#include "files/mozilla/picture_coder.h"
+#include "files/mozilla/palette_pixel_coder.h"
 #include "files/mozilla/png.h"
 #include "files/mr/noise_network.h"
 #include "files/mr/scanner.h"
@@ -22,7 +22,7 @@
 #include "files/nci/structure_hash.h"
 #include "files/osdb/test_table.h"
 #include "files/reymont/pdf_frame.h"
-#include "files/samba/deflate.h"
+#include "files/samba/zlib_stream.h"
 #include "files/sao/star.h"
 #include "symbols.h"
 
@@ -65,7 +65,7 @@ bool glyphMetrics() {
 bool symbolSequences() {
   using namespace silpack;
   struct Predictor {
-    Probability p1() const { return 1u << 31; }
+    BitProbability32 p1() const { return 1u << 31; }
     void update(int) {}
   } predictor;
   Bytes original;
@@ -134,9 +134,9 @@ bool delayedNoise() {
         float* pixel = image.row(y) + x;
         every.visit(pixel, y, x, origin);
         some.visit(pixel, y, x, origin);
-        const auto chances = every.expect();
+        const auto probabilities = every.expect();
         if ((x + y) % 13 == 0 || y + 1 == kHeight) {
-          if (some.expect() != chances) return false;
+          if (some.expect() != probabilities) return false;
         }
         *pixel = static_cast<float>((y * 17 + x * 11 + s * 23) % 32);
       }
@@ -316,17 +316,17 @@ bool sambaZlib() {
   Bytes stream = {0x78, 0x9C, 0x4B, 0x4C, 0x04, 0x01, 0x00, 0x07, 0xFB, 0x02, 0x47};
   for (int level : {1, 6}) {
     stream[1] = level == 1 ? 0x01 : 0x9C;
-    if (silpack::samba::deflate(plain, level) != stream) return false;
+    if (silpack::samba::encodeZlibStream(plain, level) != stream) return false;
     Bytes embedded = stream;
     embedded.push_back('!');
-    const auto decoded = silpack::samba::inflate(embedded);
+    const auto decoded = silpack::samba::decodeZlibPrefix(embedded);
     if (!decoded || decoded->content != plain || decoded->level != level || decoded->size != stream.size())
       return false;
   }
   stream.back() ^= 1;  // Bad Adler-32.
-  if (silpack::samba::inflate(stream)) return false;
+  if (silpack::samba::decodeZlibPrefix(stream)) return false;
   stream.pop_back();
-  return !silpack::samba::inflate(stream);
+  return !silpack::samba::decodeZlibPrefix(stream);
 }
 
 // A three-column grayscale image with one line of each PNG filter type.
@@ -364,17 +364,17 @@ bool paletteRoundTrip() {
       .width = 24,
       .height = 12,
       .palette = {0xFFFFFF, 0, 0x0077AA, 0xFFFFFF, 0x444444, GifFrame::kTransparent, 0x441122, 0x777777},
-      .pixels = {}};
+      .colorIndices = {}};
   for (std::size_t y = 0; y < frame.height; ++y)
     for (std::size_t x = 0; x < frame.width; ++x) {
-      frame.pixels.push_back(static_cast<std::uint8_t>((x % 6 + y + x / 6) % 8));
+      frame.colorIndices.push_back(static_cast<std::uint8_t>((x % 6 + y + x / 6) % 8));
     }
   const auto original = frame;
-  const auto payload = encodeSymbols([&](SymbolCoder& writer) { PictureCoder(writer).code(frame); });
-  if (frame.pixels != original.pixels || frame.palette != original.palette) return false;
-  frame.pixels.clear();
-  decodeSymbols(payload, [&](SymbolCoder& reader) { PictureCoder(reader).code(frame); });
-  return frame.pixels == original.pixels && frame.palette == original.palette;
+  const auto payload = encodeSymbols([&](SymbolCoder& writer) { PalettePixelCoder(writer).code(frame); });
+  if (frame.colorIndices != original.colorIndices || frame.palette != original.palette) return false;
+  frame.colorIndices.clear();
+  decodeSymbols(payload, [&](SymbolCoder& reader) { PalettePixelCoder(reader).code(frame); });
+  return frame.colorIndices == original.colorIndices && frame.palette == original.palette;
 }
 
 bool type1Frame() {
@@ -445,11 +445,12 @@ void roundTripFormats(Suite& suite) {
   suite.roundTrip("molecules with too many hydrogens", molecules(9, "CO"));
   suite.roundTrip("molecules with a strange SMILES", molecules(3, "C\x80"));
 
-  silpack::osdb::Recipe recipe;
-  std::iota(recipe.states.begin(), recipe.states.end(), 12345u);
-  std::iota(recipe.addressLengths.begin(), recipe.addressLengths.end(), std::uint8_t{14});
-  for (std::uint8_t& length : recipe.addressLengths) length = std::min<std::uint8_t>(length, silpack::osdb::kMaxAddress);
-  const Bytes table = silpack::osdb::makeTable(recipe);
+  silpack::osdb::TableParameters parameters;
+  std::iota(parameters.states.begin(), parameters.states.end(), 12345u);
+  std::iota(parameters.addressLengths.begin(), parameters.addressLengths.end(), std::uint8_t{14});
+  for (std::uint8_t& length : parameters.addressLengths)
+    length = std::min<std::uint8_t>(length, silpack::osdb::kMaxAddress);
+  const Bytes table = silpack::osdb::makeTable(parameters);
   suite.roundTrip("database table", table);
   suite.roundTrip("part of a database table", Bytes(table.begin(), table.begin() + 100001));
   suite.roundTrip("X-ray calibration across batches", radiograph());

@@ -55,7 +55,7 @@ class Machine {
   struct Snapshot {
     std::int32_t depth = 0;
     std::int32_t framePointer = -1;
-    std::uint32_t live = 0;
+    std::uint32_t unreadWrites = 0;
     std::uint64_t flags = 0;
     std::array<Identity, x86::kRegisters> identities{};
   };
@@ -66,17 +66,17 @@ class Machine {
   /// What a function that makes room on the stack "pops": the number in eax, the wrong way round.
   static constexpr int kAllocates = -1;
 
-  Snapshot snapshot() const { return {depth_, framePointer_, live_, flags_, identities_}; }
+  Snapshot snapshot() const { return {depth_, framePointer_, unreadWrites_, flags_, identities_}; }
   void restore(const Snapshot& snapshot);
 
   // Registers.
 
   Identity identity(Register r) const { return identities_[index(r)]; }
   /// Whether something was put into it that has not been used yet.
-  bool isLive(Register r) const { return live_ >> r & 1; }
-  std::uint32_t live() const { return live_; }
-  /// The same as live(), but bit 0 is the most recently used register, and so on.
-  std::uint32_t liveByRank() const;
+  bool hasUnreadWrite(Register r) const { return unreadWrites_ >> r & 1; }
+  std::uint32_t unreadWrites() const { return unreadWrites_; }
+  /// The same as unreadWrites(), but bit 0 is the most recently used register, and so on.
+  std::uint32_t unreadWritesByRank() const;
   /// How many other registers have been used more recently.
   std::uint32_t rank(Register r) const { return ranks_[index(r)]; }
   Register registerAt(std::uint32_t rank) const {
@@ -90,8 +90,8 @@ class Machine {
   /// How often it was used since, up to a limit, and the last opcode that did.
   std::uint32_t uses(Register r) const { return uses_[index(r)]; }
   std::uint64_t lastUser(Register r) const { return lastUsers_[index(r)]; }
-  /// Hash of the live registers and their writers.
-  std::uint64_t liveWriters() const;
+  /// Hash of registers with unread writes and their writers.
+  std::uint64_t unreadWriteOrigins() const;
   /// The register that the last instruction wrote to, or kRegisters.
   Register lastWritten() const { return lastWritten_; }
   /// Whether the function has used what its caller left in ecx.
@@ -149,7 +149,7 @@ class Machine {
   std::array<std::uint32_t, x86::kRegisters> writtenAt_{};
   std::array<std::uint32_t, x86::kRegisters> uses_{};
   std::array<std::uint64_t, x86::kRegisters> lastUsers_{};
-  std::uint32_t live_ = 0;
+  std::uint32_t unreadWrites_ = 0;
   std::uint64_t flags_ = 0;
   Register lastWritten_ = x86::kRegisters;
 

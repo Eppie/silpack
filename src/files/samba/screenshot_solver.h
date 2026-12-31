@@ -15,10 +15,10 @@ namespace silpack::samba {
 // samples are and which shades there are. Only the compressor needs this, so it may take its
 // time and be wrong.
 //
-// It goes down the screenshot, always solving two rows at once. For these, it goes from left
-// to right and keeps the best ways to have come this far for each pair of shades. The best
-// way has the lowest cost: roughly the bits that it takes to store the pixels, and to correct
-// what would be wrong in the picture.
+// Beam search solves two rows at once, moving left to right. Each column retains the
+// lowest-cost paths to pairs of shades. Backpointers recover the best path.
+// The cost estimates the bits needed to store the pixels and correct any mismatches
+// in the resulting picture.
 class ScreenshotSolver {
  public:
   ScreenshotSolver(const Bytes& picture, std::size_t width, std::size_t height);
@@ -29,8 +29,8 @@ class ScreenshotSolver {
     int end = 0;
   };
 
-  /// How many of the best ways are kept. More take longer, but less gets lost.
-  void setEffort(std::size_t ways) { ways_ = ways; }
+  /// Maximum number of paths kept per column.
+  void setBeamWidth(std::size_t width) { beamWidth_ = width; }
   /// Finds the pixels of these rows from nothing.
   void solve(Screenshot& screenshot, Rows rows);
   void solve(Screenshot& screenshot) { solve(screenshot, allRows(screenshot)); }
@@ -63,11 +63,11 @@ class ScreenshotSolver {
   Plan planFor(const Screenshot& screenshot) const;
 
   // A way to fill two rows up to some column.
-  struct Way {
+  struct BeamEntry {
     float cost = 0.0f;
     std::uint8_t upper = 0;  // the shades in this column
     std::uint8_t lower = 0;
-    std::uint16_t previous = 0;              // the way up to the column before
+    std::uint16_t backpointer = 0;           // index into the preceding column
     std::array<std::int16_t, 4> averages{};  // of the samples of each row of the picture
   };
   struct Columns {
@@ -87,8 +87,8 @@ class ScreenshotSolver {
   std::size_t width_;
   std::size_t height_;
   std::vector<float> wrongCosts_;  // for each pixel of the picture
-  std::size_t ways_ = 40;
-  std::vector<std::vector<Way>> waysTo_;  // for each column
+  std::size_t beamWidth_ = 40;
+  std::vector<std::vector<BeamEntry>> beams_;  // for each column
 };
 
 }  // namespace silpack::samba

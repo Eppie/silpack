@@ -94,20 +94,20 @@ class RelocationCoder::ClassLinks {
   // The type_info vtable entry is followed by a pointer to the class
   // name, a named exception signature and, often, the destructor.
   void observe(const Relocation& r) {
-    if (r.symbol == info_ && info_) classNameAt_ = r.place + 8;
-    if (r.place == classNameAt_ && r.value - base_ < constants_.size()) {
+    if (r.symbolIndex == info_ && info_) classNameAt_ = r.relocationAddress + 8;
+    if (r.relocationAddress == classNameAt_ && r.value - base_ < constants_.size()) {
       const auto offset = r.value - base_;
       const std::string_view pool(reinterpret_cast<const char*>(constants_.data()) + offset,
                                   std::min<std::size_t>(constants_.size() - offset, 256));
       const auto owner = pool.substr(0, pool.find('\0'));
       const auto id = std::to_string(owner.size()) + std::string(owner);
-      symbols_[r.place + 8] = index("__cxxexsig" + id);
+      symbols_[r.relocationAddress + 8] = index("__cxxexsig" + id);
       const auto dtor = address("__dt__" + id + "Xv");
-      if (dtor) pointers_[r.place + 16] = {6, dtor};
+      if (dtor) pointers_[r.relocationAddress + 16] = {6, dtor};
     }
     // The third section symbol is normally .text.
-    if (r.symbol == 3) {
-      seen_[r.place] = r.value;
+    if (r.symbolIndex == 3) {
+      seen_[r.relocationAddress] = r.value;
       used_.insert(r.value);
     }
   }
@@ -157,10 +157,10 @@ class RelocationCoder::ClassLinks {
 
 RelocationCoder::RelocationCoder(SymbolCoder& coder)
     : coder_(coder),
-      gaps_({.bits = 8, .contexts = 9, .hints = kMatches, .aspects = {64}, .tableBits = 18}),
-      sections_({.bits = 5, .contexts = 9, .hints = kMatches, .aspects = {64}, .tableBits = 12}),
-      kinds_({.bits = 4, .contexts = 9, .hints = kMatches, .aspects = {64}, .tableBits = 18}),
-      steps_({.bits = 8, .contexts = 9, .hints = kMatches, .aspects = {64}, .tableBits = 18}) {
+      gaps_({.bits = 8, .contexts = 9, .hints = kMatches, .mixerContextSizes = {64}, .tableBits = 18}),
+      sections_({.bits = 5, .contexts = 9, .hints = kMatches, .mixerContextSizes = {64}, .tableBits = 12}),
+      kinds_({.bits = 4, .contexts = 9, .hints = kMatches, .mixerContextSizes = {64}, .tableBits = 18}),
+      steps_({.bits = 8, .contexts = 9, .hints = kMatches, .mixerContextSizes = {64}, .tableBits = 18}) {
   history_.resize(8);
   matches_[0].minLength = 2;
   matches_[1].minLength = 5;
@@ -174,7 +174,7 @@ void RelocationCoder::code(std::vector<Relocation>& relocations, const Library& 
   constants_ = constants;
   constantsAddress_ = library.layout.section(".rconst").address;
   symbolOf_.clear();
-  for (uint32_t i = 0; i < library.symbols.size(); ++i) symbolOf_.emplace(library.symbols[i].name, i);
+  for (uint32_t i = 0; i < library.symbols.size(); ++i) symbolOf_.emplace(library.symbols[i].nameId, i);
   cursors_.fill(0);
   for (std::size_t i = 0; i < library.layout.sections().size(); ++i)
     cursors_[(i + 1) % kSections] = library.layout.sections()[i].address - 8;
@@ -201,13 +201,13 @@ void RelocationCoder::codeOrder(std::vector<Relocation>& records, std::span<cons
   const auto ordered = records;
   std::vector<uint32_t> actual(records.size()), index(records.size()), ranks(records.size());
   std::iota(actual.begin(), actual.end(), 0u);
-  std::ranges::stable_sort(actual, {}, [&](uint32_t i) { return ordered[i].symbol; });
+  std::ranges::stable_sort(actual, {}, [&](uint32_t i) { return ordered[i].symbolIndex; });
   for (uint32_t i = 0; i < actual.size(); ++i) index[actual[i]] = i;
   for (uint32_t i = 0; i < positions.size(); ++i) ranks[i] = index[positions[i]];
   for (std::size_t first = 0; first < actual.size();) {
     std::size_t end = first;
     bool displaced = false;
-    while (end < actual.size() && ordered[actual[first]].symbol == ordered[actual[end]].symbol) {
+    while (end < actual.size() && ordered[actual[first]].symbolIndex == ordered[actual[end]].symbolIndex) {
       displaced |= ranks[actual[end]] != end;
       ++end;
     }
@@ -255,9 +255,9 @@ void RelocationCoder::codePermutation(std::vector<Relocation>& records,
                                                            history,
                                                            recent & 0xFFFFFFFF,
                                                            hashOf({relation, size, recent & 255}),
-                                                           hashOf({ordered[entries[j]].symbol, size})};
-    const std::array<std::size_t, 3> aspects = {size, relation, width};
-    orderModel_.begin(facts, {}, aspects);
+                                                           hashOf({ordered[entries[j]].symbolIndex, size})};
+    const std::array<std::size_t, 3> mixerContexts = {size, relation, width};
+    orderModel_.begin(facts, {}, mixerContexts);
     // Interleave positive and negative distances. Leave the last code for
     // more distant entries, and skip all values ruled out by earlier choices.
     const auto offsetCode = [&](uint32_t pos) { return pos >= j ? (pos - j) * 2 : (j - pos) * 2 - 1; };
@@ -290,8 +290,8 @@ void RelocationCoder::codePermutation(std::vector<Relocation>& records,
       std::size_t from = 0, to = remaining.size();
       while (to > from + 1) {
         const auto mid = from + (to - from) / 2;
-        const auto chance = static_cast<Probability>(((to - mid) * 4294967296ULL) / (to - from));
-        if (coder_.codeBit(chosen >= mid, chance))
+        const auto probability = static_cast<BitProbability32>(((to - mid) * 4294967296ULL) / (to - from));
+        if (coder_.codeBit(chosen >= mid, probability))
           from = mid;
         else
           to = mid;
@@ -311,7 +311,7 @@ void RelocationCoder::codePermutation(std::vector<Relocation>& records,
   }
 }
 
-uint32_t RelocationCoder::codeUnit(BlendedSymbolModel& model, uint32_t value,
+uint32_t RelocationCoder::codeUnit(ContextMixingSymbolModel& model, uint32_t value,
                                    std::initializer_list<uint64_t> contexts,
                                    std::array<std::optional<uint32_t>, kMatches> hints) {
   std::array<std::optional<uint64_t>, 9> all;
@@ -324,16 +324,16 @@ uint32_t RelocationCoder::codeUnit(BlendedSymbolModel& model, uint32_t value,
     weighted[i] = {hints[i], std::min<std::size_t>(matches_[i].length, 63)};
     longest = i * 16 + 1 + std::min<std::size_t>(matches_[i].length / 2, 14);
   }
-  const std::array<std::size_t, 1> aspects = {longest};
-  model.begin(all, weighted, aspects);
+  const std::array<std::size_t, 1> mixerContexts = {longest};
+  model.begin(all, weighted, mixerContexts);
   return coder_.codeWith(model, value);
 }
 
 void RelocationCoder::codePlace(Relocation& relocation) {
   const auto codeGap = [&](bool afterSwitch) {
-    const uint64_t distance = relocation.place - cursors_[section_ % kSections];
+    const uint64_t distance = relocation.relocationAddress - cursors_[section_ % kSections];
     uint32_t gap = kOtherSection;
-    if (relocation.section == section_)
+    if (relocation.sectionNumber == section_)
       gap = distance % 8 == 0 && distance / 8 - 1 <= kMaxGap ? static_cast<uint32_t>(distance / 8 - 1)
                                                              : kFarPlace;
     std::array<std::optional<uint32_t>, kMatches> hints;
@@ -352,16 +352,17 @@ void RelocationCoder::codePlace(Relocation& relocation) {
   uint32_t gap = codeGap(false);
   if (gap == kOtherSection) {
     section_ =
-        codeUnit(sections_, relocation.section,
+        codeUnit(sections_, relocation.sectionNumber,
                  {section_, hashOf({section_, past(1).target}), hashOf({section_, past(2).target})}, {});
     gap = codeGap(true);
   }
-  relocation.section = section_;
+  relocation.sectionNumber = section_;
   uint64_t& cursor = cursors_[section_ % kSections];
   current_.gap = gap;
-  relocation.place = gap <= kMaxGap ? cursor + 8 * (uint64_t{gap} + 1)
-                                    : places_.code(coder_, relocation.place, 8, {cursor}, {section_});
-  cursor = relocation.place;
+  relocation.relocationAddress =
+      gap <= kMaxGap ? cursor + 8 * (uint64_t{gap} + 1)
+                     : places_.code(coder_, relocation.relocationAddress, 8, {cursor}, {section_});
+  cursor = relocation.relocationAddress;
 }
 
 void RelocationCoder::codeSymbol(Relocation& relocation, const ClassLinks& links) {
@@ -380,28 +381,28 @@ void RelocationCoder::codeSymbol(Relocation& relocation, const ClassLinks& links
   const uint64_t kinds2 = hashOf({kindOf(past(1).target), kindOf(past(2).target)});
   const uint64_t kinds4 = hashOf({kinds2, kindOf(past(3).target), kindOf(past(4).target)});
   const uint32_t kind =
-      codeUnit(kinds_, std::min(relocation.symbol, kFirstNamed),
+      codeUnit(kinds_, std::min(relocation.symbolIndex, kFirstNamed),
                {hashOf({gap, kindOf(past(1).target)}), hashOf({gap, kinds2}), hashOf({gap, kinds4}),
                 hashOf({gap, recent_[1]}), hashOf({gap, recent_[2]}), hashOf({gap, recent_[3]}),
                 hashOf({gap, recent_[4]}), hashOf({section_, kinds4, past(1).gap, past(2).gap}),
                 hashOf({section_, gap})},
                hints);
   if (kind < kFirstNamed) {
-    relocation.symbol = kind;
+    relocation.symbolIndex = kind;
     current_.target = kind;
   } else {
     const auto next = [&](uint32_t steps) { return std::optional<uint64_t>(lastSymbol_ + steps); };
-    const auto name = links.symbol(relocation.place);
-    if (name && bias_[0].code(coder_, name == relocation.symbol))
-      relocation.symbol = name;
+    const auto name = links.symbol(relocation.relocationAddress);
+    if (name && bias_[0].code(coder_, name == relocation.symbolIndex))
+      relocation.symbolIndex = name;
     else
-      relocation.symbol = static_cast<uint32_t>(symbols_.code(
-          coder_, relocation.symbol, 2, {names[2], names[1], names[0], next(1), next(2), next(0)},
+      relocation.symbolIndex = static_cast<uint32_t>(symbols_.code(
+          coder_, relocation.symbolIndex, 2, {names[2], names[1], names[0], next(1), next(2), next(0)},
           {hashOf({gap, recent_[1]}), hashOf({gap, kinds4}), hashOf({gap, recent_[2]})}));
-    lastSymbol_ = relocation.symbol;
-    current_.target =
-        kNamed +
-        (relocation.symbol < library_->symbols.size() ? library_->symbols[relocation.symbol].name : 0);
+    lastSymbol_ = relocation.symbolIndex;
+    current_.target = kNamed + (relocation.symbolIndex < library_->symbols.size()
+                                    ? library_->symbols[relocation.symbolIndex].nameId
+                                    : 0);
   }
   relocation.type = static_cast<uint32_t>(types_.code(coder_, relocation.type, 1, {2}, {kind}));
 }
@@ -424,20 +425,20 @@ void RelocationCoder::codeUnused(Relocation& relocation) {
 }
 
 void RelocationCoder::codeValue(Relocation& relocation, const ClassLinks& links) {
-  if (relocation.section == 0) return;
-  if (relocation.symbol >= kFirstNamed && relocation.symbol < library_->symbols.size()) {
-    const Symbol& symbol = library_->symbols[relocation.symbol];
-    const auto found = lastValue_.find(symbol.name);
+  if (relocation.sectionNumber == 0) return;
+  if (relocation.symbolIndex >= kFirstNamed && relocation.symbolIndex < library_->symbols.size()) {
+    const Symbol& symbol = library_->symbols[relocation.symbolIndex];
+    const auto found = lastValue_.find(symbol.nameId);
     const std::optional<uint64_t> before =
         found == lastValue_.end() ? std::nullopt : std::optional(found->second);
     relocation.value = values_.code(coder_, relocation.value, 8, {symbol.value, before, 0},
-                                    {symbol.section, relocation.symbol, symbol.name});
-    lastValue_[symbol.name] = relocation.value;
+                                    {symbol.section, relocation.symbolIndex, symbol.nameId});
+    lastValue_[symbol.nameId] = relocation.value;
     return;
   }
   const auto& sections = library_->layout.sections();
   const uint64_t address =
-      relocation.symbol < library_->symbols.size() ? library_->symbols[relocation.symbol].value : 0;
+      relocation.symbolIndex < library_->symbols.size() ? library_->symbols[relocation.symbolIndex].value : 0;
   const auto found = std::ranges::find_if(sections, [&](const Section& s) { return s.contains(address); });
   static const Section kNone;
   relocation.value = codePointer(relocation, found == sections.end() ? kNone : *found, links);
@@ -454,7 +455,7 @@ std::optional<uint64_t> RelocationCoder::nextString(uint64_t address) const {
 
 uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Section& section,
                                       const ClassLinks& links) {
-  Target& target = targets_[relocation.symbol % kSections];
+  Target& target = targets_[relocation.symbolIndex % kSections];
   if (target.last == 0) target.last = section.address;
   const bool isCode = section.name == ".text";
   const auto& procedures = library_->procedures;
@@ -468,11 +469,11 @@ uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Sectio
   }
   std::optional<uint64_t> matched;
   for (const Match& match : matches_) {
-    if (match.position > 0 && history_[match.position].target == relocation.symbol)
-      matched = relocation.place + history_[match.position].distance;
+    if (match.position > 0 && history_[match.position].target == relocation.symbolIndex)
+      matched = relocation.relocationAddress + history_[match.position].distance;
   }
-  const uint64_t about = hashOf({relocation.symbol, current_.gap});
-  const auto [kind, hint] = links.pointer(relocation.place);
+  const uint64_t about = hashOf({relocation.symbolIndex, current_.gap});
+  const auto [kind, hint] = links.pointer(relocation.relocationAddress);
   std::optional<uint64_t> guess;
   if (hint && bias_[kind].code(coder_, hint == relocation.value))
     guess = hint;
@@ -480,10 +481,11 @@ uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Sectio
     guess = pointers_.codeGuess(
         coder_, relocation.value,
         {lookUp(target.nextAfter2, hashOf({target.last, target.beforeLast})),
-         lookUp(target.next, target.last), next, matched, relocation.place + target.distance, target.last,
-         target.beforeLast, relocation.symbol == 7 ? std::optional(relocation.place + 8) : std::nullopt},
+         lookUp(target.next, target.last), next, matched, relocation.relocationAddress + target.distance,
+         target.last, target.beforeLast,
+         relocation.symbolIndex == 7 ? std::optional(relocation.relocationAddress + 8) : std::nullopt},
         {about, hashOf({about, recent_[1]}), hashOf({about, recent_[2]}), hashOf({about, recent_[3]}),
-         hashOf({relocation.symbol, pointers_.lastChoice()})});
+         hashOf({relocation.symbolIndex, pointers_.lastChoice()})});
   uint64_t value = guess.value_or(0);
   if (!guess) {
     // Not one of the guesses, but probably close to the last one.
@@ -496,7 +498,7 @@ uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Sectio
         isCode ? std::ranges::binary_search(procedures, relocation.value) : relocation.value % 8 == 0;
     const bool isNear = exact && step >= -kMaxStep && step <= kMaxStep;
     const uint32_t coded = codeUnit(steps_, isNear ? static_cast<uint32_t>(step + kMaxStep) : kFarStep,
-                                    {relocation.symbol, about, hashOf({about, recent_[1]}),
+                                    {relocation.symbolIndex, about, hashOf({about, recent_[1]}),
                                      hashOf({about, recent_[2]}), hashOf({about, recent_[3]})},
                                     {});
     if (coded != kFarStep) {
@@ -507,19 +509,19 @@ uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Sectio
                      : static_cast<uint64_t>(index) * 8;
     } else {
       value = section.address +
-              places_.code(coder_, relocation.value - section.address, 8, {}, {relocation.symbol});
+              places_.code(coder_, relocation.value - section.address, 8, {}, {relocation.symbolIndex});
     }
   }
   target.nextAfter2[hashOf({target.last, target.beforeLast})] = value;
   target.next[target.last] = value;
   target.beforeLast = target.last;
   target.last = value;
-  target.distance = value - relocation.place;
+  target.distance = value - relocation.relocationAddress;
   return value;
 }
 
 void RelocationCoder::finish(const Relocation& relocation) {
-  current_.distance = relocation.value - relocation.place;
+  current_.distance = relocation.value - relocation.relocationAddress;
   history_.push_back(current_);
   for (std::size_t i = recent_.size() - 1; i > 0; --i) recent_[i] = 0;
   uint64_t hash = 0;

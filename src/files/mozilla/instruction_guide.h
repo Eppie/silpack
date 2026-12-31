@@ -9,8 +9,8 @@
 #include <vector>
 
 #include "core/hash.h"
-#include "core/model/logistic.h"
-#include "core/symbols/blended_symbol_model.h"
+#include "core/model/stretch_squash.h"
+#include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/alpha.h"
 
@@ -25,7 +25,7 @@ class InstructionGuide {
   static constexpr Number kCompared = 48;
   static constexpr int kFields = 8;  // opcode through low byte
   struct Word {
-    Number raw = 0, method = 0, owner = 0, form = 0;
+    Number raw = 0, methodNameHash = 0, classNameHash = 0, form = 0;
     std::array<std::uint8_t, kFields> fields{};
     float loss = 0;
   };
@@ -58,7 +58,7 @@ class InstructionGuide {
   float raw_ = 0;
   bool majority_ = false, expected_ = false;
 
-  // Field positions in CodeCoder::Unit.
+  // Field positions in AlphaInstructionCoder::Unit.
   enum : Number { kFunction = 1, kFirstRegister = 2, kOperand = 4, kResult = 5, kHighByte = 6, kLowByte = 7 };
 
   // Aligned operations can use different physical registers and stack slots.
@@ -69,7 +69,7 @@ class InstructionGuide {
     Number offset[32]{};  // change in displacement for each old base register
     Number age[32]{};
     void record(Number from, Number to, Number distance) {
-      if (from >= kReturn || to >= kReturn) return;
+      if (from >= kReturnAddress || to >= kReturnAddress) return;
       reg[from] = to + 1;
       age[from] = distance;
     }
@@ -110,7 +110,7 @@ class InstructionGuide {
       const bool operand = field_ == kOperand;
       if (operand && ((other.raw & 4096) || (original & 7))) return;
       oldRegister_ = operand ? original >> 3 : original;
-      if (oldRegister_ >= kReturn || !rename_.reg[oldRegister_]) return;
+      if (oldRegister_ >= kReturnAddress || !rename_.reg[oldRegister_]) return;
       proposed_ = (rename_.reg[oldRegister_] - 1) << (operand ? 3 : 0);
       recency = std::min(3u, rename_.age[oldRegister_] / 4);
     } else {
@@ -119,7 +119,7 @@ class InstructionGuide {
       const Number moved = (other.raw + rename_.offset[base]) & 0xffff;
       if (field_ == kLowByte && (moved >> 8) != current_.fields[kHighByte]) return;
       proposed_ = field_ == kHighByte ? moved >> 8 : moved & 255;
-      recency = base == kStack;
+      recency = base == kStackPointer;
     }
     // A confirmed correspondence also helps when it leaves the number unchanged.
     mapped_ = true;
@@ -215,7 +215,7 @@ class InstructionGuide {
     if (field_ >= kFirstRegister && field_ <= kResult) {
       const bool operand = field_ == kOperand;
       const auto reg = scheduled_ >> (operand ? 3 : 0);
-      if (reg < kReturn && scheduledNames_.reg[reg] && !(operand && (source.raw & 4096)))
+      if (reg < kReturnAddress && scheduledNames_.reg[reg] && !(operand && (source.raw & 4096)))
         scheduled_ = (scheduledNames_.reg[reg] - 1) << (operand ? 3 : 0);
     } else if (field_ >= kHighByte) {
       const auto base = field(source.raw, 16, 5);
@@ -313,8 +313,8 @@ class InstructionGuide {
     const auto predicted = mapped_ ? proposed_ : old;
     const auto type = static_cast<Number>(predicted != old);
     const Number expected = mapped_ ? mappedBit_ : expected_;
-    const auto chance = expected ? raw_ : 1.f - raw_;
-    const auto bin = chance > .99f ? 3u : chance > .8f ? 2u : chance > .2f ? 1u : 0u;
+    const auto probability = expected ? raw_ : 1.f - raw_;
+    const auto bin = probability > .99f ? 3u : probability > .8f ? 2u : probability > .2f ? 1u : 0u;
     const auto position = static_cast<Number>(std::min(7, left_ - 1));
     const auto score = static_cast<Number>(score_);
     const auto saved = history_[second_].fields[field_];
@@ -331,8 +331,9 @@ class InstructionGuide {
          alternative * 8 + type * 4 + bin, (secondScore_ + 4 >= score_) * 16u + alternative,
          std::min(4u, originalMisses_) * 5 + std::min(4u, wrong_), activeHints() + 8u * type + 16u * bin,
          std::min(15u, lossBin(other.loss)) * 4 + bin, std::min(15u, lossBin(current_.loss)) * 4 + bin,
-         (current_.method && current_.method == other.method) +
-             2u * (current_.owner && current_.owner == other.owner) + 4u * (position < 3)});
+         (current_.methodNameHash && current_.methodNameHash == other.methodNameHash) +
+             2u * (current_.classNameHash && current_.classNameHash == other.classNameHash) +
+             4u * (position < 3)});
     towardsMinority_ = expected != majority_;
     return towardsMinority_ ? total : -total;
   }
@@ -386,8 +387,8 @@ class InstructionGuide {
     }
     if (!best) return;
     const auto& other = history_[position];
-    if (current_.method && current_.method == other.method) best += 10;
-    if (current_.owner && current_.owner == other.owner) best += 4;
+    if (current_.methodNameHash && current_.methodNameHash == other.methodNameHash) best += 10;
+    if (current_.classNameHash && current_.classNameHash == other.classNameHash) best += 4;
     if ((index - position) % 4 == 0) best += 2;
     if (best > score_) {
       secondScore_ = score_;
@@ -404,11 +405,11 @@ class InstructionGuide {
  public:
   explicit InstructionGuide(std::size_t fields) : weights_(fields) {}
 
-  void start(Hash method, Hash owner) {
+  void start(Hash methodNameHash, Hash classNameHash) {
     current_ = {};
     prepared_ = false;
-    current_.method = static_cast<Number>(method);
-    current_.owner = static_cast<Number>(owner);
+    current_.methodNameHash = static_cast<Number>(methodNameHash);
+    current_.classNameHash = static_cast<Number>(classNameHash);
     const Number index = static_cast<Number>(history_.size());
     const auto raw = [&](Number n) { return history_[index - n].raw; };
     const auto form = [&](Number n) { return history_[index - n].form; };
@@ -416,10 +417,10 @@ class InstructionGuide {
                          hashOf({1, form(1), form(2), form(3)}),
                          hashOf({2, form(1), form(2), form(3), form(4), form(5), form(6)}),
                          hashOf({3, raw(1), form(2), form(3)}),
-                         hashOf({4, raw(1), method}),
-                         hashOf({5, form(1), form(2), method}),
-                         hashOf({6, raw(1), owner}),
-                         hashOf({7, form(1), form(2), form(3), owner}),
+                         hashOf({4, raw(1), methodNameHash}),
+                         hashOf({5, form(1), form(2), methodNameHash}),
+                         hashOf({6, raw(1), classNameHash}),
+                         hashOf({7, form(1), form(2), form(3), classNameHash}),
                          hashOf({8, raw(2), raw(3), form(1)}),
                          hashOf({9, form(2), form(3), form(4), form(5), form(6), form(7)})};
     secondScore_ = 0;
@@ -459,7 +460,7 @@ class InstructionGuide {
   // The guide changes only the probabilities sent to the arithmetic coder.
   // Train the underlying field model exactly as before, including on implicit
   // bits when only one child of the prefix is possible.
-  Number code(SymbolCoder& coder, BlendedSymbolModel& model, Number field, Number value,
+  Number code(SymbolCoder& coder, ContextMixingSymbolModel& model, Number field, Number value,
               std::span<const bool> possible = {}) {
     begin(field, model.bits());
     Number result = 1;
@@ -496,11 +497,11 @@ class InstructionGuide {
   // Correct the odds of the less likely bit based on the model's
   // confidence, the cost of earlier fields in this word, and the quality
   // of a match that agrees with this field so far.
-  Number predict(Number chance) {
-    raw_ = static_cast<float>(chance) * 0x1p-32f;
+  Number predict(Number probability) {
+    raw_ = static_cast<float>(probability) * 0x1p-32f;
     majority_ = raw_ > 0.5f;
     const auto minority = majority_ ? 1 - raw_ : raw_;
-    const int bin = std::min(5, std::countl_zero(std::min(chance, 0u - chance)) * 3 / 5);
+    const int bin = std::min(5, std::countl_zero(std::min(probability, 0u - probability)) * 3 / 5);
     const auto cost = std::min(11, static_cast<int>(std::bit_width(static_cast<Number>(current_.loss * 32))));
     Weights& w = weights_[field_];
     general_ = &w.general[bin];
@@ -522,7 +523,7 @@ class InstructionGuide {
     correction += scheduleOdds();
     correction += matchOdds();
     correction += contextOdds(static_cast<Number>(bin), static_cast<Number>(cost));
-    const auto adjusted = logistic(std::clamp(logit(minority) + correction, -16.0f, 16.0f));
+    const auto adjusted = squash(std::clamp(stretch(minority) + correction, -16.0f, 16.0f));
     probability_ = majority_ ? 1 - adjusted : adjusted;
     return static_cast<Number>(probability_ * 0x1p32f);
   }
@@ -546,7 +547,7 @@ class InstructionGuide {
       mapped_ = mappedBit_ == one;
     }
     trainTrust(change);
-    if (left_ == 1 && oldRegister_ < kReturn)
+    if (left_ == 1 && oldRegister_ < kReturnAddress)
       rename_.record(oldRegister_, current_.fields[field_] >> (field_ == kOperand ? 3 : 0), 0);
     current_.loss -= naturalLog(one ? raw_ : 1 - raw_);
     --left_;

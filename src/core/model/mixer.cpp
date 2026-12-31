@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
-#include "core/model/float16.h"
-#include "core/model/logistic.h"
+#include "core/model/float32x16.h"
+#include "core/model/stretch_squash.h"
 
 namespace silpack {
 namespace {
@@ -59,8 +59,8 @@ float Mixer::mix(std::span<const float> inputs, std::size_t set) {
     isReady_[set] = 1;
   }
   const float total = dotProduct(&weights_[set * inputs_], inputs.data(), inputs_);
-  const float result = std::clamp(total, -kMaxLogit, kMaxLogit);
-  p_ = logistic(result);
+  const float result = std::clamp(total, -kMaxLogOdds, kMaxLogOdds);
+  p_ = squash(result);
   return result;
 }
 
@@ -69,17 +69,17 @@ float Mixer::inputScale(std::span<const float> inputs) {
   return 1500.0f / (1000.0f + dotProduct(inputs.data(), inputs.data(), inputs.size()));
 }
 
-void Mixer::update(std::span<const float> inputs, int bit, float learningRate, float feedback,
+void Mixer::update(std::span<const float> inputs, int bit, float learningRate, float feedbackFraction,
                    float combined) {
-  const float prediction = p_ + feedback * (combined - p_);
+  const float prediction = p_ + feedbackFraction * (combined - p_);
   const float error = static_cast<float>(bit) - prediction;
   if (std::abs(error) < kMinError) return;
   ++timesTrained_[set_];
-  const Float16 step = Float16::all(error * learningRate);
+  const Float32x16 step = Float32x16::all(error * learningRate);
   float* const w = &weights_[set_ * inputs_];
   const float* const x = inputs.data();
   for (std::size_t i = 0; i < inputs_; i += kLanes) {
-    Float16::load(w + i).plusProduct(step, Float16::load(x + i)).store(w + i);
+    Float32x16::load(w + i).plusProduct(step, Float32x16::load(x + i)).store(w + i);
   }
 }
 

@@ -93,12 +93,13 @@ std::string fullAddress(std::size_t n) {
 
 // The values of one column before they were shuffled, as they are written to the file. Where there
 // are only 100, each stands for 1,000 rows.
-class Values {
+class ColumnValues {
  public:
-  Values(std::size_t column, const Recipe& recipe) {
+  ColumnValues(std::size_t column, const TableParameters& parameters) {
     const bool isUnique = column == kKey || column == kInt || column == kDate || column == kCode;
     texts_.reserve(isUnique ? kRows : kTexts);
-    for (std::size_t i = 0; i < (isUnique ? kRows : kTexts); ++i) texts_.push_back(make(column, i, recipe));
+    for (std::size_t i = 0; i < (isUnique ? kRows : kTexts); ++i)
+      texts_.push_back(make(column, i, parameters));
     rowsPerText_ = kRows / texts_.size();
     for (std::size_t i = 0; i < texts_.size(); ++i) numbers_.try_emplace(texts_[i], i);
   }
@@ -112,7 +113,7 @@ class Values {
   }
 
  private:
-  static std::string make(std::size_t column, std::size_t i, const Recipe& recipe) {
+  static std::string make(std::size_t column, std::size_t i, const TableParameters& parameters) {
     const auto n = static_cast<std::int64_t>(i);
     switch (column) {
       case kKey: return numberOrNothing(n == 0 ? 0 : n + 1);
@@ -131,7 +132,7 @@ class Values {
         if (n == 0) return "THE+ASAP+BENCHMARKS+";
         return randomText(static_cast<std::uint64_t>(2 * (1 + spread(n, kBillion, 99))), kNameLength, ' ');
       default: {
-        const std::string text = fullAddress(i).substr(0, recipe.addressLengths[i]);
+        const std::string text = fullAddress(i).substr(0, parameters.addressLengths[i]);
         return text.size() == kMaxAddress ? text : withLength(text);
       }
     }
@@ -193,7 +194,7 @@ std::optional<std::vector<Row>> readRows(ByteView input) {
   return rows;
 }
 
-void findAddressLengths(const std::vector<Row>& rows, Recipe& recipe) {
+void findAddressLengths(const std::vector<Row>& rows, TableParameters& parameters) {
   std::array<std::string, kTexts> full;
   for (std::size_t i = 0; i < kTexts; ++i) full[i] = fullAddress(i);
   for (const Row& row : rows) {
@@ -204,13 +205,14 @@ void findAddressLengths(const std::vector<Row>& rows, Recipe& recipe) {
       found = std::find_if(full.begin(), full.end(), [&](const std::string& s) { return s.starts_with(text); });
     }
     if (found != full.end()) {
-      recipe.addressLengths[static_cast<std::size_t>(found - full.begin())] = static_cast<std::uint8_t>(text.size());
+      parameters.addressLengths[static_cast<std::size_t>(found - full.begin())] =
+          static_cast<std::uint8_t>(text.size());
     }
   }
 }
 
 /// Finds the state of the generator that shuffled a column, given the number of each row's value.
-std::optional<std::uint32_t> findState(const std::vector<std::int64_t>& numbers, const Values& values) {
+std::optional<std::uint32_t> findState(const std::vector<std::int64_t>& numbers, const ColumnValues& values) {
   std::vector<std::int64_t> numberOfRank(kRows);
   for (std::size_t i = 0; i < kRows; ++i) numberOfRank[i] = values.numberOf(values.at(i));
 
@@ -236,35 +238,35 @@ std::optional<std::uint32_t> findState(const std::vector<std::int64_t>& numbers,
 
 }  // namespace
 
-std::optional<Recipe> findRecipe(ByteView input) {
+std::optional<TableParameters> findTableParameters(ByteView input) {
   const auto rows = readRows(input);
   if (!rows) return std::nullopt;
-  Recipe recipe;
-  findAddressLengths(*rows, recipe);
+  TableParameters parameters;
+  findAddressLengths(*rows, parameters);
   std::vector<std::int64_t> numbers(kRows);
   for (std::size_t column = 0; column < kColumns; ++column) {
-    const Values values(column, recipe);
+    const ColumnValues values(column, parameters);
     for (std::size_t i = 0; i < kRows; ++i) {
       numbers[i] = values.numberOf((*rows)[i][column]);
       if (numbers[i] < 0) return std::nullopt;
     }
     const auto state = findState(numbers, values);
     if (!state) return std::nullopt;
-    recipe.states[column] = *state;
+    parameters.states[column] = *state;
   }
-  const Bytes table = makeTable(recipe);
+  const Bytes table = makeTable(parameters);
   if (!std::equal(table.begin(), table.end(), input.begin(), input.end())) return std::nullopt;
-  return recipe;
+  return parameters;
 }
 
-Bytes makeTable(const Recipe& recipe, std::size_t limit) {
+Bytes makeTable(const TableParameters& parameters, std::size_t limit) {
   // Even an empty row needs a block header and two flag bytes, padded to four bytes.
   if (limit / 8 < kRows) throw std::runtime_error("declared OSDB table too short");
-  std::vector<Values> values;
+  std::vector<ColumnValues> values;
   std::array<std::vector<std::uint32_t>, kColumns> ranks;
   for (std::size_t column = 0; column < kColumns; ++column) {
-    values.emplace_back(column, recipe);
-    ranks[column] = shuffledRanks(recipe.states[column]);
+    values.emplace_back(column, parameters);
+    ranks[column] = shuffledRanks(parameters.states[column]);
   }
 
   Bytes table;

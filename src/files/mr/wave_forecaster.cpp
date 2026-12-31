@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <cmath>
 
-#include "core/model/float4.h"
-#include "core/model/logistic.h"
+#include "core/model/float32x4.h"
+#include "core/model/stretch_squash.h"
 #include "core/parallel.h"
 
 namespace silpack::mr {
@@ -162,7 +162,7 @@ struct Interpolation {
   explicit Interpolation(float position) : base(static_cast<int>(std::floor(position))) {
     for (std::size_t i = 0; i < weights.size(); ++i) {
       const int at = base + static_cast<int>(i) - 1;
-      weights[i] = interpolationWeight(position - static_cast<float>(at));
+      weights[i] = cubicKernelWeight(position - static_cast<float>(at));
     }
   }
 };
@@ -194,7 +194,7 @@ double covariance(const Covariance& kernel, const Difference& y, const Differenc
 
 /// Solves a system of linear equations. Row `size` of the symmetric table has the right side. Only
 /// the lower half of the table is used.
-void solve(std::vector<double>& table, std::size_t size, float* solution) {
+void solveCholesky(std::vector<double>& table, std::size_t size, float* solution) {
   const std::size_t stride = size + 1;
   const auto row = [&](std::size_t i) { return &table[i * stride]; };
   // Split the table into a triangular one times its mirror image. This solves half of it, too.
@@ -257,7 +257,7 @@ void WaveForecaster::findWeights(std::size_t entry, float* weights, bool directi
             covariance(kernels[begin + f], y, x) + kAnyBrightness + (p == q ? kRoundingNoise : 0);
     }
   }
-  for (std::size_t f = 0; f < count; ++f) solve(tables[f], kNeighbors, weights + f * kNeighbors);
+  for (std::size_t f = 0; f < count; ++f) solveCholesky(tables[f], kNeighbors, weights + f * kNeighbors);
 }
 
 WaveForecaster::Forecasts WaveForecaster::predict(const float* at, const Origin& origin) {
@@ -270,11 +270,11 @@ WaveForecaster::Forecasts WaveForecaster::predict(const float* at, const Origin&
   std::array<float, kNeighbors> values;
   for (std::size_t i = 0; i < kNeighbors; ++i) values[i] = at[offsets_[i]] - base;
   const auto apply = [&](const float* weights) {
-    Float4 total = Float4::zero();
-    Float4 other = Float4::zero();
+    Float32x4 total = Float32x4::zero();
+    Float32x4 other = Float32x4::zero();
     for (std::size_t i = 0; i < kNeighbors; i += 8) {
-      total = total.plusProduct(Float4::load(weights + i), Float4::load(&values[i]));
-      other = other.plusProduct(Float4::load(weights + i + 4), Float4::load(&values[i + 4]));
+      total = total.plusProduct(Float32x4::load(weights + i), Float32x4::load(&values[i]));
+      other = other.plusProduct(Float32x4::load(weights + i + 4), Float32x4::load(&values[i + 4]));
     }
     return sum(total + other) + base;
   };

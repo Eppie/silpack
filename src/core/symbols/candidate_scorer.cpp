@@ -6,7 +6,7 @@
 
 #include "core/hash.h"
 #include "core/model/activation.h"
-#include "core/model/logistic.h"
+#include "core/model/stretch_squash.h"
 #include "core/team.h"
 
 namespace silpack {
@@ -37,12 +37,13 @@ CandidateScorer::CandidateScorer(const Options& options)
     : options_(options),
       coefficients_(makeZeroed<Weight>(options.features << kWeightBits)),
       table_(options.features << options.tableBits),
-      missChances_(options.features * options.situations),
+      missProbabilities_(options.features * options.situations),
       reliability_(options.features * kMaxBits * kTrustLevels * kLevels),
       missWeights_(options.features),
       usedReliability_(options.features) {
   for (std::size_t i = 0; i < reliability_.size(); ++i) {
-    reliability_[i] = LearnedChance(logistic((static_cast<float>(i % kLevels) - kCenter + 0.5f) * 0.5f));
+    reliability_[i] =
+        AdaptiveBitProbability(squash((static_cast<float>(i % kLevels) - kCenter + 0.5f) * 0.5f));
   }
 }
 
@@ -80,7 +81,7 @@ void CandidateScorer::begin(std::uint64_t key) {
       for (std::size_t i = some.begin; i < some.end; ++i) {
         const std::size_t at = j * features + i;
         scores_[at] = &find(i, hashes_[at]);
-        weights_[at] = static_cast<float>(scores_[at]->chance) + kMinWeight;
+        weights_[at] = static_cast<float>(scores_[at]->scaledProbability) + kMinWeight;
         sums_[i / kGroup * count + j] += used_[at]->value;
       }
     }
@@ -89,9 +90,9 @@ void CandidateScorer::begin(std::uint64_t key) {
   for (std::size_t group = 0; group < groups(); ++group) {
     for (std::size_t j = 0; j < count; ++j) probabilities_[j] += sums_[group * count + j];
   }
-  toChances(probabilities_, 30.0f);
+  softmaxInPlace(probabilities_, 30.0f);
   for (std::size_t i = 0; i < features; ++i) {
-    missWeights_[i] = missChances_[i * options_.situations + situation_].p1() * kScale + 1.0f;
+    missWeights_[i] = missProbabilities_[i * options_.situations + situation_].p1() * kScale + 1.0f;
   }
   soFar_ = 0;
   bitsLeft_ = bits_;
@@ -109,7 +110,7 @@ CandidateScorer::Score& CandidateScorer::find(std::size_t feature, std::uint64_t
   if (first.owner == owner) return first;
   if (second.owner == owner) return second;
   Score& victim = first.count <= second.count ? first : second;
-  victim = {owner, static_cast<std::uint16_t>(options_.firstChance * kScale), 0};
+  victim = {owner, static_cast<std::uint16_t>(options_.initialProbability * kScale), 0};
   return victim;
 }
 
@@ -151,13 +152,13 @@ void CandidateScorer::predict(float* inputs) {
                           kLevels +
                       level];
     inputs[2 * i] = odds;
-    inputs[2 * i + 1] = logit(usedReliability_[i]->p1());
+    inputs[2 * i + 1] = stretch(usedReliability_[i]->p1());
   }
 }
 
 void CandidateScorer::update(int bit) {
   if (!isActive()) return;
-  for (LearnedChance* chance : usedReliability_) chance->update(bit, 1.0f / 4096);
+  for (AdaptiveBitProbability* estimate : usedReliability_) estimate->update(bit, 1.0f / 4096);
   soFar_ = soFar_ << 1 | static_cast<std::uint32_t>(bit);
   if (--bitsLeft_ == 0) learn();
 }
@@ -191,15 +192,16 @@ void CandidateScorer::learn() {
           weight.value += 0.125f * error / std::sqrt(0.5f + weight.squares);
         }
         Score& score = *scores_[at];
-        const auto chance = static_cast<float>(score.chance);
-        score.chance = static_cast<std::uint16_t>(
-            chance + (target - chance) / (static_cast<float>(score.count) + kRateOffset));
+        const auto scaledProbability = static_cast<float>(score.scaledProbability);
+        score.scaledProbability = static_cast<std::uint16_t>(
+            scaledProbability +
+            (target - scaledProbability) / (static_cast<float>(score.count) + kRateOffset));
         if (score.count < kCountLimit) ++score.count;
       }
     }
   });
   for (std::size_t i = 0; i < features; ++i) {
-    missChances_[i * options_.situations + situation_].update(missed);
+    missProbabilities_[i * options_.situations + situation_].update(missed);
   }
 }
 

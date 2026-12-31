@@ -79,8 +79,9 @@ void orderClasses(std::vector<std::uint8_t>& classes, const std::vector<double>&
 // This is the exchange algorithm: each word in turn moves to the class that makes the text
 // most likely, given how often each class follows each other class. Only the compressor runs
 // it, so it may use the math library.
-std::vector<std::uint8_t> classifyWords(const std::vector<std::uint32_t>& words, std::size_t vocabulary,
-                                        std::size_t classes, std::size_t singles) {
+std::vector<std::uint8_t> clusterWordsByExchange(const std::vector<std::uint32_t>& words,
+                                                 std::size_t vocabulary, std::size_t classes,
+                                                 std::size_t singles) {
   std::vector<double> counts(vocabulary);
   for (const std::uint32_t w : words) ++counts[w];
   std::vector<std::uint32_t> byCount(vocabulary);

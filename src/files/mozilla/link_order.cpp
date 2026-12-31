@@ -74,12 +74,12 @@ void quicksort(std::span<T> items, Key key) {
 std::vector<std::uint32_t> undoSort(std::span<const Relocation> sorted,
                                     std::span<const std::uint32_t> guess) {
   struct Item {
-    std::uint32_t symbol;
+    std::uint32_t symbolIndex;
     std::uint32_t origin;
   };
   std::vector<Item> items(guess.size());
-  for (std::uint32_t i = 0; i < items.size(); ++i) items[i] = {sorted[guess[i]].symbol, i};
-  quicksort(std::span(items), [](const Item& item) { return item.symbol; });
+  for (std::uint32_t i = 0; i < items.size(); ++i) items[i] = {sorted[guess[i]].symbolIndex, i};
+  quicksort(std::span(items), [](const Item& item) { return item.symbolIndex; });
   std::vector<std::uint32_t> order(items.size());
   for (std::uint32_t i = 0; i < items.size(); ++i) order[items[i].origin] = i;
   return order;
@@ -90,9 +90,9 @@ std::size_t countDescents(std::span<const Relocation> sorted, std::span<const st
   std::map<std::uint32_t, std::uint64_t> last;
   std::size_t descents = 0;
   for (const std::uint32_t number : order) {
-    std::uint64_t& place = last[sorted[number].section];
-    descents += sorted[number].place < place;
-    place = sorted[number].place;
+    std::uint64_t& place = last[sorted[number].sectionNumber];
+    descents += sorted[number].relocationAddress < place;
+    place = sorted[number].relocationAddress;
   }
   return descents;
 }
@@ -109,7 +109,7 @@ class LinkOrderSearch {
 
  private:
   struct Item {
-    std::uint32_t symbol;
+    std::uint32_t symbolIndex;
     std::uint32_t number;
   };
   // A place outside of the main section.
@@ -136,7 +136,7 @@ class LinkOrderSearch {
   bool sameChunk(std::size_t a, std::size_t b) const {
     return others_[a].position == others_[b].position && sectionOf(a) == sectionOf(b);
   }
-  std::uint32_t sectionOf(std::size_t other) const { return sorted_[others_[other].number].section; }
+  std::uint32_t sectionOf(std::size_t other) const { return sorted_[others_[other].number].sectionNumber; }
   std::pair<std::size_t, std::size_t> layerScore(unsigned depth, bool keepRoot);
   void placeSmallData(std::uint32_t smallData);
   void refine(std::vector<std::uint32_t>& guess, std::vector<std::uint32_t>& result, std::size_t descents,
@@ -162,13 +162,14 @@ LinkOrderSearch::LinkOrderSearch(std::span<const Relocation> sorted)
     : sorted_(sorted), items_(sorted.size()) {
   std::vector<std::uint32_t> numbers(sorted.size());
   std::iota(numbers.begin(), numbers.end(), 0);
-  std::ranges::stable_sort(numbers, {},
-                           [&](std::uint32_t i) { return std::pair(sorted[i].section, sorted[i].place); });
+  std::ranges::stable_sort(numbers, {}, [&](std::uint32_t i) {
+    return std::pair(sorted[i].sectionNumber, sorted[i].relocationAddress);
+  });
   std::map<std::uint32_t, std::size_t> counts;
-  for (const Relocation& relocation : sorted) ++counts[relocation.section];
+  for (const Relocation& relocation : sorted) ++counts[relocation.sectionNumber];
   const auto most = std::ranges::max_element(counts, {}, [](const auto& entry) { return entry.second; });
   for (const std::uint32_t number : numbers) {
-    if (sorted[number].section == most->first) {
+    if (sorted[number].sectionNumber == most->first) {
       main_.push_back(number);
     } else {
       others_.push_back({number, 0});
@@ -184,11 +185,11 @@ void LinkOrderSearch::guessPositions() {
     std::uint64_t value;
     std::size_t position;
   };
-  const auto part = [&](std::uint32_t number) { return sorted_[number].symbol; };
+  const auto part = [&](std::uint32_t number) { return sorted_[number].symbolIndex; };
   std::map<std::uint32_t, std::vector<Pointer>> ascending;
   for (std::size_t i = 0; i < main_.size(); ++i)
     ascending[part(main_[i])].push_back({sorted_[main_[i]].value, i});
-  for (auto& [symbol, pointers] : ascending) {
+  for (auto& [symbolIndex, pointers] : ascending) {
     // Keeps the longest series that ascends.
     std::vector<std::size_t> ends;
     std::vector<std::size_t> previous(pointers.size());
@@ -231,14 +232,15 @@ void LinkOrderSearch::findBorders() {
   constexpr std::uint64_t kSmallestGap = 0x18;
   borders_ = {0};
   for (std::size_t i = 1; i < main_.size(); ++i) {
-    const std::uint64_t gap = sorted_[main_[i]].place - sorted_[main_[i - 1]].place;
+    const std::uint64_t gap = sorted_[main_[i]].relocationAddress - sorted_[main_[i - 1]].relocationAddress;
     if (i == kStartupPlaces || gap >= kSmallestGap) borders_.push_back(i);
   }
   borders_.push_back(main_.size());
   startsChunk_.assign(others_.size(), 1);
   for (std::size_t i = 1; i < others_.size(); ++i) {
-    startsChunk_[i] = sectionOf(i) != sectionOf(i - 1) ||
-                      sorted_[others_[i].number].place - sorted_[others_[i - 1].number].place > 8;
+    startsChunk_[i] =
+        sectionOf(i) != sectionOf(i - 1) ||
+        sorted_[others_[i].number].relocationAddress - sorted_[others_[i - 1].number].relocationAddress > 8;
   }
 }
 
@@ -259,12 +261,12 @@ std::vector<std::uint32_t> LinkOrderSearch::order() const {
 
 void LinkOrderSearch::arrange() {
   const auto numbers = order();
-  for (std::size_t i = 0; i < numbers.size(); ++i) items_[i] = {sorted_[numbers[i]].symbol, numbers[i]};
+  for (std::size_t i = 0; i < numbers.size(); ++i) items_[i] = {sorted_[numbers[i]].symbolIndex, numbers[i]};
 }
 
 std::size_t LinkOrderSearch::score() {
   arrange();
-  quicksort(std::span(items_), [](const Item& item) { return item.symbol; });
+  quicksort(std::span(items_), [](const Item& item) { return item.symbolIndex; });
   std::size_t right = 0;
   for (std::size_t i = 0; i < items_.size(); ++i) right += items_[i].number == i;
   return right;
@@ -312,7 +314,7 @@ bool LinkOrderSearch::moveSome(Move& move) {
       const std::size_t distance = 1 + random(8);
       const std::size_t neighbor = random(2) == 0 ? number + distance : number - distance;
       if (neighbor >= sorted_.size() || rank_[neighbor] == kNoRank ||
-          sorted_[neighbor].symbol != sorted_[number].symbol)
+          sorted_[neighbor].symbolIndex != sorted_[number].symbolIndex)
         return false;
       target =
           std::clamp(borderAt(rank_[neighbor]) - static_cast<std::ptrdiff_t>(random(2)), lowest, highest);
@@ -344,7 +346,7 @@ void LinkOrderSearch::undo(const Move& move) {
 // root partition, then its two children, and finally the full order.
 std::pair<std::size_t, std::size_t> LinkOrderSearch::layerScore(unsigned depth, bool keepRoot) {
   arrange();
-  const auto key = [](const Item& item) { return item.symbol; };
+  const auto key = [](const Item& item) { return item.symbolIndex; };
   const auto matches = [&](std::size_t begin, std::size_t end) {
     std::size_t total = 0;
     for (std::size_t i = begin; i < end; ++i) total += items_[i].number == i;
@@ -372,13 +374,13 @@ void LinkOrderSearch::placeSmallData(std::uint32_t smallData) {
   std::map<std::uint32_t, std::map<std::uint64_t, std::size_t>> pointers;
   for (std::size_t i = 0; i < main_.size(); ++i) {
     const auto& record = sorted_[main_[i]];
-    pointers[record.symbol].try_emplace(record.value, i);
+    pointers[record.symbolIndex].try_emplace(record.value, i);
   }
   std::size_t previous = 0;
   for (auto& other : others_) {
     const auto& record = sorted_[other.number];
-    if (record.section != smallData) continue;
-    const auto& group = pointers[record.symbol];
+    if (record.sectionNumber != smallData) continue;
+    const auto& group = pointers[record.symbolIndex];
     const auto next = group.lower_bound(record.value);
     if (next != group.end()) {
       const auto after = std::ranges::upper_bound(borders_, next->second);
@@ -401,7 +403,7 @@ void LinkOrderSearch::refine(std::vector<std::uint32_t>& guess, std::vector<std:
     if (rank_[number] != kNoRank) ++position;
   }
   for (auto& other : others_) {
-    const auto section = sorted_[other.number].section;
+    const auto section = sorted_[other.number].sectionNumber;
     other.position = section == 0 ? 0 : section == sections.unwind ? kStartupPlaces : before[other.number];
   }
   preferBoundaries_ = true;
@@ -506,7 +508,7 @@ std::vector<std::uint32_t> LinkOrderSearch::run(std::vector<std::uint32_t>& gues
 }  // namespace
 
 void sortLikeLinker(std::span<Relocation> relocations) {
-  quicksort(relocations, [](const Relocation& relocation) { return relocation.symbol; });
+  quicksort(relocations, [](const Relocation& relocation) { return relocation.symbolIndex; });
 }
 
 LinkOrder findLinkOrder(std::span<const Relocation> sorted, LinkSections sections) {
