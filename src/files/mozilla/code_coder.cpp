@@ -32,13 +32,15 @@ void CodeCoder::code(CodeSection& section, progress::Stream& progress) {
   nextProcedure_ = 0;
   nextFunction_ = 0;
   lastFunction_ = 0;
-  method_ = 0;
+  procedure_ = {};
   calls_.beginLibrary();
   libraryStart_ = history_.size();
   address_ = section.address;
   for (uint32_t& word : section.words) {
     codeStart();
+    guide_.start(procedure_.method, procedure_.owner);
     word = codeWord(word);
+    guide_.finish(word);
     finishWord(word);
     address_ += 4;
     progress.advance(4);
@@ -50,6 +52,7 @@ std::optional<Hint> CodeCoder::hintFrom(const Match& match, Unit unit) const {
   const Past& guess = history_[match.position];
   const std::size_t group =
       std::min<std::size_t>(match.length, 31) * 4 + std::min<std::size_t>(match.misses, 3);
+  if (unit == kOperation) return Hint{guess.opcode, group};
   if (unit == kLabel) return Hint{guess.isLabel, group};
   if (unit == kResolved) return Hint{guess.resolved, group};
   if (unit > kResolved) return std::nullopt;
@@ -93,22 +96,26 @@ void CodeCoder::initializeModel(Unit unit, std::size_t hintCount, std::size_t fo
 uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hints) {
   const bool slotField = unit == kSlotHigh || unit == kSlotLow;
   const uint32_t slotPrefix = unit == kSlotLow ? current_.units[3] : GlobalSlots::kNoPrefix;
-  const bool useFieldNetwork = unit <= kLowByte || unit == kResolved || unit == kForward;
+  const bool useFieldNetwork =
+      unit <= kLowByte || unit == kResolved || unit == kForward || unit == kLabel || unit == kBranchLow;
   const bool registerField =
       unit == kFirstRegister || unit == kSecondRegister || unit == kOperand || unit == kResult;
   const bool offsetField = unit == kLowByte;
   // Each unit has a fixed number of forecasts. For a literal operand the
   // second forecast stays empty instead of scoring the registers.
-  const std::size_t forecastCount =
-      std::size_t{useFieldNetwork || slotField} + (registerField || offsetField || unit == kOperation);
+  const bool useHistory = unit <= kSlotLow || unit == kResolved || unit == kBranchLow;
+  const std::size_t forecastCount = useHistory + std::size_t{useFieldNetwork || slotField} +
+                                    (registerField || offsetField || unit == kOperation);
   const bool scoreRegister = registerField && (unit != kOperand || current_.units[1] < 128);
 
-  if (registerField || unit == kFunction || unit == kLabel || unit == kResolved) addRoleContexts();
+  if (registerField || unit == kFunction || unit == kLabel || unit == kResolved || unit == kLowByte ||
+      unit == kHighByte)
+    addRoleContexts();
   if (!models_[unit]) initializeModel(unit, hints.size(), forecastCount, useFieldNetwork);
   BlendedSymbolModel& model = *models_[unit];
 
   // The model reads these spans until the final bit of the field.
-  std::array<std::span<const float>, 2> forecasts{};
+  std::array<std::span<const float>, 3> forecasts{};
   if (useFieldNetwork)
     forecasts[0] = forecast(unit);
   else if (slotField)
@@ -116,6 +123,11 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
   if (unit == kOperation) forecasts[1] = forecastOperation();
   if (scoreRegister) forecasts[1] = forecastRegister(unit);
   if (offsetField) forecasts[1] = forecastOffset();
+
+  if (useHistory) {
+    const auto base = (scoreRegister || unit == kOperation) ? forecasts[1] : forecasts[0];
+    forecasts[forecastCount - 1] = forecastFromHistory(unit, base);
+  }
 
   const auto aspects = unitAspects(hints);
   const auto predictions = std::span(forecasts).first(forecastCount);
@@ -125,11 +137,14 @@ uint32_t CodeCoder::codeUnit(Unit unit, uint32_t value, std::span<const Hint> hi
     model.begin(contexts_.values(), hints, aspects, predictions, fieldClues());
 
   if (slotField) {
-    value = coder_.codePossible(model, value, slots_.possible(slotPrefix));
+    value = guide_.code(coder_, model, static_cast<uint32_t>(unit), value, slots_.possible(slotPrefix));
+  } else if (unit <= kLowByte || (unit == kRare && current_.count > 0)) {
+    value = guide_.code(coder_, model, static_cast<uint32_t>(unit), value);
   } else {
     value = coder_.codeWith(model, value);
   }
 
+  if (useHistory) valueMemory_[unit].update(value);
   if (unit == kOperation) operationNetwork_.learn(value);
   if (scoreRegister) registers_.learn(value);
   if (offsetField) learnOffset(value);
@@ -147,17 +162,91 @@ uint32_t CodeCoder::codeWord(uint32_t word) {
   }
   codeLabels();
 
-  const uint32_t operation = codeOperation(word >> 26);
-  const uint32_t function = codeFunction(word, operation);
+  // Fold common, fixed instructions into the opcode. This keeps register and
+  // offset models focused on fields with choices and spends fewer prediction
+  // steps on padding and global-pointer maintenance. Real operations in this
+  // range can still occur in data embedded in the text section.
+  const auto high = [&](uint32_t reg, uint64_t pc) {
+    return kLoadAddressHigh << 26 | kGlobal << 21 | reg << 16 |
+           (static_cast<uint32_t>((section_->globalPointer - pc + 0x8000) >> 16) & 0xffff);
+  };
+  const uint32_t low = kLoadAddress << 26 | kGlobal << 21 | kGlobal << 16 |
+                       (static_cast<uint32_t>(section_->globalPointer - pointerBase_) & 0xffff);
+  constexpr uint32_t ret = kJump << 26 | kZero << 21 | kReturn << 16 | 0x8001;
+  constexpr uint32_t call = kJump << 26 | kReturn << 21 | kProcedure << 16 | 0x4000;
+  const std::array<uint32_t, 7> fixed{
+      kNoOperation1, kNoOperation2, high(kReturn, afterCall_), high(kProcedure, address_), low, ret, call};
+  uint32_t op = word >> 26;
+  for (uint32_t i = 0; i < fixed.size(); ++i) {
+    if (fixed[i] == word) op = i + 1;
+  }
+  // Some instructions almost always assign the same role to an operand.
+  // Let the operation itself identify the most common cases.
+  constexpr uint32_t none = 32;
+  struct FixedField {
+    uint32_t token, operation, base = none, first = none, function = 256;
+    bool fits(uint32_t word) const {
+      if ((word >> 26) != operation) return false;
+      if (base != 32 && field(word, 16, 5) != base) return false;
+      if (first != 32 && field(word, 21, 5) != first) return false;
+      return function == 256 || (field(word, 12, 1) << 7 | field(word, 5, 7)) == function;
+    }
+  };
+  constexpr FixedField choices[] = {{25, kLoadQuad, kGlobal},      {27, kLoadQuad, kStack},
+                                    {28, kStoreQuad, kStack},      {29, kLoadAddress, kStack},
+                                    {30, kLoadAddress, kZero},     {31, kLoadAddressHigh, kZero},
+                                    {32, 0x11, none, kZero, 0x20}, {33, 0x11, none, kZero, 0xa0},
+                                    {36, kBranch, none, kZero},    {37, kBranchToProcedure, none, kReturn},
+                                    {43, kLoadLong, kStack},       {47, kStoreLong, kStack}};
+  if (op > fixed.size()) {
+    for (const auto& choice : choices) {
+      if (choice.fits(word)) {
+        op = choice.token;
+        break;
+      }
+    }
+  }
+  uint32_t operation = codeOperation(op);
+  current_.opcode = static_cast<std::uint8_t>(operation);
+  if (operation && operation <= fixed.size()) {
+    const bool isFixed = codeExpected(word == fixed[operation - 1], hashOf({operation, 0xffff}));
+    // Leave register fields at their usual positions in a native instruction.
+    if (!isFixed) {
+      current_.units[--current_.count] = 0;
+    } else {
+      if (operation == 3) pointerBase_ = afterCall_;
+      if (operation == 4) pointerBase_ = address_;
+      return fixed[operation - 1];
+    }
+  }
+  FixedField known{0, operation};
+  if (operation >= choices[0].token && operation < kFirstBranch) {
+    for (const auto& choice : choices) {
+      if (choice.token != operation) continue;
+      if (codeExpected(choice.fits(word), hashOf({operation, 0xffff}))) known = choice;
+      current_.units[--current_.count] = 0;
+      break;
+    }
+  }
+  operation = known.operation;
+  current_.units[0] = static_cast<std::uint8_t>(operation);
+  const auto implicit = [&](uint32_t v) {
+    current_.units[current_.count++] = static_cast<std::uint8_t>(v);
+    return v;
+  };
+  const uint32_t function = known.function != 256 ? implicit(known.function) : codeFunction(word, operation);
   const uint64_t kind = hashOf({operation, function});
   // Knowing the base distinguishes stack spills, global references and
   // object fields before choosing the register that holds the data.
   if (baseFirst(operation)) {
-    const uint32_t b = codeRegister(kSecondRegister, field(word, 16, 5), operation, 0);
+    const uint32_t b = known.base != none ? implicit(known.base)
+                                          : codeRegister(kSecondRegister, field(word, 16, 5), operation, 0);
     const uint32_t a = codeRegister(kFirstRegister, field(word, 21, 5), kind, b);
     return operation << 26 | a << 21 | b << 16 | codeConstant(field(word, 0, 16), operation, a, b);
   }
-  const uint32_t a = codeRegister(kFirstRegister, field(word, 21, 5), operation, function);
+  const uint32_t a = known.first != none
+                         ? implicit(known.first)
+                         : codeRegister(kFirstRegister, field(word, 21, 5), operation, function);
   const uint32_t result = operation << 26 | a << 21;
   if (operation >= kFirstBranch) return result | codeBranch(field(word, 0, 21), operation, a);
 
@@ -204,9 +293,9 @@ uint32_t CodeCoder::codeOperation(uint32_t operation) {
   contexts_.add({values_[lastWritten_]});
   contexts_.add({p2.all, p1.operation});
   contexts_.add({p2.operation, past(3).operation, call});
-  contexts_.add({method_, std::min<std::size_t>(sinceStart_, 100)});
-  contexts_.add({method_, operations_[3]});
-  contexts_.add({method_ != 0, isCalled_, std::min<std::size_t>(sinceStart_, 30), p1.all});
+  contexts_.add({procedure_.method, std::min<std::size_t>(sinceStart_, 100)});
+  contexts_.add({procedure_.method, operations_[3]});
+  contexts_.add({procedure_.method != 0, isCalled_, std::min<std::size_t>(sinceStart_, 30), p1.all});
   const uint32_t raw = index() > 0 ? section_->words[index() - 1] : 0;
   const uint32_t prefix = raw >> 26 >= kFirstBranch ? raw >> 21 : raw >> 16;
   const bool padding = raw == kNoOperation1 || raw == kNoOperation2;
@@ -431,7 +520,7 @@ void CodeCoder::codeStart() {
 // link order is the one that belongs to the new procedure.
 void CodeCoder::codeProcedureSymbols() {
   auto& functions = section_->functions;
-  method_ = 0;
+  procedure_ = {};
   for (std::size_t count = 0;; ++count) {
     const auto isHere = [&](const CodeFunction& function) {
       return !function.isPlaced && function.address == address_;
@@ -466,7 +555,7 @@ void CodeCoder::codeProcedureSymbols() {
     CodeFunction& function = functions[nextFunction_++];
     function.address = address_;
     function.isPlaced = true;
-    method_ = function.method;
+    procedure_ = function;
   }
 }
 
@@ -507,6 +596,8 @@ std::size_t CodeCoder::codeOtherFunction(std::size_t number, bool wasSkipped) {
 void CodeCoder::beginProcedure() {
   registers_.reset();
   offsets_ = {};
+  stackSlots_ = {};
+  nextSlot_ = 0;
   recentOffsets_ = {};
   previousDelta_ = {};
   lastOffsetForRegister_ = {};

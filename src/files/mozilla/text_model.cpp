@@ -33,7 +33,7 @@ std::vector<text::Section> sections(const std::vector<File*>& files) {
 }  // namespace
 
 TextModel::TextModel(const History& history, const std::vector<File*>& files)
-    : FileModel(history), state_(history, sections(files), text::TextState::IdentifierMatch::kDisabled) {}
+    : FileModel(history), state_(history, sections(files), text::TextState::IdentifierMatch::kEnabled) {}
 
 std::size_t TextModel::setting() const {
   if (state_.kind() == TextKind::kMarkup)
@@ -51,6 +51,40 @@ void TextModel::next(std::uint8_t byte) {
       shortHash(code.current()), 2048 + shortHash(code.previous(1)), 4096 + shortHash(code.firstToken()),
       6144 + shortHash(code.nameOfBracket()) / 2, 7168 + static_cast<std::uint32_t>(setting())};
   bytes_.next(byte, hints);
+  // Look up continuations of both the entire token and its current
+  // component. For example, a capital letter can start a familiar word
+  // in an identifier that has never occurred before.
+  if (!spelling_.chances().empty()) spelling_.update(byte);
+  const auto cur = code.current(), prev = code.previous(1), prior = code.previous(2);
+  const auto first = code.firstToken(), second = code.previousFirstToken(), name = code.nameOfBracket();
+  const auto part = words_.part(0), old = words_.part(1);
+  const auto set = setting();
+  const auto tail = history_.lastBytes();
+  const std::array clues = {hashOf({0, cur}),
+                            hashOf({1, cur, prev}),
+                            hashOf({2, cur, prior}),
+                            hashOf({3, cur, prev, prior}),
+                            hashOf({4, cur, first}),
+                            hashOf({5, cur, second}),
+                            hashOf({6, cur, name}),
+                            hashOf({7, cur, state_.section()}),
+                            hashOf({8, cur, code.argument(), name}),
+                            hashOf({9, cur, code.shape() & 0xffffff}),
+                            hashOf({10, cur, set}),
+                            hashOf({11, cur, prev, state_.section()}),
+                            hashOf({12, part, old}),
+                            hashOf({13, part, set}),
+                            hashOf({14, part, prev}),
+                            hashOf({15, part}),
+                            hashOf({16, tail & 65535}),
+                            hashOf({17, tail & 0xffffffff}),
+                            hashOf({18, tail}),
+                            hashOf({19, tail & 65535, set}),
+                            hashOf({20, tail & 255, first}),
+                            hashOf({21, tail & 255, name}),
+                            hashOf({22, code.line()}),
+                            hashOf({23, cur, prev, prior, code.previous(3)})};
+  spelling_.begin(clues, bytes_.chances());
 }
 
 std::vector<Context> TextModel::contexts() const {

@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/hash.h"
+#include "core/model/activation.h"
 #include "core/model/float16.h"
 #include "core/team.h"
 #include "files/mozilla/field_scores.h"
@@ -16,11 +17,12 @@ namespace silpack::mozilla {
 
 // Learns which kinds of registers or offsets suit different instructions. A field asks for
 // certain properties and each candidate offers some. Both are vectors, and their
-// dot product contributes to the score.
-template <std::size_t count>
+// dot product contributes to the score. Registers use a larger hidden layer
+// on their sum instead, to model interactions among properties of a candidate.
+template <std::size_t count, bool nonlinear = false>
 class FieldMatch {
  private:
-  static constexpr std::size_t kFacts = 16;
+  static constexpr std::size_t kFacts = nonlinear ? 32 : 16;
 
  public:
   FieldMatch() {
@@ -40,6 +42,23 @@ class FieldMatch {
   /// Different threads can do different candidates.
   float offer(std::size_t r, const Features& facts) {
     offers_[r] = sum(facts, indices_[r], 1);
+    if constexpr (nonlinear) {
+      auto& x = offers_[r];
+      for (std::size_t i = 0; i < kSize; ++i) x[i] += request_[i];
+      Vector slope;
+      activate(x, slope);
+      // The first half of each pair adds to the score and the second
+      // subtracts. Retain the signed slopes for both sides of the sum.
+      Float16 sum = Float16::zero();
+      for (std::size_t i = 0; i < kSize; i += 32) {
+        sum = sum + (Float16::load(x.data() + i) - Float16::load(x.data() + i + 16));
+        for (std::size_t j = 0; j < 16; ++j) {
+          x[i + j] = slope[i + j];
+          x[i + 16 + j] = -slope[i + 16 + j];
+        }
+      }
+      return silpack::sum(sumOfQuarters(sum));
+    }
     return dotProduct(request_.data(), offers_[r].data(), kSize);
   }
 
@@ -56,15 +75,15 @@ class FieldMatch {
       scores.learnGroups(wrong, rate, shareOf(scores.kGroups, share, shares));
       learnFacts(wrong, change, shareOf(kFacts, share, shares, kGroup));
     });
-    rate_ = 0.0012f + 0.0038f / (1.0f + static_cast<float>(++lessons_) / 500000.0f);
+    rate_ = (nonlinear ? 0.0008f : 0.0012f) + 0.0038f / (1.0f + static_cast<float>(++lessons_) / 500000.0f);
   }
 
   /// Roughly how many nanoseconds an offer takes, and learning from one.
-  static constexpr std::size_t kTime = 120;
-  static constexpr std::size_t kLearnTime = 60;
+  static constexpr std::size_t kTime = nonlinear ? 300 : 120;
+  static constexpr std::size_t kLearnTime = nonlinear ? 180 : 60;
 
  private:
-  static constexpr std::size_t kSize = 2 * Float16::kSize;
+  static constexpr std::size_t kSize = (nonlinear ? 4 : 2) * Float16::kSize;
   // The facts come in groups with weights of their own, which different threads can change.
   static constexpr std::size_t kGroup = 4;
   static constexpr int kBits = 14;  // for each group
@@ -85,7 +104,8 @@ class FieldMatch {
   void learnFacts(std::span<const FieldError> wrong, const Vector& change, Range facts) {
     for (const auto [candidate, error] : wrong) {
       Vector step;
-      for (std::size_t i = 0; i < kSize; ++i) step[i] = error * request_[i];
+      for (std::size_t i = 0; i < kSize; ++i)
+        step[i] = error * (nonlinear ? offers_[candidate][i] : request_[i]);
       update(indices_[candidate], step, facts);
     }
     update(requestIndices_, change, facts);

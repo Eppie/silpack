@@ -1,6 +1,7 @@
 #include "files/mozilla/register_forecast.h"
 
 #include <algorithm>
+#include <bit>
 
 #include "core/hash.h"
 #include "files/mozilla/alpha.h"
@@ -85,6 +86,7 @@ uint32_t age(uint32_t clock, uint32_t stamp) {
 
 void RegisterForecast::reset() {
   registers_ = {};
+  currentWriters_ = writers_ = 0;
   roles_ = {};
   events_ = {};
   lastBranch_ = lastPair_ = priorOperation_ = blocks_ = 0;
@@ -121,6 +123,8 @@ void RegisterForecast::observe(uint32_t word) {
       roles_.lastRead = r;
     }
     if (!reg.firstUse) reg.firstUse = clock_;
+    if (role == kConditional) reg.tested = clock_;
+    if (baseFirst(op) && !readPosition && op != kLoadAddressHigh) reg.pointer = clock_;
     ++readPosition;
     inputs |= 1u << r;
     events_[r] |= readPosition;
@@ -140,6 +144,14 @@ void RegisterForecast::observe(uint32_t word) {
       if (r == 0 || group(r) == 1) roles_.pending |= 1u << r;
       events_[r] |= 3;
       Register& reg = registers_[r];
+      const bool move = role == kMove && a == kZero && b != kZero;
+      if (move && group(r) == 3) {
+        registers_[b].passed |= 1u << (r - kFirstArgument);
+        registers_[b].lastPass = clock_;
+      }
+      const bool incoming = move && group(b) == 3 && !registers_[b].written && !lastCall_;
+      currentWriters_ |= 1u << r;
+      writers_ |= 1u << r;
       reg = {.written = clock_,
              .writer = op,
              .writes = reg.writes + 1,
@@ -148,7 +160,10 @@ void RegisterForecast::observe(uint32_t word) {
              .inputs = inputs,
              .function = isInteger(op) ? field(word, 5, 7) : 0,
              .base = b,
-             .block = blocks_};
+             .block = blocks_,
+             .argument = incoming ? b
+                         : move   ? registers_[b].argument
+                                  : 0u};
       previousWrite_ = r;
       if (group(r) == 1) lastTemp_ = r;
       if (group(r) == 2) lastSaved_ = r;
@@ -176,6 +191,7 @@ void RegisterForecast::observe(uint32_t word) {
       lastCall_ = clock_;
       write(0);
       arguments_ = 0;
+      currentWriters_ = 0;
       nextArgument_ = kFirstArgument;
     }
   } else if (op >= kFirstBranch) {
@@ -196,9 +212,38 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
   const auto call = age(clock_, lastCall_);
   const auto start = std::min(clock_, 16u);
   const uint32_t argument = std::min(nextArgument_, 22u);
-  match_.ask({op, f.position, f.operation, f.function, f.first, f.second, dest, lastOperation_,
-              previousWrite_, argument, call, start, lastRead_, arguments_, hashOf({op, f.first}),
-              hashOf({op, lastOperation_})});
+  match_.ask({op,
+              f.position,
+              f.operation,
+              f.function,
+              f.first,
+              f.second,
+              dest,
+              lastOperation_,
+              previousWrite_,
+              argument,
+              call,
+              start,
+              lastRead_,
+              arguments_,
+              hashOf({op, f.first}),
+              hashOf({op, lastOperation_}),
+              roles_.recent(1),
+              roles_.recent(2),
+              roles_.branchAge,
+              roles_.operand,
+              roles_.bank,
+              roles_.lastRead,
+              roles_.inputs,
+              roles_.unrestored(),
+              roles_.pending,
+              lastPair_,
+              priorOperation_,
+              lastTemp_,
+              lastSaved_,
+              saved_,
+              roles_.origins[previousWrite_],
+              f.first < kCount ? roles_.origins[f.first] : 0u});
   // The allocator tends to reuse a temporary once its value has been
   // consumed. Estimate pressure from values with no use since the call.
   uint32_t pressure = 0, pending = 0;
@@ -226,6 +271,10 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
     }
     if (g == 2) next.savedRank += ((saved_ >> r) & 1) && !reg.uses;
   }
+  const auto temporaries = currentWriters_ & 0x03ff01feu;
+  const auto savedMask = writers_ & 0xfe00u;
+  const auto frontier = static_cast<uint32_t>(std::bit_width(temporaries));
+  const auto saveFrontier = static_cast<uint32_t>(std::bit_width(savedMask));
   const auto score = [&](uint32_t r) {
     const auto [unused, unseen, recent, savedRank] = earlier[r];
     const Register& reg = registers_[r];
@@ -251,9 +300,48 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
       pair = ((reg.inputs >> f.first) & 1u) | (((registers_[f.first].inputs >> r) & 1u) << 1);
     const auto event = events_[r] & 255;
     const auto neighbor = ((pending << 1) >> r) & 7;
-    const float interaction =
-        match_.offer(r, {r, g, w, a, uses, tied, fresh, reg.writer, reg.reader, live, saved, unused, next,
-                         r == argument, hashOf({reg.writer, w}), hashOf({g, free, uses})});
+    const auto history = (currentWriters_ >> r) & 1;
+    const auto origin = reg.argument;
+    const auto offset = (r - frontier) & 31;
+    const auto fromSaved = (r - saveFrontier) & 31;
+    const auto surroundings = ((currentWriters_ << 2) >> r) & 31;
+    const auto pass = age(clock_, reg.lastPass);
+    const auto pointer = age(clock_, reg.pointer);
+    const auto tested = age(clock_, reg.tested);
+    const auto use = hashOf({origin, reg.passed, reg.pointer > 0, reg.tested > 0});
+
+    const float interaction = match_.offer(r, {r,
+                                               g,
+                                               w,
+                                               a,
+                                               uses,
+                                               tied,
+                                               fresh,
+                                               reg.writer,
+                                               reg.reader,
+                                               live,
+                                               saved,
+                                               unused,
+                                               next,
+                                               r == argument,
+                                               hashOf({reg.writer, w}),
+                                               hashOf({g, free, uses}),
+                                               event,
+                                               firstUse,
+                                               reg.function,
+                                               reg.readerPosition,
+                                               block,
+                                               writeCount,
+                                               access,
+                                               use,
+                                               reg.base,
+                                               pair,
+                                               surroundings,
+                                               offset,
+                                               reg.passed,
+                                               savedRank,
+                                               roles_.origins[r],
+                                               (r - lastTemp_) & 31});
     scores_.score(r,
                   {hashOf({dest, r}),
                    hashOf({op, r}),
@@ -322,7 +410,23 @@ std::span<const float> RegisterForecast::forecast(const Field& f) {
                    hashOf({dest, g, pair, w}),
                    hashOf({op, r, lastPair_}),
                    hashOf({dest, r, w, block}),
-                   hashOf({dest, g, reg.base, uses})},
+                   hashOf({dest, g, reg.base, uses}),
+                   hashOf({op, origin, argument}),
+                   hashOf({op, origin, reg.passed}),
+                   hashOf({op, g, pointer, uses}),
+                   hashOf({op, g, tested}),
+                   hashOf({op, pass, reg.passed}),
+                   hashOf({dest, g, use}),
+                   hashOf({dest, g, surroundings}),
+                   hashOf({dest, g, offset, history, uses}),
+                   hashOf({dest, g, fromSaved, saved}),
+                   hashOf({op, g, offset, event}),
+                   hashOf({op, g, offset}),
+                   hashOf({op, g, surroundings}),
+                   hashOf({dest, g, history, free}),
+                   hashOf({dest, g, origin, f.first}),
+                   hashOf({dest, g, history, savedRank}),
+                   hashOf({op, g, offset, tied})},
                   interaction);
   };
   scores_.scoreAll(kCount, match_.kTime, score);

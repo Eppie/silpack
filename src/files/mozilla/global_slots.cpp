@@ -209,7 +209,7 @@ uint32_t CodeCoder::codeSlot(uint32_t value, uint32_t a) {
                                .last = all_[1],
                                .lastTwo = all_[2],
                                .lastThree = all_[3],
-                               .method = method_,
+                               .method = procedure_.method,
                                .previousOwner = slots_.lastOwner(),
                                .sinceStart = sinceStart_};
   const auto guesses = slots_.predict(load);
@@ -234,7 +234,7 @@ uint32_t CodeCoder::codeSlot(uint32_t value, uint32_t a) {
     contexts_.add({arguments_, recent[0]});
     contexts_.add({values_[17], arguments_, values_[16]});
     contexts_.add({values_[18], arguments_});
-    contexts_.add({method_, recent[0]});
+    contexts_.add({procedure_.method, recent[0]});
     contexts_.add({owner, arguments_});
     contexts_.add({sinceStart_ < 30 ? sinceStart_ : 30, frameSize_});
     contexts_.add({owner, recent[0], arguments_});

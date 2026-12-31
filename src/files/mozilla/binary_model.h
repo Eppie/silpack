@@ -8,6 +8,7 @@
 #include "core/file_model.h"
 #include "core/hash.h"
 #include "core/model/byte_network.h"
+#include "core/symbols/value_history.h"
 
 namespace silpack::mozilla {
 
@@ -19,8 +20,11 @@ class BinaryModel final : public FileModel {
   using FileModel::FileModel;
 
   int tableBits() const override { return 18; }
-  std::size_t byteForecasts() const override { return 1; }
-  std::span<const float> byteForecast(std::size_t) const override { return network_.chances(); }
+  std::size_t byteForecasts() const override { return 2; }
+  std::span<const float> byteForecast(std::size_t i) const override {
+    if (i && !values_.chances().empty()) return values_.chances();
+    return network_.chances();
+  }
 
   std::vector<Context> contexts() const override {
     std::vector<Context> result;
@@ -52,10 +56,27 @@ class BinaryModel final : public FileModel {
         7424 + static_cast<std::uint32_t>((bytes >> 24) & 255),
         7680 + static_cast<std::uint32_t>(history_.bytes().size() & 15)};
     network_.next(byte, hints);
+    // Compare the network with recent bytes in the same position of
+    // earlier array elements. An array may use elements several words wide.
+    if (!values_.chances().empty()) values_.update(byte);
+    std::array<std::uint64_t, 20> clues{};
+    const auto& data = history_.bytes();
+    std::size_t slot = 0;
+    for (unsigned stride : {1u, 2u, 4u, 8u, 16u}) {
+      const auto at = [&](unsigned i) {
+        return data.size() >= stride * i ? data[data.size() - stride * i] : 256u;
+      };
+      clues[slot++] = hashOf({stride, 0, at(1)});
+      clues[slot++] = hashOf({stride, 1, at(1), at(2)});
+      clues[slot++] = hashOf({stride, 2, at(1), at(2), at(3), at(4)});
+      clues[slot++] = hashOf({stride, 3, at(1), bytes & 65535});
+    }
+    values_.begin(clues, network_.chances());
   }
 
  private:
-  ByteNetwork network_{{.tokens = 8192, .cells = 32, .horizon = 64, .outputRate = 0.03f}};
+  ValueHistory values_;
+  ByteNetwork network_{{.tokens = 8192, .cells = 80, .horizon = 64, .outputRate = 0.018f}};
 };
 
 }  // namespace silpack::mozilla

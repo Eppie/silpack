@@ -14,10 +14,12 @@
 #include "core/progress.h"
 #include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
+#include "core/symbols/value_history.h"
 #include "files/mozilla/branches.h"
 #include "files/mozilla/field_match.h"
 #include "files/mozilla/field_scores.h"
 #include "files/mozilla/global_slots.h"
+#include "files/mozilla/instruction_guide.h"
 #include "files/mozilla/register_forecast.h"
 
 namespace silpack::mozilla {
@@ -27,7 +29,10 @@ struct CodeFunction {
   std::uint64_t method = 0;  // a hash of the name without the class
   std::uint64_t owner = 0;   // the same for the class
   std::uint64_t address = 0;
-  bool isPlaced = false;  // whether the code told where it is
+  std::uint64_t signature = 0;  // hash of the parameter types
+  std::uint64_t family = 0;     // first few letters, e.g. Get or Set
+  std::uint64_t arity = 0;      // estimated number of arguments
+  bool isPlaced = false;        // whether the code told where it is
 };
 
 // The machine code of one library, and what is known about its surroundings.
@@ -91,6 +96,7 @@ class CodeCoder {
   struct Past {
     std::array<std::uint8_t, kMaxUnits> units{};
     std::size_t count = 0;
+    std::uint8_t opcode = 0;
     std::uint8_t isLabel = 0;     // whether an earlier branch leads here
     std::uint8_t resolved = 0;    // the first of these branches
     std::uint64_t operation = 0;  // hash of what it does, without its registers and constants
@@ -166,6 +172,8 @@ class CodeCoder {
   SymbolCoder& coder_;
   std::array<std::optional<BlendedSymbolModel>, kUnits> models_;
   Contexts contexts_;
+  std::array<ValueHistory, kUnits> valueMemory_;
+  std::span<const float> forecastFromHistory(Unit unit, std::span<const float> base);
 
   void addRoleContexts();
   std::array<std::size_t, 5> unitAspects(std::span<const Hint> hints) const;
@@ -176,16 +184,16 @@ class CodeCoder {
   std::span<const float> forecast(Unit unit);
   static constexpr std::uint32_t kValues = 256;
   static constexpr std::uint32_t kFactValues = 2048;
-  static constexpr std::uint32_t kTokens = kUnits * (kValues + 1) + 16 * kFactValues;
+  static constexpr std::uint32_t kTokens = kUnits * (kValues + 1) + 24 * kFactValues;
   SequenceNetwork network_{
-      {.tokens = kTokens, .cells = 32, .horizon = 64, .rate = 0.002f, .outputRate = 0.025f}};
+      {.tokens = kTokens, .cells = 64, .horizon = 64, .rate = 0.002f, .outputRate = 0.018f}};
   std::array<std::size_t, kUnits> outputs_{};
   std::vector<std::uint32_t> tokens_;
 
   // This network sees entire instructions, so the same number of steps covers
   // several times as much code.
   SequenceNetwork operationNetwork_{
-      {.tokens = 49152, .cells = 48, .horizon = 48, .rate = 0.002f, .outputRate = 0.02f}};
+      {.tokens = 49152, .cells = 128, .horizon = 48, .rate = 0.002f, .outputRate = 0.011f}};
   std::size_t operationOutput_ = operationNetwork_.addOutput(64);
   std::array<std::uint64_t, 56> operationClues() const;
   std::span<const float> forecastOperation();
@@ -199,12 +207,21 @@ class CodeCoder {
   std::array<std::uint32_t, kRegisters> lastOffsetForRegister_{};
   std::array<std::uint32_t, kRegisters> previousDelta_{};
   std::array<Offset, 1024> offsets_{};
-  FieldScores<64, 44> offsetScores_;
-  FieldMatch<64> offsetMatch_;
+  // Stack slots have a lifetime within one procedure. Keep them separate
+  // from object accesses at the same displacement.
+  struct Slot {
+    Offset access;
+    std::uint32_t count = 0, store = 0, load = 0, address = 0;
+  };
+  std::array<Slot, 256> stackSlots_{};
+  std::uint32_t nextSlot_ = 0;
+  FieldScores<64, 68> offsetScores_;
+  FieldMatch<64, true> offsetMatch_;
   std::span<const float> forecastOffset();
   void learnOffset(std::uint32_t value);
 
   GlobalSlots slots_;
+  InstructionGuide guide_{kUnits};
   CodeSection* section_ = nullptr;
   std::uint64_t address_ = 0;  // of the current instruction
 
@@ -224,7 +241,7 @@ class CodeCoder {
   std::uint64_t functionChoices_ = 0;
   std::uint32_t lastRank_ = 0;
   std::size_t previousLength_ = 0;  // of the last procedure, in instructions
-  std::uint64_t method_ = 0;        // of the current procedure, or 0
+  CodeFunction procedure_;          // The symbol for the current procedure, if known.
 
   CallTargets calls_;
   std::uint64_t recentRanks_ = 0;

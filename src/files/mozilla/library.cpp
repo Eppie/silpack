@@ -34,8 +34,30 @@ CodeFunction describe(std::string_view name) {
   std::size_t length = 0;
   const auto digits = std::from_chars(rest.data(), rest.data() + rest.size(), length);
   const auto start = static_cast<std::size_t>(digits.ptr - rest.data());
-  if (digits.ec == std::errc() && start + length <= rest.size())
+  if (digits.ec == std::errc() && length <= rest.size() - start)
     function.owner = hashText(rest.substr(start, length));
+  // After the class comes the parameter list, often shared between
+  // different classes implementing the same interface.
+  const auto tail = length <= rest.size() - start ? rest.substr(start + length) : std::string_view();
+  function.signature = hashText(tail);
+  function.family = hashText(name.substr(0, std::min(end, std::size_t{3})));
+  // Estimate the number of incoming arguments. Count the receiver,
+  // primitive types and length-prefixed names, ignoring modifiers.
+  std::size_t arity = function.owner ? 1 : 0;
+  for (std::size_t i = 0; i < tail.size(); ++i) {
+    char c = tail[i];
+    if (c >= '0' && c <= '9') {
+      std::size_t count = 0;
+      const auto number = std::from_chars(tail.data() + i, tail.data() + tail.size(), count);
+      if (number.ec != std::errc() ||
+          count > static_cast<std::size_t>(tail.data() + tail.size() - number.ptr))
+        break;
+      i = static_cast<std::size_t>(number.ptr - tail.data()) + count - 1;
+      ++arity;
+    } else if (c >= 'a' && c <= 'z' && (c != 'v' || i > 1))
+      ++arity;
+  }
+  function.arity = std::min<std::size_t>(arity, 7);
   return function;
 }
 

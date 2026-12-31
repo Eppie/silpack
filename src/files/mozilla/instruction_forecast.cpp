@@ -31,6 +31,14 @@ void CodeCoder::addRoleContexts() {
   contexts_.add({role, label, age, place, r.bank});
   contexts_.add({hashOf({current_.units[0], a, b}), r.pending, arguments_, r.inputs});
   contexts_.add({role, r.saved, frameSize_, arguments_});
+  contexts_.add({role, r.bank, r.operand});
+  contexts_.add({role, age, r.pending, r.lastRead});
+  contexts_.add({role, r.pending, place, arguments_, a, b});
+  contexts_.add({role, place, base, data, arguments_});
+  contexts_.add({r.inputs, r.pending, r.bank, a});
+  contexts_.add({r.unrestored(), r.lastRead, age, a, b});
+  contexts_.add({a, b, role, r.lastRead, arguments_});
+  contexts_.add({r.recent(4), a, b});
 }
 
 std::array<std::size_t, 5> CodeCoder::unitAspects(std::span<const Hint> hints) const {
@@ -133,8 +141,45 @@ std::span<const float> CodeCoder::forecastOffset() {
   const auto lastOp = past(1).units[0], secondOp = past(2).units[0];
   const auto parentAge = std::min<uint64_t>(32, sinceStart_ + 1 - parent.clock);
   const auto opGroup = hashOf({stack, memory, store});
-  offsetMatch_.ask({op, a, b, family, stack, frameSize_, high, interval, previous, start, arguments_, kind,
-                    past(1).operation, past(1).registers, base, slots_.recent()[0]});
+  const auto& roles = registers_.roles();
+  const auto phase = hashOf({roles.called, roles.restored > 0, roles.branchAge});
+  const auto slotAt = [&](uint32_t displacement) -> const Slot& {
+    static const Slot none;
+    const auto& slot = stackSlots_[(displacement / 4) & 255];
+    return slot.access.offset == displacement ? slot : none;
+  };
+  offsetMatch_.ask({op,
+                    a,
+                    b,
+                    family,
+                    stack,
+                    frameSize_,
+                    high,
+                    interval,
+                    previous,
+                    start,
+                    arguments_,
+                    kind,
+                    past(1).operation,
+                    past(1).registers,
+                    base,
+                    slots_.recent()[0],
+                    lastOp,
+                    secondOp,
+                    parent.op,
+                    parent.offset,
+                    reg.op,
+                    reg.offset,
+                    roles.recent(1),
+                    roles.recent(2),
+                    roles.unrestored(),
+                    roles.inputs,
+                    roles.pending,
+                    roles.branchAge,
+                    roles.origins[a],
+                    roles.origins[b],
+                    procedure_.arity,
+                    phase});
   const auto score = [&](uint32_t i) {
     const uint32_t offset = high | i * 4;
     const uint32_t delta = (offset - previous) & 0xFFFF;
@@ -143,16 +188,60 @@ std::span<const float> CodeCoder::forecastOffset() {
     const uint32_t relative = stack && fromEnd <= 128 ? fromEnd : 129;
     const uint32_t frame = (offset < frameSize_) + 2u * (offset == frameSize_);
     const uint32_t align = offset & 15;
-    const Offset& place = offsets_[(offset / 4) & 1023];
+    const auto& slot = slotAt(offset);
+    const Offset& place = stack ? slot.access : offsets_[(offset / 4) & 1023];
     const bool seen = place.base == base && place.offset == offset && place.clock != 0;
     const uint32_t age = seen ? std::min(static_cast<uint32_t>(sinceStart_) + 1 - place.clock, 32u) : 33;
     const uint32_t writer = seen ? place.op : 0;
     const auto byReg = (offset - reg.offset) & 0xFFFF;
     const auto regNear = byReg <= 64 || byReg >= 0x10000 - 64 ? byReg : 65;
-    const float interaction = offsetMatch_.offer(
-        i, {i, near, relative, align, frame, age, writer, seen, seen ? place.reg : 32, offset == savedAt_[a],
-            hashOf({near, seen}), hashOf({relative, seen}), hashOf({near, age}), seen && place.reg == a,
-            offset == 0, static_cast<uint32_t>(std::bit_width(offset))});
+    const auto& below = slotAt(offset - 8);
+    const auto& above = slotAt(offset + 8);
+    const uint32_t adjacent = (below.count > 0) + 2u * (above.count > 0);
+    const auto ageOf = [&](uint32_t stamp) {
+      return stamp == 0
+                 ? 0u
+                 : static_cast<uint32_t>(std::bit_width(static_cast<uint32_t>(sinceStart_) + 1 - stamp));
+    };
+    const uint32_t count = static_cast<uint32_t>(std::bit_width(slot.count));
+    const auto stored = ageOf(slot.store), loaded = ageOf(slot.load), addressed = ageOf(slot.address);
+    const auto neighbors = hashOf({adjacent, below.access.op, above.access.op});
+    const auto gap = offset - nextSlot_;
+    const auto next = gap + 16 <= 32 ? gap : 17;
+    const bool same = place.reg == a;
+    const auto used = hashOf({stored > 0, loaded > 0, addressed > 0});
+    const float interaction = offsetMatch_.offer(i, {i,
+                                                     near,
+                                                     relative,
+                                                     align,
+                                                     frame,
+                                                     age,
+                                                     writer,
+                                                     seen,
+                                                     seen ? place.reg : 32,
+                                                     offset == savedAt_[a],
+                                                     hashOf({near, seen}),
+                                                     hashOf({relative, seen}),
+                                                     hashOf({near, age}),
+                                                     seen && place.reg == a,
+                                                     offset == 0,
+                                                     static_cast<uint32_t>(std::bit_width(offset)),
+                                                     near,
+                                                     regNear,
+                                                     align,
+                                                     next,
+                                                     count,
+                                                     adjacent,
+                                                     neighbors,
+                                                     stored,
+                                                     loaded,
+                                                     addressed,
+                                                     used,
+                                                     ageOf(below.access.clock),
+                                                     ageOf(above.access.clock),
+                                                     hashOf({writer, age}),
+                                                     hashOf({adjacent, seen, frame}),
+                                                     hashOf({relative, adjacent})});
     offsetScores_.score(i,
                         {hashOf({op, offset}),
                          hashOf({kind, offset}),
@@ -196,8 +285,32 @@ std::span<const float> CodeCoder::forecastOffset() {
                          hashOf({family, offset, lastOp, b}),
                          hashOf({family, offset, arguments_}),
                          hashOf({family, offset, base, a}),
-                         hashOf({family, offset, method_}),
-                         hashOf({family, offset, previousDelta_[b]})},
+                         hashOf({family, offset, procedure_.method}),
+                         hashOf({family, offset, previousDelta_[b]}),
+                         hashOf({family, adjacent, count, align}),
+                         hashOf({family, neighbors, align}),
+                         hashOf({family, adjacent, frame, near}),
+                         hashOf({family, next, frame, align}),
+                         hashOf({family, next, a}),
+                         hashOf({family, count, relative}),
+                         hashOf({family, used, near}),
+                         hashOf({family, used, a}),
+                         hashOf({family, stored, loaded, addressed}),
+                         hashOf({family, count, writer, same}),
+                         hashOf({family, ageOf(below.access.clock), age}),
+                         hashOf({family, ageOf(above.access.clock), age}),
+                         hashOf({family, addressed, age, same}),
+                         hashOf({family, slot.access.reg, a, writer}),
+                         hashOf({family, adjacent, a, seen}),
+                         hashOf({family, writer, near, align}),
+                         hashOf({family, phase, near}),
+                         hashOf({family, relative, near}),
+                         hashOf({family, relative, lastOp}),
+                         hashOf({family, regNear, a}),
+                         hashOf({family, offset, roles.origins[b]}),
+                         hashOf({family, offset, procedure_.owner}),
+                         hashOf({family, offset, procedure_.family, a}),
+                         hashOf({family, offset, base, procedure_.owner})},
                         interaction);
   };
   offsetScores_.scoreAll(64, offsetMatch_.kTime, score);
@@ -212,6 +325,19 @@ void CodeCoder::learnOffset(uint32_t value) {
   const uint32_t base = current_.units[1], data = current_.units[2];
   Offset& record = offsets_[(offset / 4) & 1023];
   record = {values_[base], offset, static_cast<uint32_t>(sinceStart_ + 1), current_.units[0], data};
+  if (base == kStack) {
+    Slot& slot = stackSlots_[(offset / 4) & 255];
+    if (slot.access.offset != offset) slot = {};
+    ++slot.count;
+    slot.access = record;
+    if (record.op == kLoadAddress)
+      slot.address = record.clock;
+    else if (record.op >= kStoreLong)
+      slot.store = record.clock;
+    else
+      slot.load = record.clock;
+    if (offset < frameSize_) nextSlot_ = std::max(nextSlot_, offset + 8);
+  }
   previousDelta_[base] = (offset - lastConstant_[base]) & 0xFFFF;
   recentOffsets_[data] = record;
   lastOffsetForRegister_[base] = offset;
@@ -288,6 +414,48 @@ std::array<uint64_t, 56> CodeCoder::operationClues() const {
           hashOf({place, age})};
 }
 
+// Estimate the chance of each complete value before predicting its bits.
+// The method name and parameter types can identify a similar implementation
+// in a different class, even before there is much matching code.
+std::span<const float> CodeCoder::forecastFromHistory(Unit unit, std::span<const float> base) {
+  const auto contexts = contexts_.values();
+  std::array<uint64_t, 48 + 20> clues;
+  for (std::size_t i = 0; i < contexts.size(); ++i) clues[i] = hashOf({i, contexts[i].value_or(0)});
+  std::size_t count = contexts.size();
+  const uint64_t prefix =
+      hashOf({current_.units[0], current_.units[1], current_.units[2], current_.units[3]});
+  const auto add = [&](std::initializer_list<uint64_t> data) {
+    clues[count] = hashOf({count, hashOf(data), prefix});
+    ++count;
+  };
+  const auto& r = registers_.roles();
+  const auto order = r.recent(3);
+  const auto slot = slots_.recent()[0];
+  const auto at = std::min<std::size_t>(sinceStart_, 100);
+  add({procedure_.signature, procedure_.family, at});
+  add({procedure_.signature, procedure_.owner, at});
+  add({procedure_.signature, order, at});
+  add({procedure_.method, at});
+  add({procedure_.method, order});
+  add({procedure_.owner, order});
+  add({procedure_.owner, values_[current_.units[1] & 31]});
+  add({procedure_.family, at, order});
+  add({procedure_.family, order});
+  add({procedure_.arity, order, r.inputs});
+  add({procedure_.arity, r.inputs, at, r.recent(1)});
+  add({slot, order});
+  add({slot, arguments_, r.recent(1)});
+  add({slot, sinceCall_});
+  add({slot, at});
+  add({order, frameSize_, at});
+  add({order, r.pending, arguments_});
+  add({order, r.unrestored(), at});
+  add({at, arguments_, r.inputs, frameSize_});
+  add({at, frameSize_, lastWritten_});
+  valueMemory_[unit].begin(std::span(clues).first(count), base);
+  return valueMemory_[unit].chances();
+}
+
 std::span<const float> CodeCoder::forecastOperation() {
   const Past& p = past(1);
   const auto& r = registers_.roles();
@@ -327,6 +495,7 @@ std::span<const float> CodeCoder::forecastOperation() {
 std::span<const float> CodeCoder::forecast(Unit unit) {
   tokens_.push_back(kUnits * kValues + static_cast<uint32_t>(unit));
   const auto opcode = current_.units[0];
+  const auto& role = registers_.roles();
   const std::initializer_list<uint64_t> facts = {opcode,
                                                  current_.units[1],
                                                  current_.units[2],
@@ -342,7 +511,15 @@ std::span<const float> CodeCoder::forecast(Unit unit) {
                                                  std::min<std::size_t>(sinceStart_, 40),
                                                  std::min<std::size_t>(sinceCall_, 16),
                                                  std::min<std::size_t>(pending_.size(), 8),
-                                                 address_ / 4 % 4};
+                                                 address_ / 4 % 4,
+                                                 role.recent(1),
+                                                 role.operand,
+                                                 role.pending,
+                                                 role.inputs,
+                                                 role.unrestored(),
+                                                 role.lastRead,
+                                                 role.branchAge,
+                                                 current_.isLabel};
   uint32_t start = kUnits * (kValues + 1);
   for (const uint64_t fact : facts) {
     tokens_.push_back(start + static_cast<uint32_t>(hashOf({fact, start}) % kFactValues));

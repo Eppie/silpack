@@ -6,6 +6,7 @@
 
 #include "core/file_model.h"
 #include "core/model/byte_network.h"
+#include "core/symbols/value_history.h"
 #include "core/text/text_state.h"
 #include "files/mozilla/identifier_forecast.h"
 #include "files/mozilla/package.h"
@@ -23,11 +24,13 @@ class TextModel final : public FileModel {
   std::vector<Context> refinerContexts() const override;
   std::vector<Aspect> aspects() const override;
   std::vector<Aspect> mainAspects() const override;
+  bool calibrate() const override { return true; }
   std::size_t tableWays() const override { return 8; }
   LearningRates learningRates() const override;
   std::uint64_t currentUnit() const override { return state_.code().current(); }
-  std::size_t byteForecasts() const override { return 2; }
+  std::size_t byteForecasts() const override { return 3; }
   std::span<const float> byteForecast(std::size_t i) const override {
+    if (i == 2) return spelling_.chances().empty() ? bytes_.chances() : spelling_.chances();
     return i ? words_.chances() : bytes_.chances();
   }
 
@@ -35,7 +38,8 @@ class TextModel final : public FileModel {
   std::size_t setting() const;
   text::TextState state_;
   IdentifierForecast words_;
-  ByteNetwork bytes_{{.tokens = 8192, .cells = 64, .horizon = 64, .outputRate = 0.035f}};
+  ValueHistory spelling_;
+  ByteNetwork bytes_{{.tokens = 8192, .cells = 128, .horizon = 64, .outputRate = 0.017f}};
 };
 
 }  // namespace silpack::mozilla

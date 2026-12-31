@@ -58,6 +58,10 @@ class RegisterForecast {
     std::uint32_t writes = 0, previousWrite = 0, previousReader = 0, inputs = 0;
     std::uint32_t function = 0, base = 0, readerPosition = 0;
     std::uint32_t firstUse = 0, block = 0;
+    // The argument register whose value was preserved in this register,
+    // and which argument registers have received it since.
+    std::uint32_t argument = 0, passed = 0, pointer = 0, tested = 0;
+    std::uint32_t lastPass = 0;
   };
   // Two bits per instruction. Values 1 and 2 are the first and second
   // reads and 3 marks a write or both reads.
@@ -68,8 +72,9 @@ class RegisterForecast {
   std::uint32_t lastCall_ = 0;
   std::uint32_t lastOperation_ = 0;
   std::uint32_t previousWrite_ = 0;
-  FieldScores<kCount, 68> scores_;
-  FieldMatch<kCount> match_;
+  std::uint32_t currentWriters_ = 0, writers_ = 0;
+  FieldScores<kCount, 84> scores_;
+  FieldMatch<kCount, true> match_;
   Roles roles_;
   std::uint32_t lastRead_ = 0;
   std::uint32_t lastTemp_ = 0;

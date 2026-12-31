@@ -247,7 +247,7 @@ std::optional<uint32_t> CodeCoder::codeCall(uint32_t distance) {
   contexts_.add({arguments_, std::min<std::size_t>(sinceCall_, 12)});
   contexts_.add({all_[2]});
   contexts_.add({calls_.coming(), std::min<std::size_t>(calls_.called(), 20)});
-  contexts_.add({method_ != 0, recentRanks_ & 0xFF});
+  contexts_.add({procedure_.method != 0, recentRanks_ & 0xFF});
   call.choice = codeUnit(kCallee, call.choice, hints);
   recentRanks_ = recentRanks_ << 8 | call.choice;
   if (call.choice == CallTargets::kElsewhere) return std::nullopt;

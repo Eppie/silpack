@@ -147,11 +147,11 @@ bool sambaScope() {
 
 constexpr std::string_view kRenamed = "p = make(); test(p); q = make(); test(";
 
-// Mozilla shares Samba's token contexts but uses the unmodified token history,
-// even where the Samba predictor recognizes a renamed identifier.
-bool mozillaTokenHistory() {
+// Check the token history before a match and the name substitution once the pattern repeats.
+bool mozillaTokenHistory(bool repeat) {
   using namespace silpack;
-  mozilla::File file{"example.js", mozilla::Kind::kText, Bytes(kRenamed.begin(), kRenamed.end())};
+  const auto sample = repeat ? kRenamed : kRenamed.substr(0, kRenamed.find('(') + 1);
+  mozilla::File file{"example.js", mozilla::Kind::kText, Bytes(sample.begin(), sample.end())};
   History history;
   mozilla::TextModel script(history, {&file});
   text::TextState source(history, {{file.contents.size(), text::TextKind::kCode}},
@@ -161,7 +161,8 @@ bool mozillaTokenHistory() {
     source.next(byte);
     script.next(byte);
   }
-  if (!source.tokenMatch().hasGuess() || source.tokenMatch().guess(history.bytes()) != 'q') return false;
+  const auto& match = source.tokenMatch();
+  if (match.hasGuess() != repeat || (repeat && match.guess(history.bytes()) != 'q')) return false;
   const auto& code = source.code();
   auto seven = hashOf({code.current(), 1});
   for (std::size_t age = 1; age <= 7; ++age) seven = hashOf({seven, code.previous(age)});
@@ -169,8 +170,10 @@ bool mozillaTokenHistory() {
   const auto contexts = script.contexts();
   const auto item = std::ranges::find(contexts, "matching code", &Context::name);
   const auto previous = std::ranges::find(contexts, "matching code, last byte", &Context::name);
-  return item != contexts.end() && previous != contexts.end() && item->value() == hashOf({seven, 0}) &&
-         previous->value() == hashOf({gap, 0});
+  if (item == contexts.end() || previous == contexts.end()) return false;
+  const auto key = repeat ? hashOf({'q', match.quality(), match.relation(), code.insideToken(), 31}) : seven;
+  const auto recent = repeat ? hashOf({'q', '(', match.quality() / 2, 7}) : gap;
+  return item->value() == hashOf({key, 0}) && previous->value() == hashOf({recent, 0});
 }
 
 bool sambaTokenMatch() {
@@ -204,7 +207,8 @@ void testText(Suite& suite) {
   suite.check(sambaHeaders(), "Samba generated headers, configure changes and literal markers");
   suite.check(sambaWordMemory(), "Samba words from comments reused in identifiers");
   suite.check(sambaScope(), "Samba in-scope locals, arguments and fields");
-  suite.check(mozillaTokenHistory(), "Mozilla scripts retain token history across renamed identifiers");
+  suite.check(mozillaTokenHistory(false), "Mozilla script contexts fall back to token history");
+  suite.check(mozillaTokenHistory(true), "Mozilla script contexts predict renamed identifiers");
   suite.check(sambaTokenMatch(), "Samba code with renamed variables");
   suite.check(pdfEscapes(), "PDF move escape followed by any byte");
 }
