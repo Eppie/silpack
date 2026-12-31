@@ -5,11 +5,11 @@
 #include <future>
 #include <optional>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 
 #include "core/hash.h"
 #include "core/little_endian.h"
+#include "core/map.h"
 #include "core/parallel.h"
 #include "files/mozilla/alpha.h"
 #include "files/mozilla/ecoff_record_coder.h"
@@ -131,10 +131,10 @@ class DynamicSymbolTableCoder {
   GuessedNumber sizes_{{.guesses = 3, .contexts = 3}};
   GuessedNumber values_{{.guesses = 6, .contexts = 4}};
   GuessedNumber distances_{{.guesses = 1, .contexts = 2}};
-  std::unordered_map<uint64_t, Known> known_;
-  std::unordered_map<uint64_t, uint64_t> kindOf_;  // by the start of the name
-  std::unordered_map<uint64_t, uint64_t> ends_;
-  std::unordered_map<uint32_t, uint32_t> unusedNext_;
+  HashMap<uint64_t, Known> known_;
+  HashMap<uint64_t, uint64_t> kindOf_;  // by the start of the name
+  HashMap<uint64_t, uint64_t> ends_;
+  HashMap<uint32_t, uint32_t> unusedNext_;
   uint32_t unused_ = 0;
   Symbol previous_;
 };
@@ -282,7 +282,7 @@ class GotCoder {
   SymbolCoder& coder_;
   static constexpr uint32_t kCommon = 0xFFF2;  // for symbols that do not have a place yet
 
-  static std::optional<uint64_t> find(const std::unordered_map<uint32_t, uint64_t>& values, uint32_t name) {
+  static std::optional<uint64_t> find(const HashMap<uint32_t, uint64_t>& values, uint32_t name) {
     const auto found = values.find(name);
     return found == values.end() ? std::nullopt : std::optional(found->second);
   }
@@ -290,8 +290,8 @@ class GotCoder {
   GuessedNumber named_{{.guesses = 4, .contexts = 3}};
   GuessedNumber unnamed_{{.guesses = 3, .contexts = 1}};
   GuessedNumber distances_{{.guesses = 1, .contexts = 1}};
-  std::unordered_map<uint32_t, uint64_t> values_;       // by name, from earlier tables
-  std::unordered_map<uint32_t, uint64_t> definitions_;  // by name, from the first library with it
+  HashMap<uint32_t, uint64_t> values_;       // by name, from earlier tables
+  HashMap<uint32_t, uint64_t> definitions_;  // by name, from the first library with it
   uint32_t wasOwn_ = 0;  // for the latest slots: whether the library itself has the symbol
 };
 

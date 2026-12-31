@@ -6,10 +6,10 @@
 #include <initializer_list>
 #include <optional>
 #include <span>
-#include <unordered_map>
 
 #include "core/array.h"
 #include "core/hash.h"
+#include "core/map.h"
 #include "core/model/gru_predictor.h"
 #include "core/progress.h"
 #include "core/symbols/context_mixing_symbol_model.h"
@@ -260,7 +260,7 @@ class AlphaInstructionCoder {
 
   std::array<std::uint64_t, kRegisters> values_{};        // hash of how the contents came about
   std::array<std::uint32_t, kRegisters> lastConstant_{};  // the last one used with the register
-  std::unordered_map<std::uint32_t, std::uint64_t> stack_;
+  HashMap<std::uint32_t, std::uint64_t> stack_;
   bool calleeIsKnown_ = false;  // whether the procedure register comes from a global slot
   std::uint32_t frameSize_ = 0;
   std::size_t sinceStart_ = 0;  // instructions since the start of the procedure

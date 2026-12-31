@@ -7,9 +7,9 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/symbols/symbol_coder.h"
 
 namespace silpack::mozilla {
@@ -35,7 +35,7 @@ class NameOrder {
   };
   using Scores = std::array<double, kGuesses + 1>;
   std::array<Scores, kNoFamily> learned_{};
-  std::unordered_map<std::string, Owner> owners_;
+  HashMap<std::string, Owner> owners_;
   // Map elements stay at the same addresses when the map grows.
   std::array<Array<Owner*>, kOrders> orders_;
   std::array<std::array<std::size_t, kOrders>, kNoFamily> cursors_{};

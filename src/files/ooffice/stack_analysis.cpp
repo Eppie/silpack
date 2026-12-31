@@ -103,7 +103,8 @@ void StackAnalysis::equate(const Depth& a, const Depth& b) {
 }
 
 void StackAnalysis::countVotes(int needed) {
-  for (const auto& [place, votes] : votes_) {
+  votes_.forEach([&](const auto& item) {
+    const auto& [place, votes] = item;
     int most = 0, all = 0, winner = 0;
     for (const auto& [value, count] : votes) {
       all += count;
@@ -114,7 +115,7 @@ void StackAnalysis::countVotes(int needed) {
     }
     const bool isClear = all >= needed && most * 3 >= all * 2;
     if (isClear || (popped_.contains(place) && most * 2 > all)) popped_[place] = winner;
-  }
+  });
   votes_.clear();
 }
 

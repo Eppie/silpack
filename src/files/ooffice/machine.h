@@ -2,9 +2,9 @@
 
 #include <array>
 #include <cstdint>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/x86/instruction.h"
 
 namespace silpack::ooffice {
@@ -156,7 +156,7 @@ class Machine {
   std::int32_t depth_ = 0;
   std::int32_t frameDepth_ = 0;
   std::int32_t framePointer_ = -1;
-  std::unordered_map<std::int32_t, Identity> contents_;
+  HashMap<std::int32_t, Identity> contents_;
   Array<Register> saved_;
   int pushes_ = 0;
   bool isInProlog_ = true;

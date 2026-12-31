@@ -4,10 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <unordered_map>
 #include <utility>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/field_compatibility_model.h"
@@ -41,7 +41,7 @@ class PalettePixelCoder {
     std::uint32_t color = 0;
     std::uint32_t timesRight = 0;
   };
-  std::array<std::unordered_map<std::uint64_t, Memory>, kMemories> memories_;
+  std::array<HashMap<std::uint64_t, Memory>, kMemories> memories_;
 };
 
 }  // namespace silpack::mozilla

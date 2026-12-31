@@ -3,9 +3,9 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "files/ooffice/x86_instruction_state.h"
 
 namespace silpack::ooffice {
@@ -47,9 +47,9 @@ class CallMemory {
 
   const X86InstructionState& state_;
   Array<Usage> usages_;
-  Array<Id> recent_;                               // latest last, each once
-  std::unordered_map<Id, Successors> successors_;  // of each function: what was called next
-  Successors next_{};                              // of the last call
+  Array<Id> recent_;                    // latest last, each once
+  HashMap<Id, Successors> successors_;  // of each function: what was called next
+  Successors next_{};                   // of the last call
   std::uint32_t round_ = 0;
   Array<Id> candidates_;
   Array<std::uint64_t> features_;

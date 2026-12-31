@@ -3,9 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cstdint>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "files/ooffice/accessed_places.h"
 #include "files/ooffice/code_history.h"
 #include "files/ooffice/function_table.h"
@@ -105,9 +105,9 @@ class X86InstructionState {
  private:
   std::uint64_t canonicalForm() const;
 
-  std::unordered_map<Machine::Identity, std::uint32_t> lastMethods_;
-  std::unordered_map<Machine::Identity, std::uint64_t> lastDisplacements_;
-  std::unordered_map<Machine::Identity, AccessedPlaces> fields_;
+  HashMap<Machine::Identity, std::uint32_t> lastMethods_;
+  HashMap<Machine::Identity, std::uint64_t> lastDisplacements_;
+  HashMap<Machine::Identity, AccessedPlaces> fields_;
   Machine::Snapshot beforeSwitch_;
   bool isInSwitch_ = false;
   bool hasLeftFunction_ = false;  // by the last instruction

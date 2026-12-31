@@ -4,9 +4,9 @@
 #include <bit>
 #include <cstdint>
 #include <limits>
-#include <unordered_map>
 
 #include "core/input/english_words.h"
+#include "core/map.h"
 
 namespace silpack::webster {
 
@@ -51,9 +51,10 @@ class WordRoles {
     groups_ = other.groups_;
     words_ = other.words_;
     previous_ = nullptr;
-    for (const auto& [hash, word] : other.words_) {
+    other.words_.forEach([&](const auto& item) {
+      const auto& [hash, word] = item;
       if (&word == other.previous_) previous_ = &words_.at(hash);
-    }
+    });
     next_ = other.next_;
     latest_ = other.latest_;
   }
@@ -79,7 +80,7 @@ class WordRoles {
     std::size_t role = 0;
   };
   std::array<Group, kGroups> groups_{};
-  std::unordered_map<std::uint64_t, Word> words_;
+  HashMap<std::uint64_t, Word> words_;
   Word* previous_ = nullptr;
   std::size_t next_ = kGroups;
   std::uint64_t latest_ = 0;

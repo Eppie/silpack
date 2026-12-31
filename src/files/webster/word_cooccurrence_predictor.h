@@ -4,9 +4,9 @@
 #include <cstdint>
 #include <span>
 #include <string>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "files/webster/entry_state.h"
 
 namespace silpack::webster {
@@ -59,7 +59,7 @@ class WordCooccurrencePredictor {
   void forecast();
   void normalize(float sum, std::size_t count);
 
-  std::unordered_map<std::uint64_t, Id> byHash_;
+  HashMap<std::uint64_t, Id> byHash_;
   Array<Word> words_;
   // Scoring a list uses only these two fields from each related word.
   // Keep them together instead of stepping over 192 links per lookup.

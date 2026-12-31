@@ -6,10 +6,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 #include "core/array.h"
 #include "core/hash.h"
+#include "core/map.h"
 
 namespace silpack::xml {
 
@@ -92,11 +92,11 @@ class XmlState {
   std::string value_;
   std::uint64_t valueHash_ = 0;
   std::string precedingValue_;
-  std::unordered_map<std::uint64_t, std::deque<std::string>> valuesByField_;
+  HashMap<std::uint64_t, std::deque<std::string>> valuesByField_;
   std::deque<std::string>* earlierValues_ = nullptr;  // the entry for field_
 
   std::uint64_t player_ = 0;
-  std::unordered_map<std::uint64_t, std::string> valuesByPlayer_;
+  HashMap<std::uint64_t, std::string> valuesByPlayer_;
 };
 
 /// `text` without surrounding whitespace.

@@ -41,6 +41,7 @@ add_library(silpack_core
   src/core/input/tar.cpp
   src/core/input/tar_state.cpp
   src/core/input/word_state.cpp
+  src/core/map.cpp
   src/core/memory.cpp
   src/core/model/context_mixing_predictor.cpp
   src/core/model/byte_network.cpp

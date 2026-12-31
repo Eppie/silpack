@@ -2,9 +2,9 @@
 
 #include <array>
 #include <cstdint>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/symbols/candidate_scorer.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/field_model.h"
@@ -42,7 +42,7 @@ class JumpCoder {
   // Distances to the next labels and to the last target; kNowhere if there is none.
   std::array<std::uint32_t, kNearest> nearest_{};
   static constexpr std::uint32_t kNowhere = 0x7777777;
-  std::unordered_map<std::uint64_t, std::uint32_t> lastDistances_;
+  HashMap<std::uint64_t, std::uint32_t> lastDistances_;
   Array<std::uint32_t> candidates_;
   Array<std::uint64_t> features_;
 };

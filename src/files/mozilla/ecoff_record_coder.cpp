@@ -15,7 +15,7 @@ EcoffRecordCoder::EcoffRecordCoder(SymbolCoder& coder)
 
 void EcoffRecordCoder::code(std::span<std::uint8_t> bytes, std::uint64_t about) {
   const Bytes& before = previous_[about];
-  std::unordered_map<std::uint64_t, std::size_t> lastSeen;  // positions behind the same 3 bytes
+  HashMap<std::uint64_t, std::size_t> lastSeen;  // positions behind the same 3 bytes
   std::size_t agreed = 0;  // for how long the table has been the same as the previous one
   for (std::size_t i = 0; i < bytes.size(); ++i) {
     const auto at = [&](std::size_t back) -> std::uint64_t { return i >= back ? bytes[i - back] : 0; };

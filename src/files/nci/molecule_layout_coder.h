@@ -2,9 +2,9 @@
 
 #include <array>
 #include <cstdint>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/model/gru_predictor.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/number_model.h"
@@ -88,7 +88,7 @@ class MoleculeLayoutCoder {
                                     .tableBits = 16,
                                     .forecasts = 1,
                                     .correctForecast = true}};
-    std::unordered_map<int, unsigned> coordinates;
+    HashMap<int, unsigned> coordinates;
     NumberModel largeError;
   };
 
@@ -130,7 +130,7 @@ class MoleculeLayoutCoder {
   NumberModel originY_;
 
   // Rounded grid lines reused by atoms of the same molecule.
-  std::unordered_map<int, int> localLines_;
+  HashMap<int, int> localLines_;
   // Of the molecule at hand:
   Array<Point> places_;  // as predicted, by atom
   Array<bool> placed_;

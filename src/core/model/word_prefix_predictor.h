@@ -5,9 +5,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/model/gru_predictor.h"
 
 namespace silpack {
@@ -52,9 +52,10 @@ class WordPrefixPredictor {
     probabilities_ = other.probabilities_;
     prefixes_ = other.prefixes_;
     prefix_ = nullptr;
-    for (const auto& [hash, prefix] : other.prefixes_) {
+    other.prefixes_.forEach([&](const auto& item) {
+      const auto& [hash, prefix] = item;
       if (&prefix == other.prefix_) prefix_ = &prefixes_.at(hash);
-    }
+    });
     nextItem_ = other.nextItem_;
     start_ = other.start_;
     hash_ = other.hash_;
@@ -168,7 +169,7 @@ class WordPrefixPredictor {
   GruPredictor network_;
   std::size_t outputHead_ = network_.addOutputHead(256);
   std::array<float, 256> probabilities_{};
-  std::unordered_map<std::uint64_t, Prefix> prefixes_;
+  HashMap<std::uint64_t, Prefix> prefixes_;
   Array<std::uint32_t> items_;
   Prefix* prefix_ = nullptr;
   std::uint32_t nextItem_ = 1;

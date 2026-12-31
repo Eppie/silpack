@@ -4,11 +4,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "core/array.h"
 #include "core/bytes.h"
+#include "core/map.h"
 #include "files/ooffice/pe_image.h"
 
 namespace silpack::ooffice {
@@ -40,7 +39,7 @@ class AddressBook {
   void mention(std::uint32_t address, std::uint64_t kind);
 
   /// All addresses outside the code that the code has mentioned.
-  const std::unordered_set<std::uint32_t>& mentioned() const { return mentioned_; }
+  const HashSet<std::uint32_t>& mentioned() const { return mentioned_; }
 
  private:
   // A part of the program, by addresses without the image base.
@@ -59,8 +58,8 @@ class AddressBook {
   const PeImage& layout_;
   ByteView outline_;
   Array<Region> regions_;
-  std::unordered_set<std::uint32_t> mentioned_;
-  std::unordered_map<std::uint64_t, std::uint32_t> lastOfKind_;
+  HashSet<std::uint32_t> mentioned_;
+  HashMap<std::uint64_t, std::uint32_t> lastOfKind_;
   Array<Entry> next_;
 };
 

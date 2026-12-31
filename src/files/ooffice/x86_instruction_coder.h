@@ -4,9 +4,9 @@
 #include <map>
 #include <memory>
 #include <span>
-#include <unordered_set>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/progress.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/symbol_coder.h"
@@ -46,7 +46,7 @@ class X86InstructionCoder {
   const CodeListing& listing() const { return listing_; }
   const FunctionTable& functions() const { return state_.functions; }
   /// All addresses outside the code that it mentions.
-  const std::unordered_set<std::uint32_t>& mentioned() const { return operands_.addressBook().mentioned(); }
+  const HashSet<std::uint32_t>& mentioned() const { return operands_.addressBook().mentioned(); }
   /// Where the code holds absolute addresses, in order.
   const Array<std::uint32_t>& addresses() const { return addresses_; }
 

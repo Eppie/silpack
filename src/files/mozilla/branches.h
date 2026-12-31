@@ -3,9 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 
 namespace silpack::mozilla {
@@ -58,10 +58,10 @@ class CallTargets {
 
   // Procedures are numbered in the order in which they turn up. Number 0 is not used.
   Array<Callee> callees_;
-  Array<std::size_t> called_;    // those called before, the latest first
-  Array<std::size_t> uncalled_;  // those not called yet, in order
-  Array<std::size_t> coming_;    // those that calls refer to, but that have not come up
-  std::unordered_map<std::uint64_t, std::size_t> calleeAfter_;  // by situation
+  Array<std::size_t> called_;                        // those called before, the latest first
+  Array<std::size_t> uncalled_;                      // those not called yet, in order
+  Array<std::size_t> coming_;                        // those that calls refer to, but that have not come up
+  HashMap<std::uint64_t, std::size_t> calleeAfter_;  // by situation
 };
 
 }  // namespace silpack::mozilla

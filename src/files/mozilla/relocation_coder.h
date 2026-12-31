@@ -5,11 +5,11 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <unordered_map>
 
 #include "core/array.h"
 #include "core/bytes.h"
 #include "core/hash.h"
+#include "core/map.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/guessed_number.h"
@@ -44,7 +44,7 @@ class UnusedHistory {
  private:
   std::array<std::uint32_t, 3> earlier_{};
   std::uint64_t two_ = 0, four_ = 0;
-  std::unordered_map<std::uint64_t, std::uint32_t> byTwo_, byFour_;
+  HashMap<std::uint64_t, std::uint32_t> byTwo_, byFour_;
 };
 
 // Codes the places that the loader has to adjust, together with the pointers that are there, in
@@ -75,7 +75,7 @@ class RelocationCoder {
 
   struct Match {
     std::size_t minLength = 0;
-    std::unordered_map<std::uint64_t, std::size_t> lastSeen;
+    HashMap<std::uint64_t, std::size_t> lastSeen;
     std::size_t position = 0;  // 0 for none
     std::size_t length = 0;
   };
@@ -84,9 +84,9 @@ class RelocationCoder {
   struct Target {
     std::uint64_t last = 0;
     std::uint64_t beforeLast = 0;
-    std::uint64_t distance = 0;                                   // from the place to where it points
-    std::unordered_map<std::uint64_t, std::uint64_t> next;        // what came after a pointer
-    std::unordered_map<std::uint64_t, std::uint64_t> nextAfter2;  // the same after two
+    std::uint64_t distance = 0;                        // from the place to where it points
+    HashMap<std::uint64_t, std::uint64_t> next;        // what came after a pointer
+    HashMap<std::uint64_t, std::uint64_t> nextAfter2;  // the same after two
   };
 
   class ClassLinks;
@@ -141,19 +141,19 @@ class RelocationCoder {
   const Library* library_ = nullptr;
   ByteView constants_;
   std::uint64_t constantsAddress_ = 0;
-  std::unordered_map<std::uint32_t, std::uint32_t> symbolOf_;  // by name
-  std::array<std::uint64_t, kSections> cursors_{};             // the last place in each section
+  HashMap<std::uint32_t, std::uint32_t> symbolOf_;  // by name
+  std::array<std::uint64_t, kSections> cursors_{};  // the last place in each section
   std::array<Target, kSections> targets_;
   std::uint32_t section_ = 0;
   std::uint32_t lastSymbol_ = 0;
   Array<std::uint32_t> unusedSoFar_;
-  std::unordered_map<std::uint32_t, std::uint32_t> unusedNext_;
+  HashMap<std::uint32_t, std::uint32_t> unusedNext_;
 
   // About all of them.
   Array<Past> history_;
   std::array<Match, kMatches> matches_;
-  std::unordered_map<std::uint32_t, std::uint64_t> lastValue_;  // of a name, in any library
-  std::array<std::uint64_t, 5> recent_{};                       // hashes of the last 0, 1, 2... relocations
+  HashMap<std::uint32_t, std::uint64_t> lastValue_;  // of a name, in any library
+  std::array<std::uint64_t, 5> recent_{};            // hashes of the last 0, 1, 2... relocations
   Past current_;
 };
 

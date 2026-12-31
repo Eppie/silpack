@@ -4,9 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "files/dickens/word_codes.h"
 
 namespace silpack::dickens {
@@ -81,7 +81,7 @@ class WordCache {
   using Features = std::array<unsigned, kInputs>;
   std::array<Weight, 1 << 17> weights_{};
   std::array<Group, kClasses> groups_;
-  std::unordered_map<std::uint64_t, List> followers_;
+  HashMap<std::uint64_t, List> followers_;
   std::array<std::uint64_t, kSources> keys_{};
   std::array<std::uint64_t, 4> history_{};
   std::size_t previousGroup_ = 0, group_ = 0;

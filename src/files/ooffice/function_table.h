@@ -4,9 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 
 namespace silpack::ooffice {
 
@@ -87,7 +87,7 @@ class FunctionTable {
 
   Array<Function> functions_;
   std::array<Array<Id>, 2> names_;  // by number: imports are apart
-  std::unordered_map<std::uint32_t, Id> ids_;
+  HashMap<std::uint32_t, Id> ids_;
   std::array<Array<Id>, kUses> ahead_;
   Array<Id> unreferenced_;
 };

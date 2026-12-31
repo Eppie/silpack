@@ -3,9 +3,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/model/gru_predictor.h"
 #include "core/symbols/field_coder.h"
 #include "files/ooffice/instruction_match_model.h"
@@ -47,7 +47,7 @@ class CodeForecaster final : public SymbolForecaster {
                          .bpttWindow = 64,
                          .recurrentLearningRate = 0.0025f,
                          .outputLearningRate = 0.027f}};
-  std::unordered_map<const FieldModel*, Field> fields_;
+  HashMap<const FieldModel*, Field> fields_;
   Array<std::uint32_t> tokens_;  // that the network has not seen yet
 };
 

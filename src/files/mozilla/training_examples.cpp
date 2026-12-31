@@ -6,8 +6,8 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <unordered_set>
 
+#include "core/map.h"
 namespace silpack::mozilla {
 
 namespace {
@@ -100,7 +100,7 @@ Bytes listWords(ByteView text) {
   constexpr std::size_t kShortestWord = 4;
   const std::string_view all = asText(text);
   Bytes list;
-  std::unordered_set<std::string_view> known;
+  HashSet<std::string_view> known;
   const auto add = [&](std::string_view word) {
     if (!known.insert(word).second) return;
     list.insert(list.end(), word.begin(), word.end());

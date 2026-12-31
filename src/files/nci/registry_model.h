@@ -4,8 +4,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <unordered_map>
 
+#include "core/map.h"
 #include "core/symbols/symbol_coder.h"
 
 namespace silpack::nci {
@@ -60,7 +60,7 @@ class RegistryModel {
     return result;
   }
 
-  std::unordered_map<int, std::array<unsigned, 2>> counts_;
+  HashMap<int, std::array<unsigned, 2>> counts_;
   std::array<int, 8> recent_{};
 };
 

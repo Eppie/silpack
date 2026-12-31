@@ -4,8 +4,8 @@
 #include <stdexcept>
 
 #include "core/hash.h"
-#include "files/ooffice/x86_instruction_state.h"
 #include "files/ooffice/import_ordinals.h"
+#include "files/ooffice/x86_instruction_state.h"
 
 namespace silpack::ooffice {
 namespace {
@@ -100,8 +100,7 @@ bool DataCoder::codeIsPointer(std::uint32_t position) {
   return isPointer;
 }
 
-void DataCoder::codePointers(const FunctionTable& functions,
-                             const std::unordered_set<std::uint32_t>& mentioned) {
+void DataCoder::codePointers(const FunctionTable& functions, const HashSet<std::uint32_t>& mentioned) {
   tables_ = mentioned;
   constexpr std::size_t kMostPlaces = 0xFFFF;
   for (std::size_t i = 0; i < functions.size() && i < kMostPlaces; ++i) {
@@ -111,7 +110,7 @@ void DataCoder::codePointers(const FunctionTable& functions,
   std::sort(places_.begin(), places_.end(),
             [](const Place& a, const Place& b) { return a.address < b.address; });
 
-  for (const std::uint32_t address : mentioned) things_.push_back(address - layout_.imageBase);
+  mentioned.forEach([&](std::uint32_t address) { things_.push_back(address - layout_.imageBase); });
   for (const PeImage::Section& section : layout_.sections) {
     if (section.isExecutable || section.rva != section.rawDataOffset) continue;
     const std::uint32_t end = section.rawDataOffset <= layout_.baseRelocFileOffset

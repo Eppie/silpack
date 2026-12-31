@@ -3,10 +3,10 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <unordered_map>
 
 #include "core/array.h"
 #include "core/bytes.h"
+#include "core/map.h"
 
 namespace silpack::text {
 
@@ -132,7 +132,7 @@ class SourceCodeState {
   std::size_t position_ = 0;  // of the next byte
   Line tokensOfLine_;
   Line tokensOfPreviousLine_;
-  std::unordered_map<std::uint64_t, Line> lineByFirstToken_;
+  HashMap<std::uint64_t, Line> lineByFirstToken_;
   const Line* similarLine_ = nullptr;
   Expected likePreviousLine_;
   Expected likeSimilarLine_;

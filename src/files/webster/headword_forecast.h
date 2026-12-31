@@ -7,11 +7,11 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 
 #include "core/array.h"
 #include "core/hash.h"
+#include "core/map.h"
 #include "files/webster/entry_state.h"
 
 namespace silpack::webster {
@@ -116,7 +116,7 @@ class HeadwordForecast {
     for (auto& p : probabilities_) p = .02f / 256 + p * (.98f / total);
   }
   std::string previous_;
-  std::unordered_map<std::uint64_t, Changes> changes_;
+  HashMap<std::uint64_t, Changes> changes_;
   Array<Candidate> candidates_;
   std::array<float, 256> probabilities_{};
 };

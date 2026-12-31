@@ -8,11 +8,11 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 
 #include "core/array.h"
 #include "core/hash.h"
+#include "core/map.h"
 #include "files/webster/entry_state.h"
 #include "files/webster/lexicon.h"
 
@@ -199,8 +199,8 @@ class DerivativeForecast {
   }
   const Lexicon* lexicon_ = nullptr;
   std::string head_, word_;
-  std::unordered_map<std::uint64_t, Array<Change>> changes_;
-  std::unordered_map<std::uint64_t, float> prefix_;
+  HashMap<std::uint64_t, Array<Change>> changes_;
+  HashMap<std::uint64_t, float> prefix_;
   Array<Candidate> candidates_;
   Array<std::size_t> active_;
   std::array<std::size_t, 3> contexts_{};

@@ -87,7 +87,7 @@ void PalettePixelCoder::code(GifFrame& frame) {
 void PalettePixelCoder::codePixels(GifFrame& frame) {
   const std::size_t width = frame.width;
   frame.colorIndices.resize(width * frame.height);
-  std::unordered_map<uint32_t, uint32_t> numberOf;  // by color
+  HashMap<uint32_t, uint32_t> numberOf;  // by color
   for (std::size_t i = frame.palette.size(); i-- > 0;) numberOf[frame.palette[i]] = static_cast<uint32_t>(i);
   uint64_t palette = 0;
   for (const uint32_t color : frame.palette) palette = hashOf({palette, color});

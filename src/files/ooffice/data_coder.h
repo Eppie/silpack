@@ -2,10 +2,9 @@
 
 #include <cstdint>
 #include <span>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/model/context_mixing_predictor.h"
 #include "core/progress.h"
 #include "core/symbols/candidate_scorer.h"
@@ -34,7 +33,7 @@ class DataCoder {
   void codeAllButPointers(std::uint32_t start, std::uint32_t end, SymbolCoder& symbols,
                           progress::Stream& progress);
   /// The second step for all parts. `mentioned` are the addresses that occur in the code.
-  void codePointers(const FunctionTable& functions, const std::unordered_set<std::uint32_t>& mentioned);
+  void codePointers(const FunctionTable& functions, const HashSet<std::uint32_t>& mentioned);
 
   /// Where the pointers are.
   const Array<std::uint32_t>& pointers() const { return pointers_; }
@@ -86,15 +85,15 @@ class DataCoder {
   FieldModel address_;
 
   Array<Place> places_;
-  Array<std::uint32_t> things_;               // where something other than a function starts, in order
-  std::unordered_set<std::uint32_t> tables_;  // starts of tables that the code mentions
-  std::uint32_t gap_ = 0;                     // words since the last pointer
-  std::uint32_t slot_ = 0;                    // pointers since the start of the table
-  std::uint64_t lastFunctions_ = 0;           // the latest in the low 16 bits
-  std::uint64_t functionHistory_ = 0;         // a bit for each of the last pointers
+  Array<std::uint32_t> things_;        // where something other than a function starts, in order
+  HashSet<std::uint32_t> tables_;      // starts of tables that the code mentions
+  std::uint32_t gap_ = 0;              // words since the last pointer
+  std::uint32_t slot_ = 0;             // pointers since the start of the table
+  std::uint64_t lastFunctions_ = 0;    // the latest in the low 16 bits
+  std::uint64_t functionHistory_ = 0;  // a bit for each of the last pointers
   std::uint32_t lastAddress_ = 0;
-  std::unordered_map<std::uint64_t, std::uint32_t> lastByGap_;
-  std::unordered_map<std::uint64_t, std::uint32_t> followers_;  // what came next in the same situation
+  HashMap<std::uint64_t, std::uint32_t> lastByGap_;
+  HashMap<std::uint64_t, std::uint32_t> followers_;  // what came next in the same situation
   Array<std::uint32_t> candidates_;
   Array<std::uint64_t> features_;
 };

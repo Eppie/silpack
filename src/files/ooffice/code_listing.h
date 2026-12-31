@@ -1,10 +1,9 @@
 #pragma once
 
 #include <cstdint>
-#include <unordered_map>
-#include <unordered_set>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/x86/instruction.h"
 
 namespace silpack::ooffice {
@@ -19,13 +18,13 @@ struct CodeListing {
   };
 
   Array<Item> items;
-  std::unordered_set<std::uint32_t> functions;  // where they start
+  HashSet<std::uint32_t> functions;  // where they start
 
   struct Table {
     std::uint32_t size = 0;
     bool isAtEnd = false;  // whether the function seemed to be complete before it
   };
-  std::unordered_map<std::uint32_t, Table> tables;  // by position
+  HashMap<std::uint32_t, Table> tables;  // by position
 };
 
 }  // namespace silpack::ooffice

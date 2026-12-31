@@ -7,11 +7,11 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
-#include <unordered_map>
 
 #include "core/array.h"
 #include "core/bytes.h"
 #include "core/hash.h"
+#include "core/map.h"
 #include "core/model/adagrad.h"
 #include "core/model/stretch_squash.h"
 #include "core/text/source_code_state.h"
@@ -468,8 +468,8 @@ class ScopeForecast {
 
  private:
   Array<Weight> weights_{kBins};
-  std::unordered_map<Id, List> fields_;
-  std::unordered_map<Id, std::size_t> hits_;
+  HashMap<Id, List> fields_;
+  HashMap<Id, std::size_t> hits_;
   List locals_;
   std::array<Candidate, kLimit> offers_{};
   std::array<float, 256> probabilities_{};
@@ -486,7 +486,7 @@ class ScopeForecast {
   std::uint32_t semanticRole_ = 0;
   Id semanticType_ = 0;
   Id shape_ = 0;
-  std::unordered_map<Id, Endings> stops_;
+  HashMap<Id, Endings> stops_;
   Name name_;
 };
 

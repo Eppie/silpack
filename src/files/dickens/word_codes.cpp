@@ -6,9 +6,9 @@
 #include <cstdint>
 #include <stdexcept>
 #include <string>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "files/dickens/word_classes.h"
 
 namespace silpack::dickens {
@@ -68,7 +68,7 @@ std::uint32_t boundary(std::uint8_t c, std::uint32_t pending) {
 
 Bytes encodeWords(ByteView text) {
   // The words, as numbers.
-  std::unordered_map<std::string, std::uint32_t> numbers;
+  HashMap<std::string, std::uint32_t> numbers;
   Array<std::string> keys;
   // Reserve the low numbers for boundaries. A run of punctuation marks
   // contributes a single boundary, leaving adjacent words in a phrase together.

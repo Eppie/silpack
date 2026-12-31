@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/memory.h"
 
 namespace tests {
@@ -40,9 +41,26 @@ bool owners() {
   return false;
 }
 
+bool hashTables() {
+  silpack::HashMap<unsigned, int> numbers;
+  int* first = &numbers[0];
+  *first = 13;
+  for (unsigned i = 1; i <= 1000; ++i) numbers.try_emplace(i, static_cast<int>(i * 2));
+  if (first != &numbers.at(0) || *first != 13) return false;
+  auto copy = numbers;
+  for (unsigned i = 0; i <= 1000; i += 2) copy.erase(i);
+  for (unsigned i = 1; i < 1000; i += 2) {
+    if (copy.contains(i - 1) || copy.at(i) != static_cast<int>(i * 2)) return false;
+  }
+  silpack::HashSet<unsigned> seen;
+  copy.forEach([&](const auto& item) { seen.insert(item.first); });
+  return seen.size() == 500 && numbers.size() == 1001 && !seen.insert(1).second;
+}
+
 }  // namespace
 
 void testContainers(Suite& suite) {
+  suite.check(hashTables(), "hash growth, pointer stability, copying and removal");
   suite.check(inserts(), "overlapping array inserts and assignment");
   suite.check(owners(), "array ownership, alignment and size limits");
 }

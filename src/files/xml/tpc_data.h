@@ -4,9 +4,9 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 
 namespace silpack::xml {
 
@@ -41,7 +41,7 @@ class TpcData {
   void makeRegions();
   void makeSupplier();
 
-  std::unordered_map<std::uint64_t, Array<Value>> values_;
+  HashMap<std::uint64_t, Array<Value>> values_;
   Array<int> lineCounts_;
 };
 

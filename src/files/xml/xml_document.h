@@ -5,11 +5,11 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 #include "core/input/history.h"
 #include "core/input/tar_state.h"
 #include "core/input/word_state.h"
+#include "core/map.h"
 #include "files/xml/tpc_data.h"
 #include "files/xml/xml_state.h"
 
@@ -40,7 +40,7 @@ class XmlValueHistory {
     return found == values_.end() ? Latest{} : found->second;
   }
 
-  std::unordered_map<std::uint64_t, Latest> values_;
+  HashMap<std::uint64_t, Latest> values_;
   std::string lastAttribute_;
   std::uint64_t speaker_ = 0;
 };
@@ -76,8 +76,8 @@ class PlayerRecord {
   bool insideField_ = false;
   std::uint64_t field_ = 0;
   std::string value_;
-  std::unordered_map<std::uint64_t, double> numbers_;
-  std::unordered_map<std::uint64_t, std::string> texts_;
+  HashMap<std::uint64_t, double> numbers_;
+  HashMap<std::uint64_t, std::string> texts_;
   double precedingNumber_ = 0;
   std::string precedingPlayerNumber_;
 };
@@ -100,7 +100,7 @@ class TpcState {
 
  private:
   TpcData data_;
-  std::unordered_map<std::uint64_t, std::size_t> timesSeen_;  // by TpcData::key()
+  HashMap<std::uint64_t, std::size_t> timesSeen_;  // by TpcData::key()
   const TpcData::Value* expected_ = nullptr;
   std::string textSoFar_;
   std::size_t order_ = 0;  // counting from 1

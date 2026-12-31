@@ -4,9 +4,9 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <unordered_map>
 
 #include "core/array.h"
+#include "core/map.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "files/mozilla/field_scores.h"
 
@@ -61,7 +61,7 @@ class GotReferenceModel {
   void rememberFirstUse(std::size_t slot, std::uint32_t id);
 
   std::span<const GotEntry> gotEntries_;
-  std::unordered_map<std::uint32_t, std::uint32_t> slotOf_;  // by identity
+  HashMap<std::uint32_t, std::uint32_t> slotOf_;  // by identity
   using Prefixes = std::array<bool, 512>;
   Array<Prefixes> possible_;
   std::array<std::uint64_t, 4> situations_{};
@@ -82,7 +82,7 @@ class GotReferenceModel {
   std::size_t lastFirstUse_ = 0;   // the slot that was used for the first time most recently
   std::size_t lastLocalSlot_ = 0;  // the same for those without a name
   std::uint32_t firstUses_ = 0;    // whether the latest ones were next to each other
-  std::unordered_map<std::uint64_t, std::array<std::uint32_t, 4>> slotsAfter_;  // by situation
+  HashMap<std::uint64_t, std::array<std::uint32_t, 4>> slotsAfter_;  // by situation
 };
 
 }  // namespace silpack::mozilla

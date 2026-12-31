@@ -7,11 +7,11 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 #include <utility>
 
 #include "core/array.h"
 #include "core/bytes.h"
+#include "core/map.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/webster/markup_codes.h"
 
@@ -44,11 +44,13 @@ class CommonWords {
     std::array<bool, 32> used{};
     for (auto b : text)
       if (b < used.size()) used[b] = true;
-    std::unordered_map<std::string_view, std::size_t> counts;
+    HashMap<std::string_view, std::size_t> counts;
     visit(text, [&](auto word) {
       if (counts.size() < (1u << 20) || counts.contains(word)) ++counts[word];
     });
-    Array<std::pair<std::string_view, std::size_t>> ranked(counts.begin(), counts.end());
+    Array<std::pair<std::string_view, std::size_t>> ranked;
+    ranked.reserve(counts.size());
+    counts.forEach([&](const auto& item) { ranked.push_back(item); });
     const auto byFrequency = [](const auto& a, const auto& b) {
       return a.second == b.second ? a.first < b.first : a.second > b.second;
     };
@@ -56,7 +58,7 @@ class CommonWords {
                       ranked.begin() + static_cast<std::ptrdiff_t>(std::min(ranked.size(), words_.size())),
                       ranked.end(), byFrequency);
     std::size_t rank = 0;
-    std::unordered_map<std::string_view, std::uint8_t> codes;
+    HashMap<std::string_view, std::uint8_t> codes;
     for (std::uint8_t c = 1; c < words_.size(); ++c) {
       if (used[c] || c == 2 || c == 10 || c == 26) continue;
       if (rank == ranked.size() || ranked[rank].second < 4) break;

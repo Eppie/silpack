@@ -5,10 +5,10 @@
 #include <cstdint>
 #include <initializer_list>
 #include <string>
-#include <unordered_map>
 
 #include "core/array.h"
 #include "core/bytes.h"
+#include "core/map.h"
 #include "core/symbols/field_model.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
@@ -52,14 +52,14 @@ class InterfaceCoder {
   NumberModel numbers_;
 
   // About all names.
-  std::string text_;                                         // one after the other
-  std::unordered_map<std::uint64_t, std::size_t> lastSeen_;  // positions after the same letters
-  std::unordered_map<std::string, Past> methods_;            // by name
+  std::string text_;                              // one after the other
+  HashMap<std::uint64_t, std::size_t> lastSeen_;  // positions after the same letters
+  HashMap<std::string, Past> methods_;            // by name
   // The interface that a parameter had, by its place and the name of the method or its last word.
-  std::unordered_map<std::uint64_t, std::string> usualInterface_;
+  HashMap<std::uint64_t, std::string> usualInterface_;
 
   // About the current library and interface.
-  std::unordered_map<std::string, std::size_t> numberOf_;  // of an interface
+  HashMap<std::string, std::size_t> numberOf_;  // of an interface
   const TypeLibrary* library_ = nullptr;
   std::string interfaceName_;
   std::array<Past, 2> past_;  // the latest first
@@ -82,8 +82,8 @@ class InterfaceIdCoder {
   SymbolCoder& coder_;
   FieldModel bytes_;
   // How the ids in the constants go on after some of their bytes.
-  std::unordered_map<std::uint64_t, Array<std::uint8_t>> idsAfter_;
-  std::unordered_map<std::string, Id> idOf_;  // by the name of the interface
+  HashMap<std::uint64_t, Array<std::uint8_t>> idsAfter_;
+  HashMap<std::string, Id> idOf_;  // by the name of the interface
   Id lastId_{};
 };
 

@@ -5,10 +5,10 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <unordered_map>
 
 #include "core/array.h"
 #include "core/bytes.h"
+#include "core/map.h"
 #include "files/mozilla/alpha_instruction_coder.h"
 #include "files/mozilla/ecoff_layout.h"
 #include "files/mozilla/link_order.h"
@@ -23,7 +23,7 @@ class NameInterner {
   }
 
  private:
-  std::unordered_map<std::string, std::uint32_t> numbers_;
+  HashMap<std::string, std::uint32_t> numbers_;
 };
 
 // A name that a library offers to others, or needs from them.

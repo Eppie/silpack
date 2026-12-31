@@ -3,10 +3,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <map>
-#include <unordered_map>
 
 #include "core/array.h"
 #include "core/bytes.h"
+#include "core/map.h"
 #include "files/ooffice/code_listing.h"
 
 namespace silpack::ooffice {
@@ -42,9 +42,9 @@ class StackAnalysis {
   void vote(std::uint32_t place, std::int32_t total, int times);
   void countVotes(int needed);
 
-  std::unordered_map<std::uint32_t, int> popped_;
-  std::unordered_map<std::uint32_t, int> certain_;  // from the functions themselves
-  std::unordered_map<std::uint32_t, std::map<int, int>> votes_;
+  HashMap<std::uint32_t, int> popped_;
+  HashMap<std::uint32_t, int> certain_;  // from the functions themselves
+  HashMap<std::uint32_t, std::map<int, int>> votes_;
 };
 
 }  // namespace silpack::ooffice

@@ -5,11 +5,11 @@
 #include <charconv>
 #include <numeric>
 #include <string>
-#include <unordered_set>
 #include <utility>
 
 #include "core/hash.h"
 #include "core/little_endian.h"
+#include "core/map.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -27,7 +27,7 @@ constexpr uint32_t kOtherSection = 255;
 constexpr uint32_t kFarStep = 255;
 constexpr std::int64_t kMaxStep = 127;
 
-std::optional<uint64_t> lookUp(const std::unordered_map<uint64_t, uint64_t>& map, uint64_t key) {
+std::optional<uint64_t> lookUp(const HashMap<uint64_t, uint64_t>& map, uint64_t key) {
   const auto found = map.find(key);
   return found == map.end() ? std::nullopt : std::optional(found->second);
 }
@@ -42,7 +42,7 @@ class RelocationCoder::ClassLinks {
       : lib_(object), constants_(constants), base_(lib_.layout.section(".rconst").address) {
     for (uint32_t i = 0; i < lib_.names.size(); ++i) names_.emplace(lib_.names[i], i);
     info_ = index("__vtbl_3std9type_info__3std");
-    std::unordered_map<std::string_view, uint64_t> primary;
+    HashMap<std::string_view, uint64_t> primary;
     for (uint32_t i = 0; i < lib_.symbols.size(); ++i) {
       const auto& sym = lib_.symbols[i];
       const auto tag = lib_.names[i];
@@ -148,12 +148,12 @@ class RelocationCoder::ClassLinks {
   ByteView constants_;
   uint64_t base_ = 0, classNameAt_ = 0;
   uint32_t info_ = 0;
-  std::unordered_map<std::string_view, uint32_t> names_;
-  std::unordered_map<uint64_t, uint32_t> symbols_;
-  std::unordered_map<uint64_t, std::pair<unsigned, uint64_t>> pointers_;
-  std::unordered_map<uint64_t, uint64_t> secondary_, seen_;
-  std::unordered_map<uint64_t, Array<std::pair<int, uint64_t>>> wrappers_;
-  std::unordered_set<uint64_t> used_;
+  HashMap<std::string_view, uint32_t> names_;
+  HashMap<uint64_t, uint32_t> symbols_;
+  HashMap<uint64_t, std::pair<unsigned, uint64_t>> pointers_;
+  HashMap<uint64_t, uint64_t> secondary_, seen_;
+  HashMap<uint64_t, Array<std::pair<int, uint64_t>>> wrappers_;
+  HashSet<uint64_t> used_;
 };
 
 RelocationCoder::RelocationCoder(SymbolCoder& coder)
