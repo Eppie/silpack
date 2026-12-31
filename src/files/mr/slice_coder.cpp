@@ -29,7 +29,9 @@ Range fitsOf(std::size_t share, std::size_t shares) {
 }
 
 constexpr float kDark = 40.0f;  // the noise model has an opinion about pixels up to about this
-constexpr std::size_t kLessons = 14'500;
+// Additional examples help more than larger training tiles at the same cost.
+// Both directions practice on identically generated slices.
+constexpr std::size_t kLessons = 52'000;
 constexpr std::size_t kBlankNeighbors = 24;  // a pixel is blank if this many before it are 0
 
 constexpr std::size_t kErrorRows = 3;

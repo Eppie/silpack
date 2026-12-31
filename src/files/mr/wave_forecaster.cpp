@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "core/model/float4.h"
+#include "core/model/logistic.h"
 #include "core/parallel.h"
 
 namespace silpack::mr {
@@ -86,13 +87,21 @@ struct Covariance {
     return static_cast<std::size_t>(down + kLag) * kStride + static_cast<std::size_t>(right + kLag);
   }
 };
-using Kernels = std::array<Covariance, WaveForecaster::kForecasts>;
+// For edges, six possible directions of the gradient, half a turn in 30 degree steps.
+// A gradient and its negative refer to the same direction.
+constexpr std::size_t kDirections = 6;
+constexpr std::size_t kDirected = 2 * kDirections;
+constexpr double kSin60 = 0.86602540378443864676;
+constexpr std::array<double, kDirections> kCosines = {1, kSin60, 0.5, 0, -0.5, -kSin60};
+constexpr std::array<double, kDirections> kSines = {0, 0.5, kSin60, 1, kSin60, 0.5};
+using Kernels = std::array<Covariance, WaveForecaster::kForecasts + kDirected>;
 
 /// The covariance at each integer displacement before the scanner interpolates.
 /// Squaring a Gaussian field gives correlations equal to the square of its
 /// correlations. This introduces frequencies above the highest one measured.
 Kernels findKernels() {
   std::array<double, kWaves> noise{}, signal{};
+  std::array<std::array<double, kDirections>, kWaves> directed{};
   double total = 0.0;
   for (std::size_t i = 0; i < kWaves; ++i) {
     const auto [down, across] = waveAt(i);
@@ -104,6 +113,14 @@ Kernels findKernels() {
     const double x = across * Scanner::kSide * Scanner::kColumnStep / kBend;
     const double falloff = 1.0 + x * x + y * y;
     signal[i] = noise[i] / (falloff * std::sqrt(falloff));
+    // A contour changes rapidly across it, but slowly along it. Give more
+    // power to the waves whose direction is close to the gradient.
+    for (std::size_t j = 0; j < kDirections; ++j) {
+      const double u = x * kCosines[j] + y * kSines[j];
+      const double v = y * kCosines[j] - x * kSines[j];
+      const double divisor = 1.0 + 0.55 * u * u + 5.5 * v * v;
+      directed[i][j] = noise[i] / (divisor * std::sqrt(divisor));
+    }
   }
 
   Kernels result;
@@ -111,19 +128,27 @@ Kernels findKernels() {
     for (int x = -kLag; x <= kLag; ++x) {
       double noisePart = 0.0;
       double signalPart = 0.0;
+      std::array<double, kDirections> edgePart{};
       for (std::size_t i = 0; i < kWaves; ++i) {
         const auto [down, across] = waveAt(i);
         const double response = directionAfter(static_cast<float>(down * y + across * x)).cosine;
         noisePart += noise[i] * response;
         signalPart += signal[i] * response;
+        for (std::size_t j = 0; j < kDirections; ++j) edgePart[j] += directed[i][j] * response;
       }
       noisePart /= total;
       signalPart /= total;
-      for (std::size_t f = 0; f < result.size(); ++f) {
+      for (std::size_t f = 0; f < kSignals.size(); ++f) {
         const double linear =
             kSignals[f] > 0.0 ? Scanner::kNoise * (noisePart + kSignals[f] * signalPart) : 0.0;
         const double quadratic = kSquaredNoise[f] * noisePart * noisePart;
         result[f].values[Covariance::index(y, x)] = linear + quadratic;
+      }
+      for (std::size_t j = 0; j < kDirected; ++j) {
+        const double strength = j < kDirections ? 10000.0 : 100000.0;
+        const double part = edgePart[j % kDirections] / total;
+        result[kSignals.size() + j].values[Covariance::index(y, x)] =
+            Scanner::kNoise * (noisePart + strength * part);
       }
     }
   }
@@ -192,22 +217,26 @@ void solve(std::vector<double>& table, std::size_t size, float* solution) {
 WaveForecaster::WaveForecaster(std::size_t width)
     : places_(nearestPlaces(kNeighbors)),
       offsets_(nearestBefore(kNeighbors, width)),
-      weights_(kEntries * kForecasts * kNeighbors) {
+      weights_(kEntries * kForecasts * kNeighbors),
+      stride_(static_cast<std::ptrdiff_t>(width + 2 * Slice::kBorder)),
+      directional_(kEntries) {
   places_.push_back({0, 0});
   WorkerPool workers(kThreads);
   workers.run(kEntries, [&](std::size_t entry) {
-    Origin origin;
-    origin.columnStretch = toStretch(entry % kStretches);
-    origin.rowStretch = toStretch(entry / kStretches % kStretches);
-    const std::size_t phases = entry / (kStretches * kStretches);
-    origin.column = toPhase(phases % kColumnPhases, kColumnPhases);
-    origin.row = toPhase(phases / kColumnPhases, kRowPhases);
-    findWeights(origin, &weights_[entry * kForecasts * kNeighbors]);
+    findWeights(entry, &weights_[entry * kForecasts * kNeighbors], false);
   });
 }
 
-void WaveForecaster::findWeights(const Origin& origin, float* weights) const {
+void WaveForecaster::findWeights(std::size_t entry, float* weights, bool directional) const {
   static const Kernels kernels = findKernels();
+  Origin origin;
+  origin.columnStretch = toStretch(entry % kStretches);
+  origin.rowStretch = toStretch(entry / kStretches % kStretches);
+  const std::size_t phases = entry / (kStretches * kStretches);
+  origin.column = toPhase(phases % kColumnPhases, kColumnPhases);
+  origin.row = toPhase(phases / kColumnPhases, kRowPhases);
+  const std::size_t begin = directional ? kForecasts : 0;
+  const std::size_t count = directional ? kDirected : kForecasts;
   const std::size_t size = places_.size();
   std::vector<Interpolation> rows, columns;
   rows.reserve(size);
@@ -218,20 +247,20 @@ void WaveForecaster::findWeights(const Origin& origin, float* weights) const {
     rows.emplace_back(origin.row - static_cast<float>(place.up) * rowStep);
     columns.emplace_back(origin.column + static_cast<float>(place.right) * columnStep);
   }
-  std::array<std::vector<double>, kForecasts> tables;
+  std::vector<std::vector<double>> tables(count);
   for (auto& table : tables) table.resize(size * size);
   for (std::size_t p = 0; p < size; ++p) {
     for (std::size_t q = 0; q <= p; ++q) {
       const Difference y(rows[p], rows[q]), x(columns[p], columns[q]);
-      for (std::size_t f = 0; f < kForecasts; ++f)
+      for (std::size_t f = 0; f < count; ++f)
         tables[f][p * size + q] =
-            covariance(kernels[f], y, x) + kAnyBrightness + (p == q ? kRoundingNoise : 0);
+            covariance(kernels[begin + f], y, x) + kAnyBrightness + (p == q ? kRoundingNoise : 0);
     }
   }
-  for (std::size_t f = 0; f < kForecasts; ++f) solve(tables[f], kNeighbors, weights + f * kNeighbors);
+  for (std::size_t f = 0; f < count; ++f) solve(tables[f], kNeighbors, weights + f * kNeighbors);
 }
 
-WaveForecaster::Forecasts WaveForecaster::predict(const float* at, const Origin& origin) const {
+WaveForecaster::Forecasts WaveForecaster::predict(const float* at, const Origin& origin) {
   std::size_t entry = partOf(origin.row - std::floor(origin.row), kRowPhases);
   entry = entry * kColumnPhases + partOf(origin.column - std::floor(origin.column), kColumnPhases);
   entry = entry * kStretches + stretchPart(origin.rowStretch);
@@ -240,17 +269,64 @@ WaveForecaster::Forecasts WaveForecaster::predict(const float* at, const Origin&
   const float base = at[offsets_[0]];
   std::array<float, kNeighbors> values;
   for (std::size_t i = 0; i < kNeighbors; ++i) values[i] = at[offsets_[i]] - base;
-  Forecasts forecasts;
-  for (std::size_t f = 0; f < kForecasts; ++f) {
-    const float* const weights = &weights_[(entry * kForecasts + f) * kNeighbors];
+  const auto apply = [&](const float* weights) {
     Float4 total = Float4::zero();
     Float4 other = Float4::zero();
     for (std::size_t i = 0; i < kNeighbors; i += 8) {
       total = total.plusProduct(Float4::load(weights + i), Float4::load(&values[i]));
       other = other.plusProduct(Float4::load(weights + i + 4), Float4::load(&values[i + 4]));
     }
-    forecasts[f] = sum(total + other) + base;
+    return sum(total + other) + base;
+  };
+  Forecasts forecasts;
+  for (std::size_t f = 0; f < kForecasts; ++f)
+    forecasts[f] = apply(&weights_[(entry * kForecasts + f) * kNeighbors]);
+
+  if (forecasts[0] <= 60.0f) return forecasts;
+  auto& directions = directional_[entry];
+  if (directions.empty()) {
+    directions.resize(kDirected * kNeighbors);
+    findWeights(entry, directions.data(), true);
   }
+
+  // Estimate local orientation from known rows only. Use both diagonals
+  // of a 2 by 2 square so both derivatives refer to the same point.
+  float u = 0.0f, v = 0.0f, power = 0.0f;
+  constexpr int kRadius = 6;
+  for (int j = 1; j <= kRadius; ++j) {
+    for (int k = -kRadius; k <= kRadius; ++k) {
+      if (j * j + k * k > kRadius * kRadius) continue;
+      const float* const p = at - j * stride_ + k;
+      const float downRight = p[0] - p[-stride_ - 1];
+      const float downLeft = p[-1] - p[-stride_];
+      const float dx = downRight - downLeft;
+      const float dy = downRight + downLeft;
+      u += dx * dx - dy * dy;
+      v += 2.0f * dx * dy;
+      power += dx * dx + dy * dy;
+    }
+  }
+  // u and v measure twice the angle of the gradient. Opposite gradients
+  // reinforce one another. A mix of orientations reduces the correction.
+  const float strength = std::sqrt(u * u + v * v) / (power + 1.0f);
+  const float bright = std::min(1.0f, (forecasts[0] - 60.0f) / 100.0f);
+  constexpr float kSine = static_cast<float>(kSin60);
+  constexpr std::array<float, kDirections> cosines = {1, 0.5f, -0.5f, -1, -0.5f, 0.5f};
+  constexpr std::array<float, kDirections> sines = {0, kSine, kSine, 0, -kSine, -kSine};
+  float normal = 0.0f, strong = 0.0f, total = 0.0f;
+  for (std::size_t j = 0; j < kDirections; ++j) {
+    const float weight = exponential(12.0f * (u * cosines[j] + v * sines[j]) / (power + 1.0f));
+    normal += weight * apply(&directions[j * kNeighbors]);
+    strong += weight * apply(&directions[(kDirections + j) * kNeighbors]);
+    total += weight;
+  }
+  // Leave the weak-signal and pure-noise alternatives untouched. Change
+  // the strongest linear forecast more aggressively at sharp edges.
+  const float correction = bright * strength * (normal / total - forecasts[2]);
+  forecasts[0] += correction;
+  forecasts[2] += bright * strength * (strong / total - forecasts[2]);
+  forecasts[3] += correction;
+  forecasts[4] += correction;
   return forecasts;
 }
 

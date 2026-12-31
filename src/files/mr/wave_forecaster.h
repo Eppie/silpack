@@ -28,16 +28,19 @@ class WaveForecaster {
   explicit WaveForecaster(std::size_t width);
 
   /// Forecasts the pixel at `at`.
-  Forecasts predict(const float* at, const Origin& origin) const;
+  Forecasts predict(const float* at, const Origin& origin);
 
  private:
   static constexpr std::size_t kNeighbors = 112;
 
-  void findWeights(const Origin& origin, float* weights) const;
+  void findWeights(std::size_t entry, float* weights, bool directional) const;
 
   std::vector<Place> places_;  // of the neighbors, then the pixel itself
   std::vector<std::ptrdiff_t> offsets_;
   std::vector<float> weights_;
+  std::ptrdiff_t stride_;
+  // The coding thread builds these only for interpolation bins used in bright areas.
+  std::vector<std::vector<float>> directional_;
 };
 
 }  // namespace silpack::mr
