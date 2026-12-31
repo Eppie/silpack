@@ -116,6 +116,80 @@ std::string PositionFollower::expected() const {
   return std::string(10 - std::min<std::size_t>(digits.size(), 10), '0') + digits + " 00000 n \n";
 }
 
+namespace {
+
+// Adobe Type 1 Font Format, chapter 7. Keep the initial padding bytes,
+// even if they happen to be zero, so the transformation is byte-exact.
+// The state always advances on the byte as it appears in the font file.
+void convertProgram(char* data, std::size_t size, std::uint16_t state, bool restore) {
+  for (std::size_t i = 0; i < size; ++i) {
+    const auto before = static_cast<std::uint8_t>(data[i]);
+    const auto after = static_cast<std::uint8_t>(before ^ (state >> 8));
+    data[i] = static_cast<char>(after);
+    const auto stored = restore ? after : before;
+    state = static_cast<std::uint16_t>((state + stored) * 52845u + 22719u);
+  }
+}
+
+// A glyph or subroutine is introduced by a decimal length and RD.
+// Skip over each complete binary string, which can contain another RD.
+void convertStrings(char* data, std::size_t size, bool restore) {
+  const std::string_view body(data, size);
+  constexpr std::string_view kRead = " RD ";
+  std::size_t at = 0;
+  for (;;) {
+    const auto end = body.find(kRead, at);
+    if (end == std::string_view::npos) return;
+    auto start = end;
+    while (start > at && isDigit(body[start - 1])) --start;
+    at = end + kRead.size();
+    std::size_t length = 0;
+    if (std::from_chars(data + start, data + end, length).ec != std::errc() || length > size - at) continue;
+    convertProgram(data + at, length, 4330, restore);
+    at += length;
+  }
+}
+
+bool readLength(std::string_view& text, std::string_view field, std::size_t& value) {
+  if (!text.starts_with(field)) return false;
+  text.remove_prefix(field.size());
+  const auto result = std::from_chars(text.data(), text.data() + text.size(), value);
+  if (result.ec != std::errc()) return false;
+  text.remove_prefix(static_cast<std::size_t>(result.ptr - text.data()));
+  return true;
+}
+
+}  // namespace
+
+void convertType1(std::string& frame, bool restore) {
+  constexpr std::string_view kLength = "/Length1 ";
+  constexpr std::string_view kStream = "\n=\n>>\nstream\n";
+  const std::string_view all(frame);
+  std::size_t search = 0;
+  for (;;) {
+    const auto start = all.find(kLength, search);
+    if (start == std::string_view::npos) return;
+    search = start + kLength.size();
+    auto rest = all.substr(start);
+    std::size_t header, size, trailer;
+    if (!readLength(rest, kLength, header) || !readLength(rest, "\n/Length2 ", size) ||
+        !readLength(rest, "\n/Length3 ", trailer) || !rest.starts_with(kStream))
+      continue;
+    rest.remove_prefix(kStream.size());
+    if (header > rest.size() || !rest.starts_with("%!PS-AdobeFont") ||
+        !rest.substr(0, header).ends_with("currentfile eexec\n"))
+      continue;
+    rest.remove_prefix(header);
+    if (size > rest.size() || trailer > rest.size() - size) continue;
+    const auto offset = frame.size() - rest.size();
+    char* program = frame.data() + offset;
+    if (!restore) convertProgram(program, size, 55665, false);
+    convertStrings(program, size, restore);
+    if (restore) convertProgram(program, size, 55665, true);
+    search = offset + size + trailer;
+  }
+}
+
 std::string lengthLine(std::size_t length) {
   std::string digits = std::to_string(length);
   digits.resize(std::max<std::size_t>(digits.size(), 10), ' ');

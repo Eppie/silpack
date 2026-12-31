@@ -10,11 +10,11 @@
 #include "core/assistant.h"
 #include "core/input/english_words.h"
 #include "core/input/word_state.h"
-#include "core/model/prefix_network.h"
 #include "core/model/review_network.h"
 #include "core/model/text_forecast.h"
 #include "core/symbols/value_history.h"
 #include "files/reymont/recent_words.h"
+#include "files/reymont/word_review.h"
 
 namespace silpack::reymont {
 
@@ -26,6 +26,7 @@ class TextModel final : public TextForecast {
   void next(std::uint8_t byte) override;
   std::vector<Context> refinerContexts() const override;
 
+  bool calibrate() const override { return true; }
   std::size_t byteForecasts() const override { return 5; }
   std::span<const float> byteForecast(std::size_t which) const override {
     if (which == 4) return historyModel_.chances().empty() ? review_.chances() : historyModel_.chances();
@@ -61,7 +62,7 @@ class TextModel final : public TextForecast {
   WordState words_;
   EnglishWords forms_;
   RecentWords recent_;
-  PrefixNetwork spellings_{{.tokens = kTokens, .cells = 224, .horizon = 64, .outputRate = 0.04f}};
+  WordReview spellings_{{.tokens = kTokens, .cells = 224, .horizon = 64, .outputRate = 0.018f}};
   std::vector<std::uint32_t> hints_;
   std::uint64_t prefix_ = 0;
   std::array<Assistant, 2> assistants_;

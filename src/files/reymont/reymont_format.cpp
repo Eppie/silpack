@@ -11,6 +11,7 @@
 #include "core/symbols/symbol_coder.h"
 #include "files/reymont/layout_coder.h"
 #include "files/reymont/novel.h"
+#include "files/reymont/pdf_frame.h"
 #include "files/reymont/text_model.h"
 
 namespace silpack::reymont {
@@ -56,6 +57,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   encodePart(swapLetters({novel.text.begin(), novel.text.end()}), encoder, makeModel<TextModel>);
   SymbolEncoder symbols(encoder);
   LayoutCoder(symbols, novel.text).code(novel.blocks);
+  convertType1(novel.frame, false);
   encodePart({reinterpret_cast<const std::uint8_t*>(novel.frame.data()), novel.frame.size()}, encoder);
   return true;
 }
@@ -66,6 +68,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t /*size*/) {
   SymbolDecoder symbols(decoder);
   LayoutCoder(symbols, novel.text).code(novel.blocks);
   novel.frame = asText(decodePart(decoder));
+  convertType1(novel.frame, true);
   const std::string file = packUp(novel);
   return {file.begin(), file.end()};
 }

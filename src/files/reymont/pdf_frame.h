@@ -43,6 +43,10 @@ class PositionFollower {
   std::size_t tablePosition_ = 0;
 };
 
+// Expose the programs of embedded Type 1 fonts for compression. The frame
+// already records the exact lengths needed to restore the original bytes.
+void convertType1(std::string& frame, bool restore);
+
 /// The line that says how long a stream is.
 std::string lengthLine(std::size_t length);
 /// How long the stream is that starts in the third line of `text`, after the line with its length.

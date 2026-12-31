@@ -18,6 +18,7 @@
 #include "files/nci/molecule.h"
 #include "files/nci/structure_hash.h"
 #include "files/osdb/test_table.h"
+#include "files/reymont/pdf_frame.h"
 #include "files/samba/deflate.h"
 #include "files/sao/star.h"
 #include "symbols.h"
@@ -317,11 +318,28 @@ bool paletteRoundTrip() {
   return frame.pixels == original.pixels && frame.palette == original.palette;
 }
 
+bool type1Frame() {
+  using silpack::reymont::convertType1;
+  const std::string header = "%!PS-AdobeFont-1.0\ncurrentfile eexec\n";
+  const std::string program = std::string(4, '\0') + "/A 8 RD 1 RD abc ND\n/B 3 RD xyz ND\n";
+  const auto font = "/Length1 " + std::to_string(header.size()) + "\n/Length2 " +
+                    std::to_string(program.size()) + "\n/Length3 1\n=\n>>\nstream\n" + header + program +
+                    "\n";
+  const std::string truncated = font.substr(0, font.size() - 2);
+  const std::string original = font + font + truncated;
+  std::string frame = original;
+  convertType1(frame, true);
+  if (frame == original || frame.size() != original.size() || !frame.ends_with(truncated)) return false;
+  convertType1(frame, false);
+  return frame == original;
+}
+
 }  // namespace
 
 void testFormats(Suite& suite) {
   suite.check(formatDispatch(), "format priority, IDs and archive header limits");
   suite.check(deflateBlocks(), "DEFLATE block boundaries, filters and malformed streams");
+  suite.check(type1Frame(), "Reymont embedded fonts, binary strings and short frames");
   suite.check(sambaZlib(), "Samba zlib levels, embedded streams and checksums");
   suite.check(pngFilters(), "PNG filters and original Deflate block");
   suite.check(paletteRoundTrip(), "duplicate colors in GIF palette");

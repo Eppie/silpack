@@ -23,13 +23,21 @@ class PrefixNetwork {
   // For a letter, pass the hash of the word up to and including it, with an empty
   // token list. At a word boundary, pass the tokens for the recurrent step instead.
   void next(std::uint8_t byte, std::uint64_t hash, std::span<const std::uint32_t> tokens) {
+    learn(byte);
+    forecast(hash, tokens);
+  }
+
+  // Separating the two operations lets a caller review complete words
+  // after learning the previous one and before forecasting the next.
+  void learn(std::uint8_t byte) {
     if (start_)
       network_.learn(byte);
     else if (sharing_)
       learnShared(byte);
     else if (prefix_)
       learnLetter(byte);
-
+  }
+  void forecast(std::uint64_t hash, std::span<const std::uint32_t> tokens) {
     start_ = !tokens.empty();
     if (start_) {
       network_.advance(tokens);
