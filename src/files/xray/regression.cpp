@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 
+#include "core/lcg32.h"
 #include "core/model/float32x16.h"
 
 namespace silpack::xray {
@@ -154,7 +155,7 @@ void NetworkRegression::learn(std::size_t x, float target, float importance) {
   oldest.importance = importance;
   ++examples_;
 
-  random_ = random_ * 1664525u + 1013904223u;
+  random_ = nextLcg32(random_);
   const std::uint64_t choices = std::min(examples_, kRemembered);
   const Example& old = memory_[static_cast<std::size_t>(random_ * choices >> 32)];
   const float error = old.target - network_.predict(old.terms.data());

@@ -18,9 +18,6 @@
 namespace silpack::samba {
 namespace {
 
-std::string_view asText(ByteView bytes) {
-  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-}
 void append(Bytes& bytes, ByteView more) { bytes.insert(bytes.end(), more.begin(), more.end()); }
 
 struct File {
@@ -211,8 +208,7 @@ FileLists sortFiles(ByteView headers, std::size_t tarSize) {
   std::size_t offset = 0;
   for (; !headers.empty(); headers = headers.subspan(kTarBlock)) {
     const ByteView header = headers.first(kTarBlock);
-    const std::string_view field(reinterpret_cast<const char*>(header.data()), kTarNameLength);
-    const File file{header, field.substr(0, field.find('\0')), tarContentSize(header), offset};
+    const File file{header, tarNameField(header), tarContentSize(header), offset};
     const std::size_t dataBlocks = file.size / kTarBlock + (file.size % kTarBlock != 0);
     if (file.name.empty() || dataBlocks >= (tarSize - offset) / kTarBlock)
       throw std::runtime_error("invalid Samba tar member");

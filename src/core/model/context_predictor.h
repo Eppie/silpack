@@ -49,8 +49,8 @@ class alignas(kCacheLine) ContextPredictor {
   /// Whether this byte's context has occurred before.
   bool seenBefore() const { return firstHalf_ && firstHalf_->counters[0].count > 0; }
 
-  /// Writes kInputs probabilities for the next bit. As logits, they are inputs for a mixer,
-  /// after multiplying the first one by the number that this returns: how far to trust it.
+  /// Writes kInputs probabilities for the next bit. Convert them to log-odds for the
+  /// mixer and multiply the first by the trust factor returned here.
   /// `partialByte` holds the bits of the byte so far after a leading 1.
   float predict(std::uint32_t partialByte, float* probabilities) {
     if (partialByte >= 16 && partialByte < 32) beginSecondHalf();

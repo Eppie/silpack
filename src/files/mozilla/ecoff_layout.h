@@ -11,10 +11,6 @@
 
 namespace silpack::mozilla {
 
-/// Reads a number of `size` bytes, lowest first.
-std::uint64_t readNumber(ByteView bytes, std::size_t offset, std::size_t size);
-void writeNumber(Bytes& bytes, std::size_t offset, std::size_t size, std::uint64_t value);
-
 struct Section {
   std::string name;
   std::uint64_t address = 0;  // in memory

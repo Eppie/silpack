@@ -3,7 +3,6 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <span>
@@ -13,6 +12,7 @@
 
 #include "core/bytes.h"
 #include "core/hash.h"
+#include "core/model/adagrad.h"
 #include "core/model/stretch_squash.h"
 #include "core/text/source_code_state.h"
 #include "files/samba/forecast_correction.h"
@@ -55,10 +55,7 @@ class ScopeForecast {
     bool possible;
     Id kind, type;
   };
-  struct Weight {
-    float value = 0.0f;
-    float squares = 2.0f;
-  };
+  using Weight = AdaGradWeight<2>;
 
   static bool digit(Byte c) { return c >= '0' && c <= '9'; }
   static bool initial(Byte c) { return c == '_' || ((c | 32) >= 'a' && (c | 32) <= 'z'); }
@@ -356,8 +353,7 @@ class ScopeForecast {
       const float error = (match ? 1.0f : 0.0f) - offer.probability;
       for (auto slot : offer.slots) {
         auto& w = weights_[slot];
-        w.squares += error * error;
-        w.value += 0.12f * error / std::sqrt(w.squares);
+        w.update(error, 0.12f);
       }
     }
   }

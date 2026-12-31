@@ -13,9 +13,6 @@ namespace {
 
 constexpr std::string_view kRunLine = "\x01\n";
 
-std::string_view asText(ByteView bytes) { return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; }
-void append(Bytes& bytes, std::string_view more) { bytes.insert(bytes.end(), more.begin(), more.end()); }
-
 /// Cuts off the first line, with the line feed that ends it.
 std::string_view takeLine(std::string_view& text) {
   const std::size_t length = std::min(text.find('\n'), text.size() - 1) + 1;
@@ -93,7 +90,7 @@ CodePage takeApart(ByteView file, const CharacterNames& names) {
     const auto entry = Style::read(line);
     if (entry && style && style->write(*entry, names) == line) {
       if (!insideRun) {
-        append(page.text, kRunLine);
+        appendText(page.text, kRunLine);
         page.runs.push_back({before, {}});
       }
       insideRun = true;
@@ -103,7 +100,7 @@ CodePage takeApart(ByteView file, const CharacterNames& names) {
     insideRun = false;
     // A literal marker takes a run of its own. Extracted runs are never empty.
     if (line == kRunLine) page.runs.push_back({before, {}});
-    append(page.text, line);
+    appendText(page.text, line);
     if (!entry) continue;
     if (!style) style.emplace();
     before = style->learn(line).value();
@@ -118,12 +115,12 @@ Bytes putTogether(const CodePage& page, const CharacterNames& names) {
   for (std::string_view left = asText(page.text); !left.empty();) {
     const std::string_view line = takeLine(left);
     if (line != kRunLine || run == page.runs.end()) {
-      append(file, line);
+      appendText(file, line);
       style.learn(line);
       continue;
     }
-    if (run->entries.empty()) append(file, line);
-    for (const CodePage::Entry& entry : run->entries) append(file, style.write(entry, names));
+    if (run->entries.empty()) appendText(file, line);
+    for (const CodePage::Entry& entry : run->entries) appendText(file, style.write(entry, names));
     ++run;
   }
   return file;

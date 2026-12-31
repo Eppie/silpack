@@ -21,7 +21,7 @@ std::optional<std::vector<std::uint32_t>> readRelocations(ByteView table) {
     const std::uint32_t pageRva = readLe32(table, at), size = readLe32(table, at + 4);
     if (size < kBlockHeaderSize || size > table.size() - at) return std::nullopt;
     for (std::size_t i = kBlockHeaderSize; i + 2 <= size; i += 2) {
-      const auto entry = static_cast<std::uint32_t>(table[at + i] | table[at + i + 1] << 8);
+      const auto entry = readLe16(table, at + i);
       if (entry / kPageSize == kRelBasedHighLow) relocationRvas.push_back(pageRva + entry % kPageSize);
     }
     at += size;

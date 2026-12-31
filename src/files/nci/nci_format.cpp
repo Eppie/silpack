@@ -15,10 +15,6 @@
 namespace silpack::nci {
 namespace {
 
-std::string_view asText(ByteView bytes) {
-  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-}
-
 /// Everything up to and including the next line that ends a record.
 std::string_view firstRecord(std::string_view text) {
   const auto end = text.find(kRecordEnd);

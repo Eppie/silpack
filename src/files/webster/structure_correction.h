@@ -1,13 +1,9 @@
 #pragma once
 
-#include <algorithm>
-#include <array>
-#include <cmath>
 #include <cstdint>
-#include <vector>
 
 #include "core/coding/bit_predictor.h"
-#include "core/model/stretch_squash.h"
+#include "core/text/sparse_bit_correction.h"
 #include "files/webster/markup_codes.h"
 
 namespace silpack::webster {
@@ -19,20 +15,14 @@ class StructureCorrection {
  public:
   // New workers inherit the prefix's statistics. The most recent bytes
   // and tag of the prefix do not describe the start of another section.
-  void continueFrom(const StructureCorrection& other) { weights_ = other.weights_; }
+  void continueFrom(const StructureCorrection& other) { correction_.copyWeightsFrom(other.correction_); }
 
   BitProbability32 predict(BitProbability32 base) {
-    active_ = 0;
-    const float p = static_cast<float>(static_cast<double>(base) / 4294967296.);
-    if (p <= .0005f || p >= .9995f) return base;
-    const float odds = stretch(p);
-    const float sign = odds > 0 ? 1.f : -1.f;
-    const unsigned confidence = std::min(7u, static_cast<unsigned>(std::abs(odds)));
-    float adjustment = 0;
+    if (!correction_.begin(base)) return base;
+    const float sign = correction_.sign();
+    const unsigned confidence = correction_.confidence();
     const auto add = [&](unsigned key, float scale) {
-      const unsigned slot = (key * 2654435769u) >> (32 - kBits);
-      adjustment += weights_[slot].value * scale;
-      terms_[active_++] = {slot, scale};
+      correction_.add((key * 2654435769u) >> (32 - kBits), scale);
     };
     // Measure both a preference for either branch of this partial byte,
     // and how much to trust the favorite at this confidence.
@@ -60,19 +50,12 @@ class StructureCorrection {
       context(start_, tag_);
       context(start_, last);
     }
-    prediction_ = squash(std::clamp(odds + adjustment, -15.f, 15.f));
-    return static_cast<BitProbability32>(static_cast<double>(prediction_) * 4294967296.);
+    return correction_.predict();
   }
 
   void learn(int bit) {
     partial_ = partial_ * 2 + static_cast<unsigned>(bit);
-    for (unsigned i = 0; i < active_; ++i) {
-      const auto [slot, scale] = terms_[i];
-      auto& w = weights_[slot];
-      const float d = scale * (static_cast<float>(bit) - prediction_);
-      w.square += d * d;
-      w.value += .012f * d / std::sqrt(w.square);
-    }
+    correction_.learn(bit, .012f);
   }
 
   // Observe every byte, including the separately supplied spellings.
@@ -102,19 +85,10 @@ class StructureCorrection {
 
  private:
   static constexpr unsigned kBits = 21;
-  struct Weight {
-    float value = 0, square = 1;
-  };
-  struct Term {
-    unsigned slot;
-    float scale;
-  };
-  std::vector<Weight> weights_{1u << kBits};
-  std::array<Term, 2 * 12> terms_{};
-  unsigned active_ = 0, partial_ = 1;
+  text::SparseBitCorrection<2 * 12> correction_{1u << kBits};
+  unsigned partial_ = 1;
   unsigned start_ = 0, ending_ = 0, length_ = 0;
   unsigned recent_ = 0, tag_ = 0, since_ = 0;
-  float prediction_ = 0;
   bool inside_ = false;
 };
 

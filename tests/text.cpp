@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <string>
@@ -10,8 +11,10 @@
 #include "core/hash.h"
 #include "core/input/history.h"
 #include "core/input/tar.h"
-#include "core/text/source_code_state.h"
+#include "core/model/stretch_squash.h"
 #include "core/text/pdf_page.h"
+#include "core/text/source_code_state.h"
+#include "core/text/sparse_bit_correction.h"
 #include "core/text/text_state.h"
 #include "core/text/token_correction.h"
 #include "core/text/token_match.h"
@@ -31,6 +34,45 @@ namespace {
 
 using silpack::Bytes;
 namespace text = silpack::text;
+
+bool sparseBitCorrection() {
+  constexpr silpack::BitProbability32 half = 1u << 31;
+  constexpr float rate = .012f;
+  text::SparseBitCorrection<2> prefix(1), worker(1);
+
+  // Two features collide. The second gradient sees the first one's squared error.
+  if (!prefix.begin(half)) return false;
+  prefix.add(0, 1.f);
+  prefix.add(0, -.5f);
+  if (prefix.predict() != half) return false;
+  prefix.learn(1, rate);
+  float weight = rate * .5f / std::sqrt(1.25f);
+  weight += rate * -.25f / std::sqrt(1.3125f);
+  const auto expected = static_cast<silpack::BitProbability32>(silpack::squash(weight) * 4294967296.);
+  const auto probe = [&](auto& model) {
+    if (!model.begin(half)) return silpack::BitProbability32{0};
+    model.add(0, 1.f);
+    return model.predict();
+  };
+
+  // A new worker inherits both weight and accumulated error, with no pending terms.
+  worker.copyWeightsFrom(prefix);
+  worker.learn(0, rate);
+  if (probe(worker) != expected) return false;
+
+  // Neither a disabled correction nor an extreme probability trains stale terms.
+  if (prefix.begin(half, false)) return false;
+  prefix.learn(0, rate);
+  if (probe(prefix) != expected) return false;
+  if (prefix.begin(1)) return false;
+  prefix.learn(0, rate);
+  if (probe(prefix) != expected) return false;
+
+  prefix.learn(0, rate);
+  worker.learn(0, rate);
+  const auto next = probe(prefix);
+  return next > 0 && next < expected && next == probe(worker);
+}
 
 bool websterWords() {
   using namespace silpack::webster;
@@ -270,6 +312,7 @@ bool pdfEscapes() {
 }  // namespace
 
 void testText(Suite& suite) {
+  suite.check(sparseBitCorrection(), "repeated slots, skipped bits and inherited correction weights");
   suite.check(websterWords(), "Webster common words, occupied codes and literal headings");
   suite.check(dickensWords(), "literal and recurring words with punctuation and escapes");
   suite.check(sambaHeaders(), "Samba generated headers, configure changes and literal markers");

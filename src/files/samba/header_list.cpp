@@ -22,8 +22,7 @@ struct Field {
 constexpr Field kMode = {100, 7};
 constexpr Field kSize = {124, 11};
 constexpr Field kTime = {136, 11};
-constexpr Field kChecksum = {148, 6};
-constexpr std::size_t kChecksumField = 8;  // bytes
+constexpr Field kChecksum = {kTarChecksumOffset, kTarChecksumDigits};
 constexpr std::size_t kType = 156;
 
 std::uint64_t readOctal(ByteView header, Field field) {
@@ -61,8 +60,7 @@ HeaderList splitHeaders(ByteView headers) {
                     headers.begin() + static_cast<std::ptrdiff_t>(std::min(headers.size(), kTarBlock)));
   std::string_view folder;
   for (; headers.size() >= kTarBlock; headers = headers.subspan(kTarBlock)) {
-    std::string_view name(reinterpret_cast<const char*>(headers.data()), kTarNameLength);
-    name = name.substr(0, name.find('\0'));
+    const auto name = tarNameField(headers);
     for (; !name.starts_with(folder); folder = folderOf(folder)) list.names.push_back('<');
     const std::string_view rest = name.substr(folder.size());
     list.names.insert(list.names.end(), rest.begin(), rest.end());
@@ -78,7 +76,7 @@ Bytes joinHeaders(const HeaderList& list) {
     throw std::runtime_error("invalid Samba header template");
   Bytes headers;
   std::string folder;
-  std::string_view names(reinterpret_cast<const char*>(list.names.data()), list.names.size());
+  std::string_view names = asText(list.names);
   for (const HeaderList::Numbers& numbers : list.numbers) {
     auto rest = takeName(names);
     while (rest.starts_with('<')) {
@@ -101,10 +99,7 @@ Bytes joinHeaders(const HeaderList& list) {
     writeOctal(header, kSize, numbers.size);
     writeOctal(header, kTime, numbers.time);
     header[kType] = isFolder ? '5' : '0';
-    // The checksum is the sum of all bytes, with spaces in place of the checksum.
-    std::fill_n(header.begin() + kChecksum.start, kChecksumField, std::uint8_t{' '});
-    std::uint64_t sum = 0;
-    for (const std::uint8_t byte : header) sum += byte;
+    const std::uint64_t sum = prepareTarChecksum(header);
     writeOctal(header, kChecksum, sum);
     header[kChecksum.start + kChecksum.digits] = 0;
     headers.insert(headers.end(), header.begin(), header.end());
@@ -124,7 +119,7 @@ void codeNumbers(SymbolCoder& coder, HeaderList& list) {
   std::uint64_t latest = 0;
   std::array<std::uint32_t, 2> lastKinds{};
 
-  std::string_view names(reinterpret_cast<const char*>(list.names.data()), list.names.size());
+  std::string_view names = asText(list.names);
   for (HeaderList::Numbers& numbers : list.numbers) {
     const auto name = takeName(names);
     std::uint64_t ending = 0;  // of the name, from its last period

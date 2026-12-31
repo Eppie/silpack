@@ -11,6 +11,7 @@
 
 #include "core/codec.h"
 #include "core/deflate/deflate.h"
+#include "core/little_endian.h"
 #include "files/mozilla/glyph_tables.h"
 #include "files/mozilla/name_order.h"
 #include "files/mozilla/palette_pixel_coder.h"
@@ -35,12 +36,12 @@ bool glyphMetrics() {
   using namespace silpack::mozilla;
   constexpr std::size_t count = 96;
   Bytes original(16 + count * 72);
-  writeNumber(original, 0, 8, count);
+  silpack::writeLittleEndian(original, 0, 8, count);
   for (std::size_t i = 0; i < count; ++i) {
     const auto at = 16 + i * 72;
-    writeNumber(original, at, 8, 32 + i);
-    writeNumber(original, at + 8, 8, std::bit_cast<std::uint64_t>(72.0));
-    writeNumber(original, at + 40, 8, std::bit_cast<std::uint64_t>(-8.0));
+    silpack::writeLittleEndian(original, at, 8, 32 + i);
+    silpack::writeLittleEndian(original, at + 8, 8, std::bit_cast<std::uint64_t>(72.0));
+    silpack::writeLittleEndian(original, at + 40, 8, std::bit_cast<std::uint64_t>(-8.0));
   }
   auto packed = original;
   glyphs::pack(packed);
@@ -54,7 +55,7 @@ bool glyphMetrics() {
     return false;
   } catch (const std::runtime_error&) {
   }
-  writeNumber(original, 24, 8, std::bit_cast<std::uint64_t>(0.5));
+  silpack::writeLittleEndian(original, 24, 8, std::bit_cast<std::uint64_t>(0.5));
   packed = original;
   glyphs::pack(packed);
   if (packed.back()) return false;

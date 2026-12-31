@@ -59,7 +59,7 @@ std::uint8_t plainLetter(std::uint8_t code) {
 Bytes shortenMarkup(ByteView text) {
   Bytes shortened;
   shortened.reserve(text.size());
-  std::string_view rest(reinterpret_cast<const char*>(text.data()), text.size());
+  std::string_view rest = asText(text);
   while (!rest.empty()) {
     if (const std::size_t i = findMeaning(rest); i < kMeanings.size()) {
       shortened.push_back(static_cast<std::uint8_t>(kFirstCode + i));

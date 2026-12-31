@@ -3,12 +3,12 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cmath>
 #include <cstdint>
 #include <span>
 #include <vector>
 
 #include "core/hash.h"
+#include "core/model/adagrad.h"
 #include "core/model/stretch_squash.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
@@ -37,13 +37,8 @@ class InstructionGuide {
   Number match_ = 0;
   int score_ = 0;
 
-  struct Bias {
-    float change = 0, squares = 1;
-    void update(float error, float rate = 0.12f * 0.85f) {
-      squares += error * error;
-      change += rate * error / std::sqrt(squares);
-    }
-  };
+  using Bias = AdaGradWeight<1>;
+  static constexpr float kBiasRate = 0.12f * 0.85f;
   struct Weights {
     Bias general[6]{};
     Bias surprise[12][6]{};
@@ -232,7 +227,7 @@ class InstructionGuide {
     const auto p = scheduledBit_ ? raw_ : 1 - raw_;
     auto& group = scheduleBias_[field_][strength_ >= 28][distance_];
     adjustment_ = &group[p > .99f ? 3 : p > .8f ? 2 : p > .2f ? 1 : 0];
-    return scheduledBit_ == majority_ ? -adjustment_->change : adjustment_->change;
+    return scheduledBit_ == majority_ ? -adjustment_->value : adjustment_->value;
   }
 
   void trainSchedule(bool one, float error) {
@@ -264,13 +259,7 @@ class InstructionGuide {
     forms_ = std::min(7u, forms * 8 / length_);
   }
 
-  struct Confidence {
-    float value = 0, squares = 4;
-    void update(float error, float rate) {
-      squares += error * error;
-      value += rate * error / std::sqrt(squares);
-    }
-  };
+  using Confidence = AdaGradWeight<4>;
   static constexpr std::size_t kClues = 19, kContexts = 16;
   struct Trust {
     Confidence hints[kClues][96]{};
@@ -506,19 +495,19 @@ class InstructionGuide {
     Weights& w = weights_[field_];
     general_ = &w.general[bin];
     surprise_ = &w.surprise[cost][bin];
-    float correction = general_->change + surprise_->change;
+    float correction = general_->value + surprise_->value;
     if (agrees_) {
       const auto& next = history_[match_];
       expected_ = (next.fields[field_] >> (left_ - 1)) & 1;
       const auto group = std::min(7, score_ / 16) + (next.loss > 2.0f ? 8 : 0);
       hint_ = &w.hint[group][2 * (expected_ == majority_) + (minority < 0.15f)];
-      correction += hint_->change;
+      correction += hint_->value;
     }
     if (mapped_) {
       mappedBit_ = (proposed_ >> (left_ - 1)) & 1;
       const auto p = mappedBit_ ? raw_ : 1 - raw_;
       alternative_ = &buckets_[p > .99f ? 3 : p > .8f ? 2 : p > .2f ? 1 : 0];
-      correction += mappedBit_ == majority_ ? -alternative_->change : alternative_->change;
+      correction += mappedBit_ == majority_ ? -alternative_->value : alternative_->value;
     }
     correction += scheduleOdds();
     correction += matchOdds();
@@ -533,10 +522,10 @@ class InstructionGuide {
     const float error = (one ? 1.0f : 0.0f) - probability_;
     trainSchedule(one, error);
     const float change = majority_ ? -error : error;
-    general_->update(change * 0.35f);
-    surprise_->update(change * 0.5f);
+    general_->update(change * 0.35f, kBiasRate);
+    surprise_->update(change * 0.5f, kBiasRate);
     if (agrees_) {
-      hint_->update(change);
+      hint_->update(change, kBiasRate);
       agrees_ = one == expected_;
     }
     if (field_ < kFields)

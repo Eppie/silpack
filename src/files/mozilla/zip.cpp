@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "core/deflate/deflate.h"
+#include "core/little_endian.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -52,12 +53,6 @@ void put(Bytes& output, std::size_t size, std::size_t value) {
 }
 void put(Bytes& output, std::string_view text) { output.insert(output.end(), text.begin(), text.end()); }
 
-std::uint32_t read(ByteView input, std::size_t offset, std::size_t size) {
-  std::uint32_t value = 0;
-  while (size-- > 0) value = value << 8 | input[offset + size];
-  return value;
-}
-
 /// The local time in the format of DOS: the date in the upper half, and seconds in twos.
 std::uint32_t dosTime(std::uint32_t seconds, std::uint32_t hoursBehind) {
   using namespace std::chrono;
@@ -93,20 +88,20 @@ Bytes compressed(const ZipMember& member) {
 
 /// Reads the member at the start of `input`, and removes it.
 std::optional<ZipMember> readMember(ByteView& input) {
-  const std::size_t compressedSize = read(input, 18, 4);
-  const std::size_t nameSize = read(input, 26, 2);
+  const std::size_t compressedSize = readLe32(input, 18);
+  const std::size_t nameSize = readLe16(input, 26);
   const std::size_t headerSize = kLocalHeaderSize + nameSize + kExtraSize;
   if (compressedSize > input.size() || headerSize > input.size() - compressedSize) return std::nullopt;
 
   ZipMember member;
   const ByteView name = input.subspan(kLocalHeaderSize, nameSize);
   member.file.name.assign(name.begin(), name.end());
-  member.modified = read(input, kLocalHeaderSize + nameSize + kTimesStart.size(), 4);
-  member.accessed = read(input, kLocalHeaderSize + nameSize + kTimesStart.size() + 4, 4);
-  while (member.hoursBehind < 24 && dosTime(member.modified, member.hoursBehind) != read(input, 10, 4)) {
+  member.modified = readLe32(input, kLocalHeaderSize + nameSize + kTimesStart.size());
+  member.accessed = readLe32(input, kLocalHeaderSize + nameSize + kTimesStart.size() + 4);
+  while (member.hoursBehind < 24 && dosTime(member.modified, member.hoursBehind) != readLe32(input, 10)) {
     ++member.hoursBehind;
   }
-  member.deflated = read(input, 8, 2) == kDeflated;
+  member.deflated = readLe16(input, 8) == kDeflated;
   const ByteView data = input.subspan(headerSize, compressedSize);
   if (member.deflated) {
     auto inflated = rfc1951::decodeBlocks(data);
@@ -127,7 +122,7 @@ std::optional<std::vector<ZipMember>> unzip(ByteView input) {
   std::vector<ZipMember> members;
   ByteView rest = input;
   const auto startsWith = [&](std::uint32_t magic) {
-    return rest.size() >= kLocalHeaderSize && read(rest, 0, 4) == magic;
+    return rest.size() >= kLocalHeaderSize && readLe32(rest, 0) == magic;
   };
   while (startsWith(kLocalFileHeaderSignature)) {
     auto member = readMember(rest);
@@ -137,7 +132,7 @@ std::optional<std::vector<ZipMember>> unzip(ByteView input) {
   for (ZipMember& member : members) {
     const auto entrySize = 46 + member.file.name.size() + kDirectoryExtraSize;
     if (rest.size() < entrySize || !startsWith(kCentralDirectoryHeaderSignature)) return std::nullopt;
-    member.markedAsText = read(rest, 36, 1) == 1;
+    member.markedAsText = rest[36] == 1;
     rest = rest.subspan(entrySize);
   }
   // Everything that is not kept, or not even looked at, has to be what zip() makes up.

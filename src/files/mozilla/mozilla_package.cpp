@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <numeric>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -16,15 +15,12 @@
 namespace silpack::mozilla {
 namespace {
 
-constexpr std::size_t kNameLength = 100;
-
 // The offsets of the fields in a tar header.
 enum Offset : std::size_t {
   kMode = 100,
   kUser = 108,
   kSize = 124,
   kModified = 136,
-  kChecksum = 148,
   kType = 156
 };
 constexpr std::string_view kUserFields = std::string_view("  2600 \0     0 \0", 16);
@@ -67,12 +63,10 @@ Bytes makeHeader(const TarEntry& entry, std::size_t size) {
   put(header, kMagicOffset, kMagicFields);
   put(header, kGroupNameOffset, kGroupName);
 
-  // The checksum counts itself as spaces.
-  put(header, kChecksum, "        ");
-  const std::size_t sum = std::accumulate(header.begin(), header.end(), std::size_t{0});
-  putOctal(header, kChecksum, 6, sum);
-  header[kChecksum + 6] = 0;
-  header[kChecksum + 7] = ' ';
+  const std::size_t sum = prepareTarChecksum(header);
+  putOctal(header, kTarChecksumOffset, kTarChecksumDigits, sum);
+  header[kTarChecksumOffset + kTarChecksumDigits] = 0;
+  header[kTarChecksumOffset + kTarChecksumLength - 1] = ' ';
   return header;
 }
 
@@ -121,8 +115,7 @@ std::optional<MozillaPackage> unpack(ByteView input) {
     const ByteView header = member.bytes.first(kTarBlock);
     const auto contents = member.bytes.subspan(kTarBlock, tarContentSize(header));
     TarEntry entry;
-    const auto name = header.first(kNameLength);
-    entry.file.name.assign(name.begin(), std::ranges::find(name, 0));
+    entry.file.name = tarNameField(header);
     entry.mode = static_cast<std::uint32_t>(readOctal(header, kMode, 6));
     entry.modified = static_cast<std::uint32_t>(readOctal(header, kModified, 11));
     entry.isFolder = header[kType] == '5';

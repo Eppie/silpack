@@ -4,6 +4,7 @@
 #include <array>
 #include <cmath>
 
+#include "core/lcg32.h"
 #include "core/model/activation.h"
 #include "core/model/apple_sme.h"
 #include "core/model/float32x16.h"
@@ -159,12 +160,12 @@ class Scatter {
  public:
   /// Between -1 and 1.
   float next() {
-    hiddenState_ = hiddenState_ * 1664525 + 1013904223;
-    return static_cast<float>(hiddenState_ >> 8) / 8388608.0f - 1.0f;
+    rngState_ = nextLcg32(rngState_);
+    return static_cast<float>(rngState_ >> 8) / 8388608.0f - 1.0f;
   }
 
  private:
-  std::uint32_t hiddenState_ = 12345;
+  std::uint32_t rngState_ = 12345;
 };
 
 }  // namespace

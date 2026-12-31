@@ -175,7 +175,10 @@ treatment.
 | `assistant` | A thread that does a job while its owner goes on |
 | `memory` | Aligned arrays, and large pages for large tables |
 | `progress` | Counts finished work, for the display of `-v` |
-| `bytes.h`, `hash.h` | The type for a series of bytes, and hash functions |
+| `bytes.h`, `little_endian.h` | Borrowed byte and text views, and unsigned fields up to eight bytes wide |
+| `hash.h`, `lcg32.h` | Context hashes and the deterministic generator step for initialization and replay |
+| `model/adagrad.h` | A scalar AdaGrad update shared by five formats |
+| `text/sparse_bit_correction.h` | Sparse log-odds adjustments for Dickens and Webster |
 
 A context summarizes part of the history as a number. Positions with the same
 number share statistics. Every `ContextMixingPredictor` includes the contexts in

@@ -9,6 +9,7 @@
 #include <iterator>
 #include <vector>
 
+#include "core/model/adagrad.h"
 #include "core/model/stretch_squash.h"
 #include "core/symbols/field_coder.h"
 
@@ -57,13 +58,7 @@ class InstructionMatchModel {
     }
     int get(Number key) const { return known & (1u << key) ? values[key] : -1; }
   };
-  struct Weight {
-    float value = 0, squares = 4;
-    void update(float error, float rate = .05f) {
-      squares += error * error;
-      value += rate * error / std::sqrt(squares);
-    }
-  };
+  using Weight = AdaGradWeight<4>;
   // Surprising early fields of an instruction sometimes signal that the
   // remaining forecasts are also less certain than on a typical instruction.
   class Reliability {
@@ -397,7 +392,7 @@ class InstructionMatchModel {
           agrees = agrees && right;
           original = original && (static_cast<Number>(bit) == alternate);
           const float error = (right ? 1.f : 0.f) - adjusted;
-          for (Number j = 0; j < kHints; ++j) table[j][hints[j]].update(error);
+          for (Number j = 0; j < kHints; ++j) table[j][hints[j]].update(error, .05f);
         } else {
           bit = encode(i, p);
         }

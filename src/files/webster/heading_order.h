@@ -6,6 +6,7 @@
 #include <vector>
 
 #include "core/coding/bit_predictor.h"
+#include "core/model/adagrad.h"
 #include "core/model/stretch_squash.h"
 #include "files/webster/markup_codes.h"
 
@@ -26,9 +27,7 @@ class HeadingOrder {
     float all = 0, sorted = 0, move = 0, hazard = 0, copy = 0, permitted = 0;
   };
   std::array<Dist, 512> tree_{};
-  struct Weight {
-    float value = 0, squares = 9;
-  };
+  using Weight = AdaGradWeight<9>;
   std::array<Weight, 6 * 512> weights_{};
   struct Feature {
     unsigned key;
@@ -128,8 +127,7 @@ class HeadingOrder {
       const auto& f = active_[j];
       auto& w = weights_[f.key];
       const float d = f.value * (bit - prediction_);
-      w.squares += d * d;
-      w.value += .03f * d / std::sqrt(w.squares);
+      w.update(d, .03f);
     }
   }
   void end(unsigned x) {

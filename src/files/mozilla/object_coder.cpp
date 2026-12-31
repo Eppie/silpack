@@ -9,12 +9,13 @@
 #include <utility>
 
 #include "core/hash.h"
+#include "core/little_endian.h"
 #include "core/parallel.h"
 #include "files/mozilla/alpha.h"
+#include "files/mozilla/ecoff_record_coder.h"
 #include "files/mozilla/guessed_number.h"
 #include "files/mozilla/jump_hints.h"
 #include "files/mozilla/link_order.h"
-#include "files/mozilla/ecoff_record_coder.h"
 #include "files/mozilla/relocation_coder.h"
 
 namespace silpack::mozilla {
@@ -55,8 +56,8 @@ class DynamicSymbolTableCoder {
       const auto codeField = [&](std::size_t offset, std::size_t size, GuessedNumber& model,
                                  GuessedNumber::Guesses guesses, std::initializer_list<uint64_t> contexts) {
         const uint64_t value =
-            model.code(coder_, readNumber(contents, entry + offset, size), size, guesses, contexts);
-        writeNumber(contents, entry + offset, size, value);
+            model.code(coder_, readLittleEndian(contents, entry + offset, size), size, guesses, contexts);
+        writeLittleEndian(contents, entry + offset, size, value);
         return value;
       };
       const std::size_t start = codeField(0, 4, starts_, {next}, {0});
@@ -93,7 +94,7 @@ class DynamicSymbolTableCoder {
         uint64_t& last = ends_[hashOf({symbol.section, prefix})];
         const uint64_t end = previous_.value + previous_.size;
         const uint64_t address = i < 14 ? layout.section(name).address : 0;
-        const uint64_t value = readNumber(contents, entry + 8, 8);
+        const uint64_t value = readLittleEndian(contents, entry + 8, 8);
         const auto guess = values_.codeGuess(coder_, value,
                                              {address == 0 ? std::nullopt : std::optional(address),
                                               known.value, end, (end + 7) & ~uint64_t{7}, last, 0},
@@ -103,7 +104,7 @@ class DynamicSymbolTableCoder {
         symbol.value =
             guess ? *guess
                   : last + distances_.code(coder_, value - last, 8, {}, {kinds, hashOf({kinds, prefix})});
-        writeNumber(contents, entry + 8, 8, symbol.value);
+        writeLittleEndian(contents, entry + 8, 8, symbol.value);
         last = symbol.value + symbol.size;
         previous_.value = symbol.value;
       }
@@ -156,8 +157,8 @@ class ProcedureTableCoder {
               ? std::optional((library.procedures[next] - table.address) & 0xFFFFFFFF)
               : std::nullopt;
       const uint64_t begin =
-          starts_.code(coder_, readNumber(contents, entry, 4), 4, {start}, {start.has_value()});
-      writeNumber(contents, entry, 4, begin);
+          starts_.code(coder_, readLittleEndian(contents, entry, 4), 4, {start}, {start.has_value()});
+      writeLittleEndian(contents, entry, 4, begin);
       if (begin == start) ++next;
 
       const uint64_t place = table.address + static_cast<uint64_t>(static_cast<std::int32_t>(begin));
@@ -166,9 +167,9 @@ class ProcedureTableCoder {
                                                   : 0;
       const auto pointerTo = [&](uint64_t goal) { return std::optional((goal - address - 4) & 0xFFFFFFFF); };
       const uint64_t pointer = pointers_.code(
-          coder_, readNumber(contents, entry + 4, 4), 4,
+          coder_, readLittleEndian(contents, entry + 4, 4), 4,
           {0, pointerTo(target + 8), pointerTo(target), pointerTo(target + 16)}, {shape, shape & 1});
-      writeNumber(contents, entry + 4, 4, pointer);
+      writeLittleEndian(contents, entry + 4, 4, pointer);
       if (pointer != 0) target = address + 4 + static_cast<uint64_t>(static_cast<std::int32_t>(pointer));
     }
   }
@@ -178,7 +179,7 @@ class ProcedureTableCoder {
   static uint64_t shapeOf(ByteView contents, std::size_t offset, std::size_t end) {
     constexpr std::size_t kInstructions = 8;
     for (std::size_t i = 0; i < kInstructions && offset + 4 <= end; ++i, offset += 4) {
-      const auto word = static_cast<uint32_t>(readNumber(contents, offset, 4));
+      const auto word = static_cast<uint32_t>(readLittleEndian(contents, offset, 4));
       if (word >> 16 == (kLoadAddress << 10 | kStackPointer << 5 | kStackPointer))
         return hashOf({word & 0xFFFF, i}) | 1;
       if (word >> 26 == kJump) return hashOf({i}) & ~uint64_t{1};
@@ -213,7 +214,7 @@ class GotCoder {
     for (std::size_t i = 0; i < table.size / 8; ++i) {
       const std::size_t entry = table.offset + 8 * i;
       const auto symbol = library.symbolOfGotEntry(i);
-      uint64_t value = readNumber(contents, entry, 8);
+      uint64_t value = readLittleEndian(contents, entry, 8);
       if (symbol) {
         const Symbol& about = library.symbols[*symbol];
         const auto before = find(values_, about.nameId);
@@ -231,7 +232,7 @@ class GotCoder {
         value = guess ? *guess : localPointer(value, library);
         last = value;
       }
-      writeNumber(contents, entry, 8, value);
+      writeLittleEndian(contents, entry, 8, value);
     }
   }
 
@@ -302,9 +303,9 @@ bool isSorted(std::span<const Relocation> relocations) {
 void writeRelocations(Bytes& contents, const EcoffLayout& layout, std::span<const Relocation> relocations) {
   std::size_t entry = layout.section(".rel.dyn").offset;
   for (const Relocation& relocation : relocations) {
-    writeNumber(contents, entry, 8, relocation.relocationAddress);
-    writeNumber(contents, entry + 8, 4, relocation.symbolIndex << 8 | (relocation.type & 0xFF));
-    writeNumber(contents, entry + 12, 4, relocation.unused);
+    writeLittleEndian(contents, entry, 8, relocation.relocationAddress);
+    writeLittleEndian(contents, entry + 8, 4, relocation.symbolIndex << 8 | (relocation.type & 0xFF));
+    writeLittleEndian(contents, entry + 12, 4, relocation.unused);
     entry += Library::kRelocationSize;
   }
 }
@@ -316,7 +317,7 @@ void predictFrame(ByteView code, std::span<std::uint8_t> descriptor) {
   constexpr std::size_t kMaxInstructions = 32;
   descriptor[0] = 0x31;  // compact stack frame
   for (std::size_t i = 0; i < kMaxInstructions && 4 * (i + 1) <= code.size(); ++i) {
-    const auto word = static_cast<uint32_t>(readNumber(code, 4 * i, 4));
+    const auto word = static_cast<uint32_t>(readLittleEndian(code, 4 * i, 4));
     const uint32_t op = word >> 26, a = field(word, 21, 5), b = field(word, 16, 5);
     const uint32_t immediate = field(word, 0, 16);
     if (op == kJump || op >= kFirstBranch) break;
@@ -354,7 +355,7 @@ Bytes predictUnwindInfo(ByteView contents, const EcoffLayout& layout) {
   const auto code = sectionBytes(contents, layout, ".text");
   for (std::size_t i = 0; i + Library::kProcedureSize <= table.size; i += Library::kProcedureSize) {
     const auto relative = [&](std::size_t at) {
-      return signExtend(static_cast<uint32_t>(readNumber(contents, table.offset + at, 4)), 32);
+      return signExtend(static_cast<uint32_t>(readLittleEndian(contents, table.offset + at, 4)), 32);
     };
     const uint64_t pointer = relative(i + 4);
     const uint64_t start = table.address + relative(i);
@@ -500,7 +501,7 @@ void ObjectCoder::codeInstructions(SymbolCoder& coder, std::span<std::future<voi
     // The hints have to wait for the global offset table.
     std::size_t offset = library.layout.section(".text").offset;
     for (const uint32_t word : code.words) {
-      writeNumber(object.contents, offset, 4, word);
+      writeLittleEndian(object.contents, offset, 4, word);
       offset += 4;
     }
     library.procedures = std::move(code.procedures);
@@ -548,10 +549,10 @@ void ObjectCoder::codePointers(SymbolCoder& coder) {
       const std::size_t entry = table.offset + i * Library::kSymbolSize + 8;
       if (!std::ranges::binary_search(object.library.procedures, symbol.value)) {
         symbol.value =
-            leftOver.code(coder, readNumber(object.contents, entry, 8), 8, {lastLeftOver + 32}, {0});
+            leftOver.code(coder, readLittleEndian(object.contents, entry, 8), 8, {lastLeftOver + 32}, {0});
         lastLeftOver = symbol.value;
       }
-      writeNumber(object.contents, entry, 8, symbol.value);
+      writeLittleEndian(object.contents, entry, 8, symbol.value);
     }
     offsets.addDefinitions(object.library);
   }
@@ -568,7 +569,7 @@ void ObjectCoder::codePointers(SymbolCoder& coder) {
     if (sorts) relocationCoder.codeOrder(relocations, orders[i].positions);
     for (const Relocation& relocation : relocations) {
       if (const auto offset = layout.offsetOf(relocation.relocationAddress, 8))
-        writeNumber(contents, *offset, 8, relocation.value);
+        writeLittleEndian(contents, *offset, 8, relocation.value);
     }
     if (sorts) sortLikeLinker(relocations);
     writeRelocations(contents, layout, relocations);
@@ -614,7 +615,7 @@ void ObjectCoder::moveTo(const std::vector<File*>& files) {
     addPredictedJumpHints(code);
     std::size_t offset = objects_[i].library.layout.section(".text").offset;
     for (const uint32_t word : code.words) {
-      writeNumber(objects_[i].contents, offset, 4, word);
+      writeLittleEndian(objects_[i].contents, offset, 4, word);
       offset += 4;
     }
     files[i]->contents = std::move(objects_[i].contents);

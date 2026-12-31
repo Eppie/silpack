@@ -7,6 +7,7 @@
 #include <vector>
 
 #include "core/coding/byte_stream.h"
+#include "core/little_endian.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mr/dicom.h"
@@ -41,7 +42,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   const ByteView images = input.subspan(layout.start);
   Pixels pixels(images.size() / 2);
   for (std::size_t i = 0; i < pixels.size(); ++i) {
-    pixels[i] = static_cast<std::uint16_t>(images[2 * i] | images[2 * i + 1] << 8);
+    pixels[i] = static_cast<std::uint16_t>(readLe16(images, 2 * i));
   }
   const std::uint16_t highest =
       pixels.empty() ? std::uint16_t{0} : *std::max_element(pixels.begin(), pixels.end());

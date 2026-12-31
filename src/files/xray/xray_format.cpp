@@ -6,6 +6,7 @@
 #include <span>
 #include <stdexcept>
 
+#include "core/little_endian.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
@@ -27,7 +28,7 @@ std::size_t readField(ByteView header, std::size_t offset) {
   return header[offset] * 256u + header[offset + 1];
 }
 
-int readPixel(ByteView input, std::size_t offset) { return input[offset] | input[offset + 1] << 8; }
+int readPixel(ByteView input, std::size_t offset) { return static_cast<int>(readLe16(input, offset)); }
 
 void codeHeader(SymbolCoder& coder, std::span<std::uint8_t> header) {
   SymbolModel model({.bits = 8, .contexts = 2});

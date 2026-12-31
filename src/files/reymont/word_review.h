@@ -5,6 +5,7 @@
 #include <span>
 #include <vector>
 
+#include "core/lcg32.h"
 #include "core/model/word_prefix_predictor.h"
 
 namespace silpack::reymont {
@@ -40,7 +41,7 @@ class WordReview {
   void review() {
     model_.network().swapHiddenState(state_);
     for (int pass = 0; pass < 2; ++pass) {
-      random_ = random_ * 1664525u + 1013904223u;
+      random_ = nextLcg32(random_);
       const auto positions = examples_.size() - window_ + 1;
       const auto first = (static_cast<std::uint64_t>(random_) * positions) >> 32;
       for (const auto& word : std::span(examples_).subspan(first, window_)) {

@@ -9,6 +9,7 @@
 #include <utility>
 
 #include "core/hash.h"
+#include "core/little_endian.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -59,8 +60,8 @@ class RelocationCoder::ClassLinks {
     for (const auto ptr : lib_.procedures) {
       const auto offset = ptr - text;
       if (offset >= code.size() || code.size() - offset < 24) continue;
-      const auto adjust = readNumber(code, offset + 16, 4);
-      const auto branch = readNumber(code, offset + 20, 4);
+      const auto adjust = readLittleEndian(code, offset + 16, 4);
+      const auto branch = readLittleEndian(code, offset + 20, 4);
       if (adjust >> 16 != 0x2210 || branch >> 21 != 0x61F) continue;
       const auto dest = ptr + 24 + 4 * (((branch & 0x1FFFFF) ^ 0x100000) - 0x100000);
       wrappers_[dest].emplace_back(static_cast<std::int16_t>(adjust), ptr);

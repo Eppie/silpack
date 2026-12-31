@@ -14,12 +14,6 @@ constexpr std::string_view kLineBreak = "\r\n";
 constexpr std::string_view kEmptyLine = "\r\n\r\n";
 constexpr std::uint8_t kEscape = 0x01;  // before a byte that would mean something else here
 
-std::string_view asText(ByteView bytes) {
-  return {reinterpret_cast<const char*>(bytes.data()), bytes.size()};
-}
-
-void append(Bytes& bytes, std::string_view text) { bytes.insert(bytes.end(), text.begin(), text.end()); }
-
 // Predicts line breaks. Finds out by itself how wide the lines are, which changes a few times.
 class BreakModel {
  public:
@@ -86,7 +80,7 @@ Bytes codeLineBreaks(SymbolCoder& coder, ByteView joined, ByteView original) {
   for (std::size_t i = 0; i < joined.size(); ++i) {
     const std::uint8_t byte = joined[i];
     if (byte == '\n') {
-      append(text, kEmptyLine);
+      appendText(text, kEmptyLine);
       lineStart = text.size();
     } else if (byte == ' ') {
       std::size_t next = i + 1;
@@ -106,7 +100,7 @@ Bytes codeLineBreaks(SymbolCoder& coder, ByteView joined, ByteView original) {
                         static_cast<BitProbability32>(static_cast<double>(probability) * 4294967296.0));
       model.update(isBreak);
       if (isBreak) {
-        append(text, kLineBreak);
+        appendText(text, kLineBreak);
         lineStart = text.size();
       } else {
         text.push_back(' ');

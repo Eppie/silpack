@@ -3,12 +3,11 @@
 #include <algorithm>
 #include <array>
 #include <bit>
-#include <cmath>
 #include <cstdint>
 #include <vector>
 
 #include "core/coding/bit_predictor.h"
-#include "core/model/stretch_squash.h"
+#include "core/text/sparse_bit_correction.h"
 #include "files/dickens/word_codes.h"
 
 namespace silpack::dickens {
@@ -64,20 +63,13 @@ class DialogueCorrection {
   }
 
   BitProbability32 predict(BitProbability32 base) {
-    used_ = rows_ = 0;
+    rows_ = 0;
     // Retain the word cache's ranking of items after the first bit.
-    if (role_ == kLow || (role_ == kNumber && partial_ > 1)) return base;
-    const float p = static_cast<float>(static_cast<double>(base) / 4294967296.);
-    if (p <= .0005f || p >= .9995f) return base;
-    const float odds = stretch(p);
-    const float sign = odds > 0 ? 1.f : -1.f;
-    const unsigned strength = std::min(7u, static_cast<unsigned>(std::abs(odds)));
-    float adjustment = 0;
-    const auto add = [&](unsigned key, float value) {
-      const unsigned slot = hash(key) & (kSize - 1);
-      terms_[used_++] = {slot, value};
-      adjustment += weights_[slot].value * value;
-    };
+    const bool skip = role_ == kLow || (role_ == kNumber && partial_ > 1);
+    if (!correction_.begin(base, !skip)) return base;
+    const float sign = correction_.sign();
+    const unsigned strength = correction_.confidence();
+    const auto add = [&](unsigned key, float scale) { correction_.add(hash(key) & (kSize - 1), scale); };
     for (unsigned i = 0; i < kCues; ++i) {
       const unsigned key = keys_[i] * 997u;
       add(key + partial_, 1);
@@ -98,21 +90,14 @@ class DialogueCorrection {
       add(group + 64 + age, previous);
       add(group + 96 + level, previous);
     }
-    prediction_ = squash(std::clamp(odds + adjustment, -15.f, 15.f));
-    return static_cast<BitProbability32>(static_cast<double>(prediction_) * 4294967296.);
+    return correction_.predict();
   }
 
   void learn(int bit) {
     const auto value = static_cast<unsigned>(bit);
     partial_ = partial_ * 2 + value;
     ++time_;
-    for (unsigned i = 0; i < used_; ++i) {
-      const auto [slot, scale] = terms_[i];
-      auto& w = weights_[slot];
-      const float error = scale * (static_cast<float>(bit) - prediction_);
-      w.square += error * error;
-      w.value += .006f * error / std::sqrt(w.square);
-    }
+    correction_.learn(bit, .006f);
     for (unsigned i = 0; i < rows_; ++i) {
       auto& row = *seen_[i];
       ++row.total;
@@ -197,25 +182,16 @@ class DialogueCorrection {
   unsigned first_ = 0, reportWords_ = 0, paragraphType_ = 0, previousType_ = 0;
   unsigned punctuation_ = 0, previousMark_ = 0, sinceName_ = 0;
   bool report_ = false;
-  struct Weight {
-    float value = 0, square = 1;
-  };
   struct Counts {
     unsigned total = 0, ones = 0, time = 0, bit = 0;
   };
-  struct Term {
-    unsigned slot;
-    float scale;
-  };
   static constexpr unsigned kSize = 1u << 21;
   static constexpr unsigned kCues = 25;
-  std::vector<Weight> weights_{kSize};
+  text::SparseBitCorrection<kCues * 6> correction_{kSize};
   std::vector<Counts> counts_{kSize};
-  std::array<Term, kCues * 6> terms_{};
   std::array<Counts*, kCues> seen_{};
   std::array<unsigned, kCues> keys_{};
-  unsigned used_ = 0, rows_ = 0, partial_ = 1, time_ = 0, role_ = 0;
-  float prediction_ = 0;
+  unsigned rows_ = 0, partial_ = 1, time_ = 0, role_ = 0;
   static unsigned hash(unsigned v) {
     v ^= v >> 16;
     v *= 0x7feb352du;

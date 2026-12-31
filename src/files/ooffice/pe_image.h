@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/bytes.h"
+#include "core/little_endian.h"
 
 namespace silpack::ooffice {
 
@@ -49,8 +50,5 @@ struct PeImage {
     return number - imageBase >= kHeaderSize && number - imageBase < sizeOfImage;
   }
 };
-
-std::uint32_t readLe32(ByteView bytes, std::size_t at);
-void writeLe32(std::span<std::uint8_t> bytes, std::size_t at, std::uint32_t word);
 
 }  // namespace silpack::ooffice

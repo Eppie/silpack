@@ -157,13 +157,13 @@ std::string PdfPage::restoreMove(std::string_view line) const {
 
 Bytes PdfPage::rewrite(ByteView bytes, bool compact) {
   Bytes result;
-  std::string_view rest(reinterpret_cast<const char*>(bytes.data()), bytes.size());
+  std::string_view rest = asText(bytes);
   while (!rest.empty()) {
     const auto end = rest.find('\n');
     const auto line = rest.substr(0, end);
     const auto replacement = compact ? compactMove(line) : restoreMove(line);
     const std::string_view output = replacement.empty() ? line : std::string_view(replacement);
-    result.insert(result.end(), output.begin(), output.end());
+    appendText(result, output);
     for (char c : compact ? output : line) next(static_cast<std::uint8_t>(c));
     if (end == std::string_view::npos) break;
     next('\n');

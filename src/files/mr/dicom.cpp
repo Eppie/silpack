@@ -4,6 +4,8 @@
 #include <cstdint>
 #include <vector>
 
+#include "core/little_endian.h"
+
 namespace silpack::mr {
 namespace {
 
@@ -18,12 +20,6 @@ constexpr std::uint32_t kPixels = 0x7FE00010;
 
 constexpr std::size_t kMinSide = 32;
 constexpr std::size_t kMaxSide = 1024;
-
-std::uint32_t readNumber(ByteView input, std::size_t at, std::size_t bytes) {
-  std::uint32_t value = 0;
-  for (std::size_t i = bytes; i-- > 0;) value = value << 8 | input[at + i];
-  return value;
-}
 
 /// Reads numbers such as "0.5\\-12.25".
 std::vector<double> readDecimals(ByteView text) {
@@ -85,8 +81,8 @@ std::optional<ImageLayout> readHeader(ByteView input) {
   std::size_t bitsPerPixel = 0;
   std::size_t at = 0;
   while (at + 8 <= input.size()) {
-    const std::uint32_t tag = readNumber(input, at, 2) << 16 | readNumber(input, at + 2, 2);
-    const std::size_t size = readNumber(input, at + 4, 4);
+    const std::uint32_t tag = readLe16(input, at) << 16 | readLe16(input, at + 2);
+    const std::size_t size = readLe32(input, at + 4);
     at += 8;
     if (tag == kPixels) {
       layout.start = at;
@@ -98,7 +94,7 @@ std::optional<ImageLayout> readHeader(ByteView input) {
     }
     if (size > input.size() - at) return std::nullopt;
     if (size == 2) {
-      const std::uint32_t value = readNumber(input, at, 2);
+      const std::uint32_t value = readLe16(input, at);
       if (tag == kRows) layout.height = value;
       if (tag == kColumns) layout.width = value;
       if (tag == kBitsPerPixel) bitsPerPixel = value;

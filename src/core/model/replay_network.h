@@ -8,6 +8,7 @@
 #include <span>
 #include <vector>
 
+#include "core/lcg32.h"
 #include "core/model/gru_predictor.h"
 
 namespace silpack {
@@ -79,7 +80,7 @@ class ReplayNetwork {
   void replayWindow() {
     network_.swapHiddenState(replayState_);
     for (unsigned pass = 0; pass < replayPasses_; ++pass) {
-      random_ = random_ * 1664525u + 1013904223u;
+      random_ = nextLcg32(random_);
       const auto positions = examples_.size() - bpttWindow_ + 1;
       const std::size_t start = (static_cast<std::uint64_t>(random_) * positions) >> 32;
       for (const Example& e : std::span(examples_).subspan(start, bpttWindow_)) {

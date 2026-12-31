@@ -16,19 +16,7 @@ constexpr std::size_t kPeSignatureAndCoffHeaderSize = 24;  // with the magic num
 constexpr std::size_t kMinOptionalHeaderSize = 200;
 constexpr std::size_t kSectionHeaderSize = 40;
 
-std::uint32_t readLe16(ByteView bytes, std::size_t at) {
-  return static_cast<std::uint32_t>(bytes[at] | bytes[at + 1] << 8);
-}
-
 }  // namespace
-
-std::uint32_t readLe32(ByteView bytes, std::size_t at) {
-  return readLe16(bytes, at) | readLe16(bytes, at + 2) << 16;
-}
-
-void writeLe32(std::span<std::uint8_t> bytes, std::size_t at, std::uint32_t word) {
-  for (std::size_t i = 0; i < 4; ++i) bytes[at + i] = static_cast<std::uint8_t>(word >> (8 * i));
-}
 
 std::optional<PeImage> PeImage::parse(ByteView header, std::size_t fileSize) {
   if (!validFileSize(fileSize) || header.size() < kHeaderSize || readLe16(header, 0) != kDosSignature)

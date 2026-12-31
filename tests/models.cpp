@@ -10,16 +10,17 @@
 #include <string_view>
 #include <vector>
 
+#include "core/lcg32.h"
+#include "core/model/adaptive_probability_map.h"
 #include "core/model/byte_network.h"
-#include "core/model/prefix_probability_tree.h"
 #include "core/model/context_predictor.h"
 #include "core/model/dense_layer.h"
 #include "core/model/forecast_calibration.h"
+#include "core/model/gru_predictor.h"
 #include "core/model/match_model.h"
 #include "core/model/mixer_layer.h"
-#include "core/model/adaptive_probability_map.h"
+#include "core/model/prefix_probability_tree.h"
 #include "core/model/replay_network.h"
-#include "core/model/gru_predictor.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/value_history.h"
 #include "symbols.h"
@@ -28,6 +29,15 @@ namespace tests {
 namespace {
 
 using silpack::Bytes;
+
+bool lcg32Sequence() {
+  std::uint32_t state = 12345;
+  for (const auto expected : {87628868u, 71072467u, 2332836374u, 2726892157u}) {
+    state = silpack::nextLcg32(state);
+    if (state != expected) return false;
+  }
+  return true;
+}
 
 bool sharedMatches() {
   using silpack::MatchModel;
@@ -444,6 +454,7 @@ bool forecastCalibration() {
 void testModels(Suite& suite) {
   suite.check(denseBatches(83, 64, 16) && denseBatches(48, 48, 0) && denseBatches(96, 96, 0),
               "identical dense forecasts and gradients across batch sizes");
+  suite.check(lcg32Sequence(), "32-bit linear congruential sequence from seed 12345");
   suite.check(sharedMatches(), "matches across block boundaries");
   suite.check(sharedCounters(), "shared counters with a pending byte");
   suite.check(partialGradientBatch(), "recurrent gradients across partial and complete batches");

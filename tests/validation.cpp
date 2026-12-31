@@ -11,12 +11,14 @@
 
 #include "core/codec.h"
 #include "core/input/tar.h"
+#include "core/little_endian.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/all_formats.h"
 #include "files/dickens/word_codes.h"
 #include "files/mozilla/gif.h"
 #include "files/mozilla/manifest_coder.h"
+#include "files/mozilla/mozilla_package.h"
 #include "files/ooffice/pe_image.h"
 #include "files/osdb/test_table.h"
 #include "files/reymont/pdf_layout_coder.h"
@@ -188,6 +190,64 @@ bool playerProjection() {
   return xml::compactPlayers(*ordered) == 0 && changed == *ordered;
 }
 
+bool byteViews() {
+  const Bytes bytes{0, 'a', 0xFF, 0};
+  const auto text = asText(bytes);
+  if (text.size() != bytes.size() || text.data() != reinterpret_cast<const char*>(bytes.data())) return false;
+  Bytes copy;
+  appendText(copy, text);
+  return copy == bytes && asText({}).empty();
+}
+
+bool littleEndianFields() {
+  const Bytes bytes{0, 0x78, 0x9A, 0xBC, 0xDE, 0x12, 0x34, 0x56, 0xF8};
+  Bytes copy(bytes.size(), 0);
+  writeLittleEndian(copy, 1, 8, 0xF8563412DEBC9A78ULL);
+  if (copy != bytes) return false;
+  writeLe32(copy, 2, 0xAABBCCDDu);
+  if (copy != Bytes{0, 0x78, 0xDD, 0xCC, 0xBB, 0xAA, 0x34, 0x56, 0xF8}) return false;
+  return readLe16(bytes, 1) == 0x9A78u && readLe32(bytes, 1) == 0xDEBC9A78u &&
+         readLittleEndian(bytes, 1, 3) == 0xBC9A78u && readLittleEndian(bytes, 1, 8) == 0xF8563412DEBC9A78ULL;
+}
+
+bool tarFields() {
+  Bytes header(kTarBlock, 'x');
+  if (tarNameField(header) != std::string(100, 'x')) return false;
+  header[1] = '/';
+  header[3] = 0;
+  if (tarNameField(header) != "x/x" || tarMemberName(header) != "x") return false;
+  header[2] = 0;
+  if (tarNameField(header) != "x/" || !tarMemberName(header).empty()) return false;
+
+  header.assign(kTarBlock + 1, 0xFF);
+  Bytes expected = header;
+  std::fill_n(expected.begin() + 148, 8, ' ');
+  return prepareTarChecksum(header) == 504 * 255 + 8 * 32 && header == expected;
+}
+
+bool tarHeaderStyles() {
+  // Both archives contain a one-byte file called x/a, with mode and time zero.
+  samba::HeaderList list;
+  list.names = {'x', '/', 'a', '\n'};
+  list.numbers.push_back({.size = 1});
+  const Bytes headers = samba::joinHeaders(list);
+  if (headers.size() != kTarBlock ||
+      !std::ranges::equal(ByteView(headers).subspan(148, 8), std::string_view("003651\0 ", 8)) ||
+      samba::joinHeaders(samba::splitHeaders(headers)) != headers)
+    return false;
+
+  mozilla::MozillaPackage package;
+  auto& file = package.entries.emplace_back().file;
+  file.name = "x/a";
+  file.contents = {'b'};
+  const Bytes tar = mozilla::pack(package);
+  if (tar.size() != 2 * kTarBlock ||
+      !std::ranges::equal(ByteView(tar).subspan(148, 8), std::string_view("  7273\0 ", 8)))
+    return false;
+  const auto copy = mozilla::unpack(tar);
+  return copy && mozilla::pack(*copy) == tar;
+}
+
 bool tarMembers() {
   samba::HeaderList list;
   list.first.resize(kTarBlock);
@@ -352,6 +412,10 @@ void testValidation(Suite& suite) {
   suite.check(arithmeticFraming(), "arithmetic terminator and bounded lookahead");
   suite.check(manifestSizes(), "Mozilla manifest sizes and expansion limit");
   suite.check(playerProjection(), "XML player records, empty elements, padding, length and literal fallback");
+  suite.check(byteViews(), "byte views preserve embedded NULs and high bytes");
+  suite.check(littleEndianFields(), "unaligned unsigned little-endian fields");
+  suite.check(tarFields(), "tar name boundaries and unsigned header checksum");
+  suite.check(tarHeaderStyles(), "Samba and Mozilla tar checksum padding and reconstruction");
   suite.check(tarMembers(), "Samba and XML tar members, names and content sizes");
   suite.check(literalPageMarker(), "Samba literal run marker after an extracted code page entry");
   suite.check(syllablePages(), "Samba sorted syllable sets and literal fallback");

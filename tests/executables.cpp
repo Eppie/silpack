@@ -7,17 +7,18 @@
 #include <string_view>
 #include <vector>
 
+#include "core/little_endian.h"
 #include "core/progress.h"
 #include "files/mozilla/alpha.h"
-#include "files/mozilla/charset_tables.h"
 #include "files/mozilla/alpha_instruction_coder.h"
-#include "files/mozilla/object_coder.h"
+#include "files/mozilla/charset_tables.h"
 #include "files/mozilla/ecoff_layout.h"
+#include "files/mozilla/object_coder.h"
 #include "files/mozilla/relocation_coder.h"
-#include "files/ooffice/x86_instruction_state.h"
 #include "files/ooffice/forward_branches.h"
 #include "files/ooffice/import_ordinals.h"
 #include "files/ooffice/jump_labels.h"
+#include "files/ooffice/x86_instruction_state.h"
 #include "symbols.h"
 
 namespace tests {
@@ -34,14 +35,14 @@ bool charsetGrids() {
   for (unsigned kind = 0; kind < 3; ++kind) {
     Bytes data(2 * (8 + count));
     constexpr std::array<unsigned, 8> header = {1, 4, 5, 8, 1, 0x4e00, 0x4e00 + count - 1, 0};
-    for (std::size_t i = 0; i < header.size(); ++i) writeNumber(data, 2 * i, 2, header[i]);
+    for (std::size_t i = 0; i < header.size(); ++i) silpack::writeLittleEndian(data, 2 * i, 2, header[i]);
     for (unsigned i = 0; i < count; ++i) {
       const unsigned j = (i + 7) % count;
       unsigned code = 0x2121 + (j / 94) * 256 + j % 94;
       if (kind == 0) code = 0xa140 + (i / 157) * 256 + i % 157 + (i % 157 >= 63 ? 34 : 0);
       if (kind == 2) code = i * 17 % 8192;
       if (i % (89 + kind) == 0) code = 0xfffd;
-      writeNumber(data, 2 * (8 + i), 2, code);
+      silpack::writeLittleEndian(data, 2 * (8 + i), 2, code);
     }
     tables.push_back({kind * 11, std::move(data)});
   }
@@ -232,13 +233,13 @@ bool alphaFrames() {
   constexpr auto data = code + 16;
   constexpr auto table = data + 24;
   bytes.resize(table + 24);
-  writeNumber(bytes, 2, 2, 3);
+  silpack::writeLittleEndian(bytes, 2, 2, 3);
   const auto section = [&](std::size_t n, std::string_view name, std::size_t start, std::size_t count) {
     const auto header = EcoffLayout::kFixedHeaderSize + n * EcoffLayout::kSectionHeaderSize;
     std::ranges::copy(name, bytes.data() + header);
-    writeNumber(bytes, header + 16, 8, start);
-    writeNumber(bytes, header + 24, 8, count);
-    writeNumber(bytes, header + 32, 8, start);
+    silpack::writeLittleEndian(bytes, header + 16, 8, start);
+    silpack::writeLittleEndian(bytes, header + 24, 8, count);
+    silpack::writeLittleEndian(bytes, header + 32, 8, start);
   };
   section(0, ".text", code, 16);
   section(1, ".xdata", data, 24);
@@ -246,13 +247,13 @@ bool alphaFrames() {
   const auto word = [&](uint32_t op, uint32_t reg, uint32_t offset) {
     return op << 26 | reg << 21 | kStackPointer << 16 | offset;
   };
-  writeNumber(bytes, code, 4, word(kLoadAddress, kStackPointer, 0xFFE0));
-  writeNumber(bytes, code + 4, 4, word(kStoreQuad, kReturnAddress, 0));
-  writeNumber(bytes, code + 8, 4, word(kStoreQuad, 9, 8));
-  writeNumber(bytes, code + 12, 4, kJump << 26);
+  silpack::writeLittleEndian(bytes, code, 4, word(kLoadAddress, kStackPointer, 0xFFE0));
+  silpack::writeLittleEndian(bytes, code + 4, 4, word(kStoreQuad, kReturnAddress, 0));
+  silpack::writeLittleEndian(bytes, code + 8, 4, word(kStoreQuad, 9, 8));
+  silpack::writeLittleEndian(bytes, code + 12, 4, kJump << 26);
   for (std::size_t at = 0; at < 16; at += 8) {
-    writeNumber(bytes, table + at, 4, code - table);
-    writeNumber(bytes, table + at + 4, 4, data - table - 4);
+    silpack::writeLittleEndian(bytes, table + at, 4, code - table);
+    silpack::writeLittleEndian(bytes, table + at + 4, 4, data - table - 4);
     const auto first = data + at;
     bytes[first] = 0x31;
     bytes[first + 3] = 2;

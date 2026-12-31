@@ -47,7 +47,6 @@ class Manuals {
 
  private:
   static View leaf(View name) { return name.substr(name.rfind('/') + 1); }
-  static View asText(ByteView bytes) { return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; }
 
   // Keep the common boilerplate and the date field from a literal page.
   void learn(View text) {

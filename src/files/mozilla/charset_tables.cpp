@@ -8,10 +8,11 @@
 #include <utility>
 
 #include "core/hash.h"
+#include "core/little_endian.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/symbol_model.h"
-#include "files/mozilla/guessed_number.h"
 #include "files/mozilla/ecoff_layout.h"
+#include "files/mozilla/guessed_number.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -95,7 +96,7 @@ Bytes toBytes(const Table& table) {
   const std::size_t listStart = rangeStart + 3 * count;
   Bytes bytes(2 * (listStart + table.list.size()));
   const auto put = [&](std::size_t word, std::size_t value) {
-    writeNumber(bytes, 2 * word, 2, value & 0xFFFF);
+    writeLittleEndian(bytes, 2 * word, 2, value & 0xFFFF);
   };
   put(0, count);
   put(1, kHeaderWords);
@@ -104,7 +105,7 @@ Bytes toBytes(const Table& table) {
   for (std::size_t i = 0; i < count; ++i) {
     const Range& range = table.ranges[i];
     const std::size_t word = kHeaderWords + i / kKindsPerWord;
-    put(word, readNumber(bytes, 2 * word, 2) | range.kind << 4 * (i % kKindsPerWord));
+    put(word, readLittleEndian(bytes, 2 * word, 2) | range.kind << 4 * (i % kKindsPerWord));
     put(rangeStart + 3 * i, range.first);
     put(rangeStart + 3 * i + 1, range.last);
     put(rangeStart + 3 * i + 2, range.target);
@@ -115,7 +116,9 @@ Bytes toBytes(const Table& table) {
 
 /// Reads the table that `bytes` starts with, if there is one.
 std::optional<Table> readTable(ByteView bytes) {
-  const auto word = [&](std::size_t i) { return static_cast<std::size_t>(readNumber(bytes, 2 * i, 2)); };
+  const auto word = [&](std::size_t i) {
+    return static_cast<std::size_t>(readLittleEndian(bytes, 2 * i, 2));
+  };
   if (bytes.size() < 2 * kHeaderWords || word(1) != kHeaderWords) return std::nullopt;
   const std::size_t count = word(0);
   const std::size_t rangeStart = word(2);
@@ -248,7 +251,7 @@ void maskExtension(Bytes& data, std::size_t start) {
   };
   for (int row = 0xa1; row <= 0xf7; ++row) {
     for (int column = 0xa1; column <= 0xfe; ++column) {
-      const auto value = readNumber(data, offset(row, column), 2);
+      const auto value = readLittleEndian(data, offset(row, column), 2);
       if (value >= kFirstHan && value <= kLastHan) used[value - kFirstHan] = true;
     }
   }
@@ -260,7 +263,7 @@ void maskExtension(Bytes& data, std::size_t start) {
       while (next < used.size() && used[next]) ++next;
       if (next == used.size()) return;
       const auto at = offset(row, column);
-      writeNumber(data, at, 2, readNumber(data, at, 2) ^ (kFirstHan + next++));
+      writeLittleEndian(data, at, 2, readLittleEndian(data, at, 2) ^ (kFirstHan + next++));
     }
   }
 }
@@ -290,7 +293,7 @@ void prepareRanks(Bytes& data) {
   std::size_t position = 0;
   while (start + 2 * kMinRanks <= data.size()) {
     if (tables.empty()) {
-      if (readNumber(data, start - 4, 4) != 0 || readNumber(data, start, 2) == 0) {
+      if (readLittleEndian(data, start - 4, 4) != 0 || readLittleEndian(data, start, 2) == 0) {
         start += 2;
         continue;
       }
@@ -299,7 +302,7 @@ void prepareRanks(Bytes& data) {
     std::array<uint16_t, kRanks> index{};
     std::size_t n = 0;
     while (position + 2 * n + 2 <= data.size()) {
-      const auto rank = readNumber(data, position + 2 * n, 2);
+      const auto rank = readLittleEndian(data, position + 2 * n, 2);
       if (rank >= kRanks || index[rank]) break;
       index[rank] = static_cast<uint16_t>(++n);
     }
@@ -312,7 +315,7 @@ void prepareRanks(Bytes& data) {
     RankOrder& order = earlier.emplace_back();
     const auto offset = tables.size();
     tables.resize(offset + 2 + 4 * n);
-    writeNumber(tables, offset, 2, n);
+    writeLittleEndian(tables, offset, 2, n);
     std::size_t cursor = 0, expected = 0;
     for (std::size_t r = 0; r < kRanks; ++r) {
       if (!index[r]) continue;
@@ -321,7 +324,7 @@ void prepareRanks(Bytes& data) {
       const auto at = static_cast<std::size_t>(it - remaining.begin());
       const auto skip = (at + remaining.size() - cursor) % remaining.size();
       const auto i = order.size();
-      writeNumber(tables, offset + 2 + 2 * i, 2, r - expected);
+      writeLittleEndian(tables, offset + 2 + 2 * i, 2, r - expected);
       tables[offset + 2 + 2 * n + i] = static_cast<std::uint8_t>(skip >> 8);
       tables[offset + 2 + 3 * n + i] = static_cast<std::uint8_t>(skip);
       order.push_back(item);
@@ -340,19 +343,19 @@ void prepareRanks(Bytes& data) {
     data.insert(data.begin() + static_cast<std::ptrdiff_t>(start), tables.begin(), tables.end());
   }
   data.resize(data.size() + 4);
-  writeNumber(data, data.size() - 4, 4, start);
+  writeLittleEndian(data, data.size() - 4, 4, start);
 }
 
 void restoreRanks(Bytes& data) {
   if (data.size() < 4) return;
-  const auto start = readNumber(data, data.size() - 4, 4);
+  const auto start = readLittleEndian(data, data.size() - 4, 4);
   data.resize(data.size() - 4);
   if (start >= data.size()) return;
   std::size_t position = start;
   std::vector<RankOrder> earlier;
   Bytes tables;
   while (position + 2 <= data.size()) {
-    const auto n = readNumber(data, position, 2);
+    const auto n = readLittleEndian(data, position, 2);
     position += 2;
     if (n == 0) break;
     if (n > kRanks || position + 4 * n > data.size()) return;
@@ -362,11 +365,11 @@ void restoreRanks(Bytes& data) {
     tables.resize(offset + 2 * n);
     std::size_t cursor = 0, expected = 0;
     for (std::size_t i = 0; i < n; ++i) {
-      const auto rank = expected + readNumber(data, position + 2 * i, 2);
+      const auto rank = expected + readLittleEndian(data, position + 2 * i, 2);
       const std::size_t skip = 256u * data[position + 2 * n + i] + data[position + 3 * n + i];
       cursor = (cursor + skip) % remaining.size();
       order.push_back(remaining[cursor]);
-      writeNumber(tables, offset + 2u * remaining[cursor], 2, rank);
+      writeLittleEndian(tables, offset + 2u * remaining[cursor], 2, rank);
       remaining.erase(remaining.begin() + static_cast<std::ptrdiff_t>(cursor));
       expected = rank + 1;
     }
@@ -383,11 +386,11 @@ void prepareData(Bytes& data) {
   prepareRanks(data);
   std::size_t start = 0;
   for (; start + kGbkSize <= data.size(); start += 2) {
-    const auto first = readNumber(data, start, 2);
+    const auto first = readLittleEndian(data, start, 2);
     if (first < kFirstHan || first > kFirstHan + 64) continue;
     bool matches = true;
     for (std::size_t i = 0; i < 16; ++i) {
-      if (readNumber(data, start + 2 * (kGbkColumns * i + 63), 2) != kReplacement) {
+      if (readLittleEndian(data, start + 2 * (kGbkColumns * i + 63), 2) != kReplacement) {
         matches = false;
         break;
       }
@@ -399,12 +402,12 @@ void prepareData(Bytes& data) {
   else
     start = data.size();
   data.resize(data.size() + 4);
-  writeNumber(data, data.size() - 4, 4, start);
+  writeLittleEndian(data, data.size() - 4, 4, start);
 }
 
 void restoreData(Bytes& data) {
   if (data.size() < 4) return;
-  const auto start = readNumber(data, data.size() - 4, 4);
+  const auto start = readLittleEndian(data, data.size() - 4, 4);
   data.resize(data.size() - 4);
   if (start + kGbkSize <= data.size()) maskExtension(data, start);
   restoreRanks(data);

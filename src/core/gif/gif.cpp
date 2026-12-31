@@ -3,6 +3,8 @@
 #include <bit>
 #include <unordered_map>
 
+#include "core/little_endian.h"
+
 namespace silpack::gif {
 namespace {
 
@@ -70,13 +72,16 @@ std::optional<Image> Reader::nextImage() {
     if (mark != kImage) break;
     const auto descriptor = copy(10);
     if (descriptor.empty()) break;
-    const auto number = [&](std::size_t i) { return std::size_t{descriptor[i]} + 256 * descriptor[i + 1]; };
     const auto flags = descriptor[9];
     const auto local = copy(colorTableBytes(flags));
     const auto bits = copy(1);
     if (bits.empty() || bits[0] < 2 || bits[0] > 8) break;
-    return Image{number(5),    number(7), (flags & 0x40) != 0, local.empty() ? globalColorTable_ : local,
-                 transparent_, bits[0]};
+    return Image{readLe16(descriptor, 5),
+                 readLe16(descriptor, 7),
+                 (flags & 0x40) != 0,
+                 local.empty() ? globalColorTable_ : local,
+                 transparent_,
+                 bits[0]};
   }
   return std::nullopt;
 }

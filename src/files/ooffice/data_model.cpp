@@ -4,6 +4,7 @@
 #include <optional>
 
 #include "core/hash.h"
+#include "core/little_endian.h"
 #include "core/model/byte_network.h"
 
 namespace silpack::ooffice {
@@ -28,8 +29,7 @@ class DataWordState {
     const std::size_t end = bytes.size() / 4 * 4;
     if (end < 4 * age) return 0;
     const std::size_t at = end - 4 * age;
-    return static_cast<std::uint32_t>(bytes[at] | bytes[at + 1] << 8 | bytes[at + 2] << 16) |
-           static_cast<std::uint32_t>(bytes[at + 3]) << 24;
+    return readLe32(bytes, at);
   }
   /// Which of the last few words are small numbers, or zero.
   uint64_t pattern() const {

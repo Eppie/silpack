@@ -13,10 +13,6 @@
 namespace silpack::samba {
 namespace {
 
-std::string_view asText(ByteView bytes) { return {reinterpret_cast<const char*>(bytes.data()), bytes.size()}; }
-
-void append(Bytes& bytes, std::string_view text) { bytes.insert(bytes.end(), text.begin(), text.end()); }
-
 constexpr char kAsExpected = '=';
 
 /// The number at the start of `text`, or -1.
@@ -95,10 +91,10 @@ Pdf unpackPdf(ByteView file) {
     std::string_view line = firstLine(text.substr(position));
     if (line.empty()) line = text.substr(position);
     if (line == follower.expected()) {
-      append(pdf.frame, {&kAsExpected, 1});
-      append(pdf.frame, "\n");
+      appendText(pdf.frame, {&kAsExpected, 1});
+      appendText(pdf.frame, "\n");
     } else {
-      append(pdf.frame, line);
+      appendText(pdf.frame, line);
     }
     follower.next(line, position);
     position += line.size();
@@ -129,7 +125,7 @@ Bytes packPdf(const Pdf& pdf) {
     const std::string expected = follower.expected();
     if (line.size() == 2 && line[0] == kAsExpected) line = expected;
     const std::size_t position = file.size();
-    append(file, line);
+    appendText(file, line);
     follower.next(line, position);
     if (startsStream(line) && isStreamMissing(rest) && stream != pdf.streams.end()) {
       const Bytes packed = encodeZlibStream(page.rewrite(stream->content, false), stream->level);

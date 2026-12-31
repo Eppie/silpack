@@ -98,7 +98,7 @@ Bytes namesOfMethods(const std::vector<TypeLibrary>& libraries) {
 Bytes listWords(ByteView text) {
   constexpr std::size_t kShortestString = 3, kLongestString = 80;
   constexpr std::size_t kShortestWord = 4;
-  const std::string_view all(reinterpret_cast<const char*>(text.data()), text.size());
+  const std::string_view all = asText(text);
   Bytes list;
   std::unordered_set<std::string_view> known;
   const auto add = [&](std::string_view word) {

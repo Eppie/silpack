@@ -2,6 +2,7 @@
 
 #include <cmath>
 
+#include "core/lcg32.h"
 #include "core/model/float32x16.h"
 #include "files/xray/normal_equations.h"
 
@@ -24,7 +25,7 @@ Network::Network(std::size_t inputs, std::size_t hiddenUnits)
   // The hidden units must start out different from each other, or they would stay the same.
   std::uint32_t random = 12345;
   for (float& weight : toHidden_.values) {
-    random = random * 1664525u + 1013904223u;
+    random = nextLcg32(random);
     weight = (static_cast<float>(random >> 16) / 32768.0f - 1.0f) * kStartRange;
   }
 }

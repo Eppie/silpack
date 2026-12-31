@@ -50,3 +50,10 @@ The names follow the context mixing and SSE sections of Matt Mahoney’s [Data C
 | X-ray | `NormalEquations`, `ResidualScaleModel`, `GaussianMixture` | Regression, uncertainty and the fitted error distribution |
 
 The text parser for source code is `text::SourceCodeState`. The text helper `WordState` follows words, while Ooffice's `DataWordState` tracks 32-bit data words. The shared GIF reader exposes the LZW minimum code size separately from the decoded palette indices.
+
+## Shared operations and local choices
+
+* [SparseBitCorrection](src/core/text/sparse_bit_correction.h) accumulates feature weights in order and learns from the final bit error. Dickens supplies speech and punctuation features. Webster supplies tag and headword features. When two features use the same slot, each update sees the previous one's effect.
+* [AdaGradWeight](src/core/model/adagrad.h) implements the common scalar update in Dickens, Webster, Mozilla, Ooffice and Samba. The initial sum of squares is a template parameter. The caller supplies the signed direction and learning rate.
+* [nextLcg32](src/core/lcg32.h) advances a 32-bit linear congruential generator. Each model keeps its own seed and conversion from the generated integer.
+* [Unsigned little-endian fields](src/core/little_endian.h) use byte offsets and caller-checked lengths. [Tar helpers](src/core/input/tar.h) expose both the original path field and its basename. Checksum preparation is common. Samba and Mozilla write different octal padding.

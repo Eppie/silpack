@@ -8,6 +8,7 @@
 #include <vector>
 
 #include "core/hash.h"
+#include "core/lcg32.h"
 #include "core/model/activation.h"
 #include "core/model/float32x16.h"
 #include "core/team.h"
@@ -29,7 +30,7 @@ class FieldCompatibilityModel {
     std::uint32_t seed = 42;
     for (auto& vector : weights_) {
       for (float& x : vector) {
-        seed = seed * 1664525 + 1013904223;
+        seed = nextLcg32(seed);
         x = (static_cast<float>(seed >> 8) / 8388608.0f - 1.0f) * 0.05f;
       }
     }
