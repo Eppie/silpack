@@ -77,6 +77,13 @@ code for batches of dense predictions and recurrent training. It requires Apple
 Clang 17 or newer with the SME header and compatible hardware. It falls back to
 the regular code when the required features are unavailable. The default is off.
 
+On Apple silicon, `cmake --build build --target silpack_compact` also produces
+`build/compact/silpack` for local use. This optional target uses Python 3 and
+the Mac developer tools. It limits exports, removes unused symbols and applies
+an ad hoc signature. It checks the code, data, addresses, retained symbols and
+loader fixups against the normal build before publishing the smaller file.
+Keep `build/silpack` for debugging. The compact executable has its own UUID.
+
 The decoder defaults to a 1 GiB limit on the declared output and individual
 decoded streams. Some formats also apply it to expanded contents or metadata.
 Pass a byte count as the last argument to change it for one archive.

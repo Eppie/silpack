@@ -225,8 +225,15 @@ add_library(silpack_files
 )
 target_link_libraries(silpack_files PUBLIC silpack_core)
 
-add_executable(silpack src/main.cpp src/progress_display.cpp)
+set(silpack_cli src/main.cpp src/progress_display.cpp)
+add_executable(silpack ${silpack_cli})
 target_link_libraries(silpack PRIVATE silpack_files)
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND
+   (CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" OR
+    (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")))
+  include(cmake/Compact.cmake)
+endif()
 
 enable_testing()
 add_executable(silpack_tests
