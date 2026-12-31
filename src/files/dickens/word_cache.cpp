@@ -49,7 +49,7 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
   affinity_.assign(n, 0);
   for (unsigned j = 0; j < stored_; ++j) {
     const auto anchor = anchors_[j];
-    const Word& word = groups_[anchor.group].words[anchor.item];
+    const Neighbors& word = groups_[anchor.group].links[anchor.item];
     const unsigned count = std::min(kNeighbors, word.associations);
     const float strength =
         512.0f / ((20.0f + static_cast<float>(count)) * (1.0f + 0.4f * static_cast<float>(j)));
@@ -85,8 +85,8 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
     const unsigned freq = level(static_cast<unsigned>(w.count * 2048.0f / (time_ - w.first + 1)));
     // Compare the current gap with the usual interval between occurrences.
     const double relativeGap = age * static_cast<double>(w.count) * 256 / (time_ + 1);
-    const unsigned burst = level(
-        static_cast<unsigned>(std::min<double>(relativeGap, std::numeric_limits<unsigned>::max())));
+    const unsigned burst =
+        level(static_cast<unsigned>(std::min<double>(relativeGap, std::numeric_limits<unsigned>::max())));
     const unsigned names = level(w.names);
     const unsigned profile = w.inBook == book_ ? level(w.thisBook) : 0;
     const unsigned local = std::min(15u, level(static_cast<unsigned>(65536.0f * network[i])));
@@ -142,13 +142,19 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
       if (f.item >= n) continue;
       const unsigned count = std::min(12u, level(f.count));
       const unsigned frequency = std::min(16u, level(g.words[f.item].count));
-      features_[f.item][32 + j + kSources] = 91000 + j * 1024 + level(time_ - f.time) * 32 + frequency;
-      features_[f.item][32 + j] = 13000 + j * 7000 + support * 512 + count * 32 + frequency;
+      features_[f.item][kCommon + j + kSources] = 91000 + j * 1024 + level(time_ - f.time) * 32 + frequency;
+      features_[f.item][kCommon + j] = 13000 + j * 7000 + support * 512 + count * 32 + frequency;
     }
   }
   float highest = -1e6f;
   for (std::size_t i = 0; i <= n; ++i) {
-    for (unsigned index : features_[i]) probabilities_[i] += weights_[index].value;
+    // Contexts with no previous follower have the reserved zero index.
+    const auto& feat = features_[i];
+    float s = probabilities_[i];
+    for (std::size_t j = 0; j < kCommon; ++j) s += weights_[feat[j]].value;
+    for (std::size_t j = kCommon; j < kInputs; ++j)
+      if (feat[j]) s += weights_[feat[j]].value;
+    probabilities_[i] = s;
     highest = std::max(highest, probabilities_[i]);
   }
   float sum = 0;
@@ -183,7 +189,10 @@ void WordCache::learn(std::size_t item) {
   }
   Group& g = groups_[group_];
   ++g.total;
-  if (item == g.words.size()) g.words.emplace_back();
+  if (item == g.words.size()) {
+    g.words.emplace_back();
+    g.links.emplace_back();
+  }
   Word& w = g.words[item];
   if (w.count == 0) ++g.singletons;
   if (w.count == 1) --g.singletons;
@@ -205,8 +214,8 @@ void WordCache::learn(std::size_t item) {
     for (unsigned j = 0; j < stored_; ++j) {
       const Link other = anchors_[j];
       if (other.group == here.group && other.item == here.item) continue;
-      w.connect(other);
-      groups_[other.group].words[other.item].connect(here);
+      g.links[item].connect(other);
+      groups_[other.group].links[other.item].connect(here);
     }
     if (stored_ < kAnchors) ++stored_;
     std::copy_backward(anchors_.begin(), anchors_.end() - 1, anchors_.end());

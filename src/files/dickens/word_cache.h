@@ -33,14 +33,18 @@ class WordCache {
   static constexpr unsigned kAnchors = 12;
   std::array<Link, kAnchors> anchors_{};
   unsigned stored_ = 0;
-  struct Word {
+  // Keep the links out of the word array. Scoring visits every word but
+  // uses only the links from a few recently observed words.
+  struct Neighbors {
     std::array<Link, kNeighbors> neighbors;
     unsigned associations = 0;
+    void connect(Link other) { neighbors[associations++ % kNeighbors] = other; }
+  };
+  struct Word {
     unsigned thisBook = 0;
     unsigned inBook = 0;
     unsigned paragraphs = 0;
     unsigned longest = 0;
-    void connect(Link other) { neighbors[associations++ % kNeighbors] = other; }
     unsigned ordinary = 0;
     unsigned names = 0;
     unsigned beginning = 0;
@@ -57,6 +61,7 @@ class WordCache {
   };
   struct Group {
     std::vector<Word> words;
+    std::vector<Neighbors> links;
     unsigned singletons = 0;
     unsigned total = 0;
   };
@@ -71,7 +76,8 @@ class WordCache {
   };
   using List = std::vector<Follower>;
   static constexpr std::size_t kSources = 7;
-  static constexpr std::size_t kInputs = 32 + 2 * kSources;
+  static constexpr std::size_t kCommon = 32;
+  static constexpr std::size_t kInputs = kCommon + 2 * kSources;
   using Features = std::array<unsigned, kInputs>;
   std::array<Weight, 1 << 17> weights_{};
   std::array<Group, kClasses> groups_;
