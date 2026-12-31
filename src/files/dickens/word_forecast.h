@@ -17,7 +17,7 @@ namespace silpack::dickens {
 // one. Inside the letters of a new word it knows nothing. The mixers learn how far to trust it.
 class WordForecast {
  public:
-  WordForecast();
+  explicit WordForecast(bool extra = false);
   std::span<const float> cache() const { return cache_.chances(); }
 
   void next(std::uint8_t byte);
@@ -40,8 +40,16 @@ class WordForecast {
   void forecastItems();
   void forecastBlock(std::size_t block);
 
+  // New spellings are sparse, so learn the letter sequence separately.
+  ReviewNetwork<4> spelling_{
+      {.tokens = 512, .cells = 128, .horizon = 64, .rate = 0.003f, .outputRate = 0.05f}, 3};
+  unsigned letters_ = 0;
+  bool capital_ = false;
   WordCache cache_;
-  ReviewNetwork<3> network_;
+  // The second reader reviews more passages at a slower output rate. Only
+  // the first reader needs the word cache and spelling model.
+  bool extra_;
+  ReviewNetwork<4> network_;
   std::vector<float> byteChances_;  // what the network expects between words
   std::vector<float> chances_;
   std::uint8_t favorite_ = 0;

@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bit>
 #include <cmath>
+#include <limits>
 
 #include "core/hash.h"
 #include "core/model/logistic.h"
@@ -13,11 +14,12 @@ unsigned level(unsigned x) { return static_cast<unsigned>(std::bit_width(x)); }
 float fading(unsigned gap, float horizon) {
   return exponential(-std::min(40.0f, static_cast<float>(gap) / horizon));
 }
-constexpr float kFloor = 1e-7f;
+constexpr float kFloor = 1e-9f;
 }  // namespace
 
 void WordCache::next(std::uint64_t identity, std::size_t group) {
   ++time_;
+  breaks_ = 0;
   std::copy_backward(history_.begin(), history_.end() - 1, history_.end());
   history_[0] = identity;
   previousGroup_ = group;
@@ -30,6 +32,8 @@ void WordCache::separator(std::uint8_t byte) {
   if (byte == '\n') {
     quoted_ = false;
     ++paragraph_;
+    // Long stretches of blank lines often separate stories or chapters.
+    if (++breaks_ == 5) ++book_;
   }
   if (byte == '.' || byte == '!' || byte == '?' || byte == '\n') sentence_ = true;
   chances_.fill(0);
@@ -47,7 +51,8 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
     const auto anchor = anchors_[j];
     const Word& word = groups_[anchor.group].words[anchor.item];
     const unsigned count = std::min(kNeighbors, word.associations);
-    const float strength = 256.0f / ((12.0f + static_cast<float>(count)) * (1.0f + static_cast<float>(j)));
+    const float strength =
+        512.0f / ((20.0f + static_cast<float>(count)) * (1.0f + 0.4f * static_cast<float>(j)));
     for (unsigned k = 0; k < count; ++k) {
       const Link link = word.neighbors[k];
       if (link.group == group) affinity_[link.item] += strength;
@@ -77,6 +82,14 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
     const unsigned beginning = 8 * w.beginning / w.count;
     const unsigned p = level(paragraph_ - w.paragraph);
     const unsigned u = level(static_cast<unsigned>(w.story * fading(age, 125000) * 4));
+    const unsigned freq = level(static_cast<unsigned>(w.count * 2048.0f / (time_ - w.first + 1)));
+    // Compare the current gap with the usual interval between occurrences.
+    const double relativeGap = age * static_cast<double>(w.count) * 256 / (time_ + 1);
+    const unsigned burst = level(
+        static_cast<unsigned>(std::min<double>(relativeGap, std::numeric_limits<unsigned>::max())));
+    const unsigned names = level(w.names);
+    const unsigned profile = w.inBook == book_ ? level(w.thisBook) : 0;
+    const unsigned local = std::min(15u, level(static_cast<unsigned>(65536.0f * network[i])));
     features_[i] = {1 + c,
                     32 + a,
                     64 + level(w.gap) * 32 + a,
@@ -96,8 +109,25 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
                     68600 + p * 32 + a,
                     69700 + u * 32 + c,
                     70800 + level(time_ - w.first) * 32 + c,
-                    71900 + t * 32 + u};
+                    71900 + t * 32 + u,
+                    73000 + c * 32 + burst,
+                    74100 + freq * 32 + a,
+                    75200 + c * 32 + profile,
+                    76300 + profile * 32 + a,
+                    77400 + style * 512 + names * 16 + level(w.ordinary),
+                    79500 + style * 1024 + cap * 32 + profile,
+                    83600 + level(w.paragraphs) * 32 + c,
+                    84700 + level(w.longest) * 32 + a,
+                    85800 + c * 32 + local,
+                    86900 + local * 32 + a,
+                    88000 + local * 32 + affinity,
+                    89100 + level(time_ - w.first) * 32 + a};
     probabilities_[i] = 0.52f * naturalLog(float(w.count) - 0.45f) + 0.48f * naturalLog(network[i] + 1e-9f);
+  }
+  // This class holds words seen exactly twice. Keep a small chance for other streams.
+  if (group == kLiteralClass - 1) {
+    for (std::size_t i = 0; i < n; ++i)
+      if (g.words[i].count >= 2) probabilities_[i] -= 20;
   }
   features_[n] = {12500, 12501 + static_cast<unsigned>(group), 12600 + level(g.total),
                   12640 + 2u * capital_ + sentence_, 12650 + static_cast<unsigned>(quoted_)};
@@ -112,7 +142,8 @@ void WordCache::forecast(std::size_t group, bool capital, std::span<const float>
       if (f.item >= n) continue;
       const unsigned count = std::min(12u, level(f.count));
       const unsigned frequency = std::min(16u, level(g.words[f.item].count));
-      features_[f.item][20 + j] = 13000 + j * 7000 + support * 512 + count * 32 + frequency;
+      features_[f.item][32 + j + kSources] = 91000 + j * 1024 + level(time_ - f.time) * 32 + frequency;
+      features_[f.item][32 + j] = 13000 + j * 7000 + support * 512 + count * 32 + frequency;
     }
   }
   float highest = -1e6f;
@@ -147,7 +178,7 @@ void WordCache::learn(std::size_t item) {
       if (!index) continue;
       Weight& w = weights_[index];
       w.squares = std::min(1500.0f, w.squares + error * error);
-      w.value += 0.16f * error / std::sqrt(1.0f + w.squares);
+      w.value += 0.13f * error / std::sqrt(1.0f + w.squares);
     }
   }
   Group& g = groups_[group_];
@@ -157,6 +188,13 @@ void WordCache::learn(std::size_t item) {
   if (w.count == 0) ++g.singletons;
   if (w.count == 1) --g.singletons;
   if (w.count == 0) w.first = time_;
+  if (w.inBook != book_) {
+    w.inBook = book_;
+    w.thisBook = 0;
+  }
+  ++w.thisBook;
+  if (w.count) w.longest = std::max(w.longest, time_ - w.last);
+  w.paragraphs += w.paragraph != paragraph_;
   ++w.count;
   w.paragraph = paragraph_;
   w.beginning += sentence_;
@@ -185,9 +223,9 @@ void WordCache::learn(std::size_t item) {
     List& list = followers_[key];
     auto found = std::ranges::find(list, item, &Follower::item);
     if (found == list.end())
-      list.push_back({static_cast<unsigned>(item), 1});
+      list.push_back({time_, static_cast<unsigned>(item), 1});
     else
-      ++found->count;
+      ++found->count, found->time = time_;
   }
   chances_.fill(0);
 }

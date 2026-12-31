@@ -29,13 +29,17 @@ class WordCache {
   struct Link {
     unsigned group, item;
   };
-  static constexpr unsigned kNeighbors = 128;
-  static constexpr unsigned kAnchors = 10;
+  static constexpr unsigned kNeighbors = 160;
+  static constexpr unsigned kAnchors = 12;
   std::array<Link, kAnchors> anchors_{};
   unsigned stored_ = 0;
   struct Word {
     std::array<Link, kNeighbors> neighbors;
     unsigned associations = 0;
+    unsigned thisBook = 0;
+    unsigned inBook = 0;
+    unsigned paragraphs = 0;
+    unsigned longest = 0;
     void connect(Link other) { neighbors[associations++ % kNeighbors] = other; }
     unsigned ordinary = 0;
     unsigned names = 0;
@@ -61,12 +65,13 @@ class WordCache {
     float squares = 0;
   };
   struct Follower {
+    unsigned time;
     unsigned item;
     unsigned count;
   };
   using List = std::vector<Follower>;
   static constexpr std::size_t kSources = 7;
-  static constexpr std::size_t kInputs = 20 + kSources;
+  static constexpr std::size_t kInputs = 32 + 2 * kSources;
   using Features = std::array<unsigned, kInputs>;
   std::array<Weight, 1 << 17> weights_{};
   std::array<Group, kClasses> groups_;
@@ -76,6 +81,8 @@ class WordCache {
   std::size_t previousGroup_ = 0, group_ = 0;
   std::vector<float> affinity_;
   unsigned paragraph_ = 0;
+  unsigned book_ = 0;
+  unsigned breaks_ = 0;
   unsigned time_ = 0;
   bool quoted_ = false, capital_ = false, sentence_ = true;
   std::vector<Features> features_;

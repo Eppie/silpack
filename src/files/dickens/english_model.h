@@ -30,8 +30,10 @@ class EnglishModel final : public FileModel {
   std::vector<Aspect> aspects() const override;
   std::vector<Aspect> mainAspects() const override;
   std::uint64_t currentUnit() const override { return words_.current(); }
-  std::size_t byteForecasts() const override { return 4; }
+  bool calibrate() const override { return true; }
+  std::size_t byteForecasts() const override { return 5; }
   std::span<const float> byteForecast(std::size_t which) const override {
+    if (which == 4) return extra_.chances();
     if (which == 3) return active_ ? recall_.chances() : std::span<const float>(none_);
     if (which == 2) return wordForecast_.cache();
     return which == 0 ? wordForecast_.chances() : bytes_.chances();
@@ -46,6 +48,8 @@ class EnglishModel final : public FileModel {
   WordState words_;
   EnglishState english_;
   WordForecast wordForecast_;
+  WordForecast extra_{true};
+  Assistant extraAssistant_;
   ByteNetwork bytes_;
   Assistant assistant_;
   ValueHistory recall_;

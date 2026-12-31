@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <exception>
 
 #include "core/contexts/text_contexts.h"
 #include "core/hash.h"
@@ -115,7 +116,18 @@ EnglishModel::EnglishModel(const History& history)
 void EnglishModel::next(std::uint8_t byte) {
   words_.next(true, byte);
   english_.next(byte);
-  assistant_.together([&] { bytes_.next(byte); }, [&] { wordForecast_.next(byte); });
+  // Both word readers validate item numbers. Propagate errors on the caller's thread.
+  std::exception_ptr failure;
+  extraAssistant_.together(
+      [&] {
+        try {
+          extra_.next(byte);
+        } catch (...) {
+          failure = std::current_exception();
+        }
+      },
+      [&] { assistant_.together([&] { bytes_.next(byte); }, [&] { wordForecast_.next(byte); }); });
+  if (failure) std::rethrow_exception(failure);
   if (active_) recall_.update(byte);
   // At the start of a word, adjust the class forecast with actual continuations.
   active_ = byte == ' ' || byte == kCapital;

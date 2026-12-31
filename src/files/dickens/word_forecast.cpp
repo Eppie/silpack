@@ -27,8 +27,15 @@ constexpr float kCapitalLetters = 0.1f;  // how much less likely than small ones
 
 }  // namespace
 
-WordForecast::WordForecast()
-    : network_(kNetwork, 2, 384000),
+WordForecast::WordForecast(bool extra)
+    : extra_(extra),
+      network_(extra ? SequenceNetwork::Options{.tokens = kTokens + 4096,
+                                                .cells = 224,
+                                                .horizon = 80,
+                                                .rate = 0.003f,
+                                                .outputRate = 0.014f}
+                     : kNetwork,
+               2, extra ? 1600000 : 384000),
       chances_(256, 1.0f / 256),
       item_(kItemTokens),
       // Item numbers below kClasses stand for a new word of that class.
@@ -38,6 +45,10 @@ WordForecast::WordForecast()
 }
 
 void WordForecast::next(std::uint8_t byte) {
+  if (!extra_ && letters_) {
+    spelling_.learn(byte);
+    if (!isLetter(byte)) letters_ = 0;
+  }
   read(byte);
   lastByte_ = byte;
 
@@ -45,9 +56,18 @@ void WordForecast::next(std::uint8_t byte) {
     forecastItems();
   } else if (place_ == Place::kSecondNumber) {
     forecastBlock(byte - 0xC0u);
-    cache_.selectBlock(byte - 0xC0u);
+    if (!extra_) cache_.selectBlock(byte - 0xC0u);
   } else if (place_ == Place::kSpelling) {
-    std::fill(chances_.begin(), chances_.end(), 1.0f / 256);
+    if (!extra_ && isLetter(byte)) {
+      const std::array<std::uint32_t, 4> tokens = {byte, 256u + static_cast<std::uint32_t>(wordClass_),
+                                                   384u + std::min(letters_, 10u), 400u + capital_};
+      spelling_.advance(tokens);
+      const auto chances = spelling_.chances();
+      std::copy(chances.begin(), chances.end(), chances_.begin());
+      ++letters_;
+    } else {
+      std::fill(chances_.begin(), chances_.end(), 1.0f / 256);
+    }
   } else {
     for (std::size_t b = 0; b < 256; ++b) chances_[b] = byteChances_[b] + kLeastChance;
   }
@@ -58,9 +78,7 @@ void WordForecast::next(std::uint8_t byte) {
 
 void WordForecast::read(std::uint8_t byte) {
   switch (place_) {
-    case Place::kEscaped:
-      place_ = Place::kText;
-      return;
+    case Place::kEscaped: place_ = Place::kText; return;
     case Place::kSpelling:
       if (isLetter(byte)) {
         wordHash_ = hashOf({wordHash_, byte});
@@ -99,9 +117,7 @@ void WordForecast::read(std::uint8_t byte) {
       place_ = Place::kText;
       finishWord();
       return;
-    case Place::kText:
-      readText(byte);
-      return;
+    case Place::kText: readText(byte); return;
   }
 }
 
@@ -113,13 +129,14 @@ void WordForecast::readText(std::uint8_t byte) {
     startWord(byte - kCodeStart);
     return;
   }
-  cache_.separator(byte);
+  if (!extra_) cache_.separator(byte);
   const std::array<std::uint32_t, 1> tokens = {kByteTokensStart + byte};
   advance(tokens);
 }
 
 void WordForecast::startWord(std::size_t wordClass) {
   wordClass_ = wordClass;
+  capital_ = lastByte_ == kCapital;
   wordHash_ = hashOf({wordClass, 0x57});
   place_ = Place::kAfterClass;
   wordFinished_ = false;
@@ -134,7 +151,7 @@ void WordForecast::startWord(std::size_t wordClass) {
     items_.push_back(static_cast<std::uint32_t>(wordClass));
     const std::span<const float> chances = network_.forecastAmong(items_);
     itemChances_.assign(chances.begin(), chances.end());
-    cache_.forecast(wordClass, lastByte_ == kCapital, itemChances_);
+    if (!extra_) cache_.forecast(wordClass, lastByte_ == kCapital, itemChances_);
   } else {
     // A single word: the network reads it now, though letters follow the first time.
     finishWord();
@@ -147,7 +164,7 @@ void WordForecast::chooseItem(std::size_t item, bool spelling) {
   if (spelling ? item >= kMaxMembers : item >= members_[wordClass_].size())
     throw std::runtime_error("invalid Dickens word index");
   network_.learnAmong(item);
-  cache_.learn(item);
+  if (!extra_) cache_.learn(item);
   if (!spelling) {
     item_ = items_[item];
   } else {
@@ -157,11 +174,17 @@ void WordForecast::chooseItem(std::size_t item, bool spelling) {
 }
 
 void WordForecast::finishWord() {
-  cache_.next(hashOf({wordClass_, item_}), wordClass_);
-  std::array<std::uint32_t, 3> tokens = {static_cast<std::uint32_t>(wordClass_),
-                                         kHashTokensStart + static_cast<std::uint32_t>(wordHash_ % kWordTokens),
-                                         kItemTokensStart + item_};
-  advance(std::span(tokens).first(item_ < kItemTokens ? 3 : 2));
+  if (!extra_) cache_.next(hashOf({wordClass_, item_}), wordClass_);
+  std::array<std::uint32_t, 3> tokens = {
+      static_cast<std::uint32_t>(wordClass_),
+      kHashTokensStart + static_cast<std::uint32_t>(wordHash_ % kWordTokens), kItemTokensStart + item_};
+  if (extra_) {
+    const std::array<std::uint32_t, 4> richer = {
+        tokens[0], tokens[2], kTokens + static_cast<std::uint32_t>(lastByte_ * 8 + wordClass_ % 8),
+        kTokens + 2048 + static_cast<std::uint32_t>((wordHash_ >> 27) % 2048)};
+    advance(std::span(richer).first(item_ < kItemTokens ? 4 : 1));
+  } else
+    advance(std::span(tokens).first(item_ < kItemTokens ? 3 : 2));
   item_ = kItemTokens;
   wordFinished_ = true;
 }
