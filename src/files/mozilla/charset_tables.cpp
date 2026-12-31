@@ -4,10 +4,12 @@
 #include <array>
 #include <numeric>
 #include <optional>
+#include <stdexcept>
 #include <utility>
 
 #include "core/hash.h"
 #include "core/symbols/blended_symbol_model.h"
+#include "core/symbols/symbol_model.h"
 #include "files/mozilla/guessed_number.h"
 #include "files/mozilla/object_file.h"
 
@@ -26,6 +28,7 @@ bool isNothing(uint16_t value) { return value == kNothing || value == kReplaceme
 
 struct Range {
   enum Kind : uint32_t { kShift, kList, kSingle, kKinds };
+  bool operator==(const Range&) const = default;
   uint32_t kind = kShift;
   uint16_t first = 0;
   uint16_t last = 0;
@@ -42,6 +45,48 @@ struct Table {
 // numbers have 2 bytes, but the kinds only have 4 bits.
 constexpr std::size_t kHeaderWords = 4;
 constexpr std::size_t kKindsPerWord = 4;
+
+// A mapping tool can construct both tables from one list of character
+// pairs. First take long consecutive runs, then group remaining entries
+// across short gaps. Earlier runs can leave holes within those groups.
+Table inverseTable(std::vector<uint16_t> entries, bool compact) {
+  const std::size_t run = compact ? 3 : 6;
+  const std::size_t spacing = compact ? 3 : 11;
+  Table result;
+  for (std::size_t i = 0; i < entries.size();) {
+    if (isNothing(entries[i])) {
+      ++i;
+      continue;
+    }
+    std::size_t end = i + 1;
+    while (end < entries.size() && !isNothing(entries[end]) && entries[end] == entries[end - 1] + 1u) ++end;
+    if (end - i >= run) {
+      result.ranges.push_back(
+          {Range::kShift, static_cast<uint16_t>(i), static_cast<uint16_t>(end - 1), entries[i]});
+      for (std::size_t j = i; j < end; ++j) entries[j] = kNothing;
+    }
+    i = end;
+  }
+  for (std::size_t i = 0; i < entries.size();) {
+    if (isNothing(entries[i])) {
+      ++i;
+      continue;
+    }
+    std::size_t end = i;
+    for (std::size_t j = i + 1; j < entries.size() && j - end <= spacing; ++j)
+      if (!isNothing(entries[j])) end = j;
+    if (i == end) {
+      result.ranges.push_back({Range::kSingle, static_cast<uint16_t>(i), 0, entries[i]});
+    } else {
+      result.ranges.push_back({Range::kList, static_cast<uint16_t>(i), static_cast<uint16_t>(end),
+                               static_cast<uint16_t>(result.list.size())});
+      for (std::size_t j = i; j <= end; ++j)
+        result.list.push_back(isNothing(entries[j]) ? kReplacement : entries[j]);
+    }
+    i = end + 1;
+  }
+  return result;
+}
 
 Bytes toBytes(const Table& table) {
   const std::size_t count = table.ranges.size();
@@ -389,6 +434,183 @@ struct CharsetCoder::Models {
           {.bits = 8, .contexts = kContexts, .hints = kGuesses, .aspects = {64, 64, 256}, .tableBits = 18})};
   std::vector<std::unique_ptr<Relation>> relations;
 
+  // Big5 and parts of CNS 11643 order many of the same characters alike,
+  // but one has 157 positions per lead byte and the other 94. Work in
+  // row-major indices and code the difference when that is more regular.
+  std::vector<uint16_t> bigFive;
+  static constexpr unsigned kSide = 94;
+  static constexpr unsigned kGrid = kSide * kSide;
+
+  static bool isGrid(unsigned code) { return (code >> 8) - 0x21u < kSide && (code & 255u) - 0x21u < kSide; }
+
+  static unsigned indexBig(unsigned code) {
+    const unsigned lead = code >> 8, tail = code & 255u;
+    if (lead < 0xa1 || lead > 0xf9 || tail < 0x40 || tail > 0xfe || (tail > 0x7e && tail < 0xa1))
+      return kGrid;
+    return ((lead - 0xa1) * 157 + tail - 0x40 - (tail >= 0xa1 ? 34u : 0u)) % kGrid;
+  }
+
+  static uint16_t gridCode(unsigned i) {
+    return static_cast<uint16_t>((0x21u + i / kSide) * 256 + 0x21u + i % kSide);
+  }
+
+  uint16_t rotate(uint16_t code, uint16_t character, bool restore) const {
+    if (!isGrid(code)) return code;
+    const unsigned shift = indexBig(bigFive[character]);
+    const unsigned index = ((code >> 8) - 0x21u) * kSide + (code & 255u) - 0x21u;
+    return gridCode((index + (restore ? shift : kGrid - shift)) % kGrid);
+  }
+
+  // Only the encoder consults the actual list. One flag selects the bijection.
+  bool preferDifferences(const Table& table) const {
+    std::array<unsigned, kGrid> offsetCounts{};
+    unsigned total = 0, peak = 0;
+    for (const Range& r : table.ranges) {
+      if (r.kind != Range::kList) continue;
+      for (unsigned c = r.first; c <= r.last; ++c) {
+        const auto code = table.list[r.target + c - r.first];
+        if (!isGrid(code)) continue;
+        ++total;
+        if (indexBig(bigFive[c]) == kGrid) continue;
+        const auto diff = rotate(code, static_cast<uint16_t>(c), false);
+        const auto n = ++offsetCounts[((diff >> 8) - 0x21u) * kSide + (diff & 255u) - 0x21u];
+        peak = std::max(peak, n);
+      }
+    }
+    return peak > 128 && peak > total / 4;
+  }
+
+  void rememberSets(const Relation& relation) {
+    if (bigFive.empty()) {
+      unsigned valid = 0;
+      for (unsigned c = 0x4e00; c <= 0x9fff; ++c) valid += indexBig(relation.forward[c]) != kGrid;
+      const auto total = static_cast<unsigned>(
+          std::ranges::count_if(relation.forward, [](auto value) { return value != kNothing; }));
+      if (valid >= 8192 && valid * 5 > total * 4) bigFive = relation.forward;
+    }
+    // An extension fills in the Hangul syllables absent from the base
+    // encoding. Enumerate that complement in the standard 94-column grid.
+    constexpr unsigned first = 0xac00, end = 0xd7a4;
+    unsigned extension = 0;
+    for (unsigned c = first; c < end; ++c) extension += relation.backward[c] != kNothing;
+    if (extension < 4096 || extension == end - first) return;
+    auto core = std::make_unique<Relation>();
+    unsigned index = (0x30 - 0x21) * kSide;
+    for (unsigned c = first; c < end; ++c)
+      if (relation.backward[c] == kNothing) core->add(gridCode(index++), static_cast<uint16_t>(c));
+    relations.push_back(std::move(core));
+  }
+  // In a rotated 94-column table the row of the original Big5 code
+  // predicts both the plane and a likely difference. The zero row
+  // collects characters absent from the reference.
+  struct Latest {
+    uint16_t value = kNothing;
+    unsigned streak = 0;
+
+    void observe(uint16_t next) {
+      streak = value == next ? std::min(63u, streak + 1) : 1;
+      value = next;
+    }
+  };
+  bool differences = false;
+  std::array<Latest, 256> rows{};
+  std::array<Latest, 32> bands{};
+
+  // Only replace a table if all fields agree, including list holes.
+  // The count and padding flag are coded before this decision.
+  bool tryInverse(SymbolCoder& coder, Table& table) {
+    constexpr unsigned choices = 8;
+    if (table.ranges.size() < 32 || relations.empty()) return false;
+    const auto available = std::min<std::size_t>(choices, relations.size());
+    const auto& inverseOf = [&](unsigned index) -> const std::vector<uint16_t>& {
+      return relations[relations.size() - 1 - index]->backward;
+    };
+    unsigned selected = 0;
+    bool matches = false;
+    if (!table.list.empty()) {
+      for (unsigned i = 0; i < available && !matches; ++i) {
+        for (unsigned compact = 0; compact < 2; ++compact) {
+          const auto trial = inverseTable(inverseOf(i), compact != 0);
+          if (trial.ranges == table.ranges && trial.list == table.list) {
+            selected = 2 * i + compact;
+            matches = true;
+            break;
+          }
+        }
+      }
+    }
+    if (!coder.codeEvenly(matches, 1)) return false;
+    selected = coder.codeEvenly(selected, 4);
+    if (selected / 2 >= available) throw std::runtime_error("invalid inverse table reference");
+    const auto& back = inverseOf(selected / 2);
+    auto restored = inverseTable(back, (selected & 1) != 0);
+    if (restored.ranges.size() != table.ranges.size()) throw std::runtime_error("invalid inverse table size");
+    restored.hasExtraWord = table.hasExtraWord;
+    table = std::move(restored);
+    auto relation = std::make_unique<Relation>();
+    for (std::size_t c = 0; c < back.size(); ++c) relation->add(c, back[c]);
+    remember(std::move(relation));
+    return true;
+  }
+
+  // Some mappings increase on both axes, such as the extension for
+  // Hangul syllables omitted from the base set. The two sets of positions
+  // then determine the pairs. Use the shortcut only on an exact rebuild.
+  bool increasing(SymbolCoder& coder, Table& table) {
+    if (table.ranges.size() < 64) return false;
+    std::vector<std::array<uint16_t, 2>> points;
+    const auto canRebuild = [&]() {
+      if (table.list.size() < 1024) return false;
+      std::vector<uint16_t> target(kCharacters, kNothing);
+      for (const auto& r : table.ranges) {
+        const unsigned end = r.kind == Range::kSingle ? r.first : r.last;
+        for (unsigned c = r.first; c <= end; ++c) {
+          const unsigned at = r.target + c - r.first;
+          const uint16_t v = r.kind == Range::kList ? table.list[at] : static_cast<uint16_t>(at);
+          if (!isNothing(v)) target[c] = v;
+        }
+      }
+      for (unsigned c = 0; c < target.size(); ++c) {
+        if (isNothing(target[c])) continue;
+        if (!points.empty() && target[c] <= points.back()[1]) return false;
+        points.push_back({static_cast<uint16_t>(c), target[c]});
+      }
+      if (points.size() < 1024) return false;
+      const auto regenerated = inverseTable(std::move(target), false);
+      return regenerated.ranges == table.ranges && regenerated.list == table.list;
+    };
+    if (!coder.codeEvenly(canRebuild(), 1)) return false;
+
+    const auto count = coder.codeEvenly(static_cast<uint32_t>(points.size() - 1), 16) + 1u;
+    points.resize(count);
+    for (unsigned axis = 0; axis < 2; ++axis) {
+      SymbolModel gaps({.bits = 8, .contexts = 6, .tableBits = 14});
+      unsigned next = 0, last = 0, older = 0;
+      for (auto& point : points) {
+        const auto value = point[axis];
+        const auto gap =
+            coder.code(gaps, std::min(255u, value - next),
+                       {0, next & 255u, last, hashOf({last, older}), next >> 8, hashOf({next & 15u, last})});
+        const auto restored = gap == 255 ? coder.codeEvenly(value, 16) : next + gap;
+        if (restored < next || restored >= kCharacters) throw std::runtime_error("invalid rising map");
+        point[axis] = static_cast<uint16_t>(restored);
+        next = restored + 1;
+        older = last;
+        last = gap;
+      }
+    }
+    auto relation = std::make_unique<Relation>();
+    for (const auto& p : points) relation->add(p[0], p[1]);
+    auto restored = inverseTable(relation->forward, false);
+    if (restored.ranges.size() != table.ranges.size()) throw std::runtime_error("invalid rising map size");
+    restored.hasExtraWord = table.hasExtraWord;
+    table = std::move(restored);
+    remember(std::move(relation));
+    return true;
+  }
+
+  void remember(std::unique_ptr<Relation> relation);
+
   // About the current table.
   std::vector<Source> sources;
   uint16_t previous = 0;  // the last value that is a character
@@ -454,6 +676,16 @@ uint16_t CharsetCoder::Models::codeValue(SymbolCoder& coder, uint16_t value, uin
   }
   hasGuess[2] = hasGuess[3] = true;
 
+  unsigned row = 0;
+  if (differences) {
+    if (indexBig(bigFive[character]) != kGrid) row = bigFive[character] >> 8;
+    const Latest recent[] = {rows[row], bands[row / 8]};
+    for (unsigned i = 0; i < 2; ++i) {
+      guesses[i] = {recent[i].value, recent[i].streak};
+      hasGuess[i] = recent[i].streak != 0;
+    }
+  }
+
   const uint64_t expected = hasGuess[0] ? guesses[0].first : 0;
   uint32_t coded = 0;
   for (std::size_t part = 0; part < 2; ++part) {
@@ -475,9 +707,9 @@ uint16_t CharsetCoder::Models::codeValue(SymbolCoder& coder, uint16_t value, uin
         hashOf({coded, uint64_t{character} >> 5}),
         hashOf({coded, uint64_t{character} & 0xFF, high}),
         hashOf({coded, high, uint64_t{beforePrevious} >> 8}),
-        hashOf({coded, expected}),
+        differences ? hashOf({coded, row}) : hashOf({coded, expected}),
         hashOf({coded, high, holes & 0xFF}),
-        hashOf({coded, knownIn, holes & 7}),
+        differences ? hashOf({coded, row / 8, holes & 7}) : hashOf({coded, knownIn, holes & 7}),
         hashOf({coded, previous})};
     const std::array<std::size_t, 3> aspects = {
         hasGuess[0] ? std::min<uint32_t>(top[0]->streak, 31) * 2 + (expected == nothing) : 0, steps & 63,
@@ -487,6 +719,10 @@ uint16_t CharsetCoder::Models::codeValue(SymbolCoder& coder, uint16_t value, uin
   }
 
   value = static_cast<uint16_t>(coded);
+  if (differences) {
+    rows[row].observe(value);
+    bands[row / 8].observe(value);
+  }
   for (Source& source : sources) {
     const uint16_t guess = (*source.values)[character];
     const bool isRight = guess == value || (guess == kNothing && isNothing(value));
@@ -509,6 +745,10 @@ void CharsetCoder::Models::codeTable(SymbolCoder& coder, Table& table) {
   begin();
   table.hasExtraWord = coder.codeEvenly(table.hasExtraWord, 1) != 0;
   table.ranges.resize(counts.code(coder, table.ranges.size(), 2, {}, {0}));
+  if (tryInverse(coder, table) || increasing(coder, table)) return;
+  rows = {};
+  bands = {};
+  differences = !bigFive.empty() && coder.codeEvenly(preferDifferences(table), 1);
   auto relation = std::make_unique<Relation>();
   Range last{.kind = Range::kKinds};
   std::size_t used = 0;  // of the list
@@ -571,8 +811,12 @@ void CharsetCoder::Models::codeTable(SymbolCoder& coder, Table& table) {
       isKnown.resize(table.list.size());
       for (std::size_t i = 0; i < length; ++i) {
         uint16_t& entry = table.list[range.target + i];
-        if (!isKnown[range.target + i])
-          entry = codeValue(coder, entry, static_cast<uint16_t>(range.first + i));
+        if (!isKnown[range.target + i]) {
+          const auto character = static_cast<uint16_t>(range.first + i);
+          if (differences) entry = rotate(entry, character, false);
+          entry = codeValue(coder, entry, character);
+          if (differences) entry = rotate(entry, character, true);
+        }
         isKnown[range.target + i] = 1;
         relation->add(range.first + i, entry);
       }
@@ -583,6 +827,10 @@ void CharsetCoder::Models::codeTable(SymbolCoder& coder, Table& table) {
   for (std::size_t i = 0; i < table.list.size(); ++i) {
     if (!isKnown[i]) table.list[i] = codeValue(coder, table.list[i], 0);
   }
+  remember(std::move(relation));
+}
+
+void CharsetCoder::Models::remember(std::unique_ptr<Relation> relation) {
   // Shift-JIS packs two consecutive JIS rows into one lead byte. Offer the
   // unpacked codes too when predicting later tables for the same alphabet.
   auto jis = std::make_unique<Relation>();
@@ -602,6 +850,7 @@ void CharsetCoder::Models::codeTable(SymbolCoder& coder, Table& table) {
     }
   }
   if (converted > 1024 && converted > 4 * others) relations.push_back(std::move(jis));
+  rememberSets(*relation);
   relations.push_back(std::move(relation));
 }
 

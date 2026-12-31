@@ -9,8 +9,10 @@
 
 #include "core/progress.h"
 #include "files/mozilla/alpha.h"
+#include "files/mozilla/charset_tables.h"
 #include "files/mozilla/code_coder.h"
 #include "files/mozilla/object_coder.h"
+#include "files/mozilla/object_file.h"
 #include "files/mozilla/relocation_coder.h"
 #include "files/ooffice/code_state.h"
 #include "files/ooffice/forward_branches.h"
@@ -22,6 +24,40 @@ namespace tests {
 namespace {
 
 using silpack::Bytes;
+
+// Two grids with the same characters but different row widths, a cyclic
+// displacement and occasional holes. The third table is unrelated.
+bool charsetGrids() {
+  using namespace silpack::mozilla;
+  std::vector<CharsetTable> tables;
+  constexpr unsigned count = 94 * 94;
+  for (unsigned kind = 0; kind < 3; ++kind) {
+    Bytes data(2 * (8 + count));
+    constexpr std::array<unsigned, 8> header = {1, 4, 5, 8, 1, 0x4e00, 0x4e00 + count - 1, 0};
+    for (std::size_t i = 0; i < header.size(); ++i) writeNumber(data, 2 * i, 2, header[i]);
+    for (unsigned i = 0; i < count; ++i) {
+      const unsigned j = (i + 7) % count;
+      unsigned code = 0x2121 + (j / 94) * 256 + j % 94;
+      if (kind == 0) code = 0xa140 + (i / 157) * 256 + i % 157 + (i % 157 >= 63 ? 34 : 0);
+      if (kind == 2) code = i * 17 % 8192;
+      if (i % (89 + kind) == 0) code = 0xfffd;
+      writeNumber(data, 2 * (8 + i), 2, code);
+    }
+    tables.push_back({kind * 11, std::move(data)});
+  }
+  auto encoded = tables;
+  const auto payload = encodeSymbols([&](silpack::SymbolCoder& writer) {
+    CharsetCoder(writer).code(encoded);
+  });
+  silpack::ArithmeticDecoder decoder(payload);
+  silpack::SymbolDecoder reader(decoder);
+  std::vector<CharsetTable> decoded;
+  CharsetCoder(reader).code(decoded);
+  decoder.finish();
+  return std::ranges::equal(tables, decoded, [](const auto& a, const auto& b) {
+    return a.before == b.before && a.bytes == b.bytes;
+  });
+}
 
 bool forwardBranches() {
   using namespace silpack::ooffice;
@@ -291,6 +327,7 @@ void testExecutables(Suite& suite) {
   suite.check(forwardLabels(), "short and long jumps to the same instruction");
   suite.check(alphaRegisters(), "Alpha register dependencies");
   suite.check(alphaFrames(), "Alpha unwind descriptors");
+  suite.check(charsetGrids(), "related character grids with wraparound, exceptions and an unrelated table");
   suite.check(descendingAddresses(), "linker correction after partition search");
   suite.check(linkerOrder(), "linker order with repeated symbols");
 }

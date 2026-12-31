@@ -2,7 +2,11 @@
 
 #include <algorithm>
 #include <bit>
+#include <charconv>
 #include <numeric>
+#include <string>
+#include <unordered_set>
+#include <utility>
 
 #include "core/hash.h"
 
@@ -29,6 +33,128 @@ std::optional<uint64_t> lookUp(const std::unordered_map<uint64_t, uint64_t>& map
 
 }  // namespace
 
+// Linkages within one object. Compute only from already known symbol names,
+// procedure locations, constants and previously decoded relocations.
+class RelocationCoder::ClassLinks {
+ public:
+  ClassLinks(const Library& object, ByteView constants, ByteView code)
+      : lib_(object), constants_(constants), base_(lib_.layout.section(".rconst").address) {
+    for (uint32_t i = 0; i < lib_.names.size(); ++i) names_.emplace(lib_.names[i], i);
+    info_ = index("__vtbl_3std9type_info__3std");
+    std::unordered_map<std::string_view, uint64_t> primary;
+    for (uint32_t i = 0; i < lib_.symbols.size(); ++i) {
+      const auto& sym = lib_.symbols[i];
+      const auto tag = lib_.names[i];
+      if (sym.section != 0xFF02) continue;
+      // Runtime type records frequently have a self pointer just before them.
+      if (tag.starts_with("__T_")) {
+        pointers_[sym.value - 8] = {1, sym.value};
+        symbols_[sym.value] = info_;
+      }
+      if (tag.starts_with("__vtbl_")) primary[tag.substr(7)] = sym.value;
+    }
+    // A secondary table dispatches through short wrappers that adjust the
+    // receiver and branch into the primary method after global pointer setup.
+    const auto text = lib_.layout.section(".text").address;
+    for (const auto ptr : lib_.procedures) {
+      const auto offset = ptr - text;
+      if (offset >= code.size() || code.size() - offset < 24) continue;
+      const auto adjust = readNumber(code, offset + 16, 4);
+      const auto branch = readNumber(code, offset + 20, 4);
+      if (adjust >> 16 != 0x2210 || branch >> 21 != 0x61F) continue;
+      const auto dest = ptr + 24 + 4 * (((branch & 0x1FFFFF) ^ 0x100000) - 0x100000);
+      wrappers_[dest].emplace_back(static_cast<std::int16_t>(adjust), ptr);
+    }
+    // In a secondary table name, skip length-prefixed base names to find the owner.
+    for (uint32_t i = 0; i < lib_.symbols.size(); ++i) {
+      if (lib_.symbols[i].section != 0xFF02 || !lib_.names[i].starts_with("__vtbl_")) continue;
+      const auto path = lib_.names[i].substr(7);
+      const auto table = lib_.symbols[i].value;
+      auto last = path;
+      while (!last.empty()) {
+        std::size_t n = 0;
+        const auto number = std::from_chars(last.data(), last.data() + last.size(), n);
+        if (number.ec != std::errc{} || n >= static_cast<std::size_t>(last.data() + last.size() - number.ptr))
+          break;
+        last.remove_prefix(static_cast<std::size_t>(number.ptr - last.data()) + n);
+      }
+      const std::string owner(last);
+      const auto rtti = address("__T_" + owner);
+      if (path == last && rtti) pointers_[table - 8] = {2, rtti - 16};
+      if (path != last && primary.contains(last)) {
+        for (unsigned j = 0; j < 3; ++j) secondary_[table + j * 8] = primary.at(last) + j * 8;
+      } else if (path == last) {
+        pointers_[table] = {3, address("QueryInterface__" + owner + "XRC4nsIDPPv")};
+        pointers_[table + 8] = {4, address("AddRef__" + owner + "Xv")};
+        pointers_[table + 16] = {5, address("Release__" + owner + "Xv")};
+      }
+    }
+  }
+
+  // The type_info vtable entry is followed by a pointer to the class
+  // name, a named exception signature and, often, the destructor.
+  void observe(const Relocation& r) {
+    if (r.symbol == info_ && info_) classNameAt_ = r.place + 8;
+    if (r.place == classNameAt_ && r.value - base_ < constants_.size()) {
+      const auto offset = r.value - base_;
+      const std::string_view pool(reinterpret_cast<const char*>(constants_.data()) + offset,
+                                  std::min<std::size_t>(constants_.size() - offset, 256));
+      const auto owner = pool.substr(0, pool.find('\0'));
+      const auto id = std::to_string(owner.size()) + std::string(owner);
+      symbols_[r.place + 8] = index("__cxxexsig" + id);
+      const auto dtor = address("__dt__" + id + "Xv");
+      if (dtor) pointers_[r.place + 16] = {6, dtor};
+    }
+    // The third section symbol is normally .text.
+    if (r.symbol == 3) {
+      seen_[r.place] = r.value;
+      used_.insert(r.value);
+    }
+  }
+
+  uint32_t symbol(uint64_t p) const {
+    const auto i = symbols_.find(p);
+    return i == symbols_.end() ? 0 : i->second;
+  }
+
+  std::pair<unsigned, uint64_t> pointer(uint64_t p) const {
+    if (const auto i = pointers_.find(p); i != pointers_.end()) return i->second;
+    // Pick the unused wrapper with the smallest negative adjustment in magnitude.
+    if (const auto i = secondary_.find(p); i != secondary_.end()) {
+      if (const auto j = seen_.find(i->second); j != seen_.end()) {
+        std::pair<int, uint64_t> best{-65536, 0};
+        for (uint64_t target : {j->second, j->second + 16}) {
+          if (const auto k = wrappers_.find(target); k != wrappers_.end())
+            for (auto wrapper : k->second)
+              if (!used_.contains(wrapper.second)) best = std::max(best, wrapper);
+        }
+        return {7, best.second};
+      }
+    }
+    return {};
+  }
+
+ private:
+  uint32_t index(const std::string& name) const {
+    const auto it = names_.find(name);
+    return it == names_.end() ? 0 : it->second;
+  }
+  uint64_t address(const std::string& name) const {
+    const auto id = index(name);
+    return id ? lib_.symbols[id].value : 0;
+  }
+  const Library& lib_;
+  ByteView constants_;
+  uint64_t base_ = 0, classNameAt_ = 0;
+  uint32_t info_ = 0;
+  std::unordered_map<std::string_view, uint32_t> names_;
+  std::unordered_map<uint64_t, uint32_t> symbols_;
+  std::unordered_map<uint64_t, std::pair<unsigned, uint64_t>> pointers_;
+  std::unordered_map<uint64_t, uint64_t> secondary_, seen_;
+  std::unordered_map<uint64_t, std::vector<std::pair<int, uint64_t>>> wrappers_;
+  std::unordered_set<uint64_t> used_;
+};
+
 RelocationCoder::RelocationCoder(SymbolCoder& coder)
     : coder_(coder),
       gaps_({.bits = 8, .contexts = 9, .hints = kMatches, .aspects = {64}, .tableBits = 18}),
@@ -41,7 +167,9 @@ RelocationCoder::RelocationCoder(SymbolCoder& coder)
   matches_[2].minLength = 12;
 }
 
-void RelocationCoder::code(std::vector<Relocation>& relocations, const Library& library, ByteView constants) {
+void RelocationCoder::code(std::vector<Relocation>& relocations, const Library& library, ByteView constants,
+                           ByteView code) {
+  ClassLinks links(library, constants, code);
   library_ = &library;
   constants_ = constants;
   constantsAddress_ = library.layout.section(".rconst").address;
@@ -55,13 +183,15 @@ void RelocationCoder::code(std::vector<Relocation>& relocations, const Library& 
   lastSymbol_ = kFirstNamed - 1;
   unusedSoFar_.clear();
   unusedNext_.clear();
+  unusedHistory_.startLibrary();
   for (Relocation& relocation : relocations) {
     current_ = {};
     codePlace(relocation);
-    codeSymbol(relocation);
+    codeSymbol(relocation, links);
     codeUnused(relocation);
-    codeValue(relocation);
+    codeValue(relocation, links);
     finish(relocation);
+    links.observe(relocation);
   }
 }
 
@@ -234,7 +364,7 @@ void RelocationCoder::codePlace(Relocation& relocation) {
   cursor = relocation.place;
 }
 
-void RelocationCoder::codeSymbol(Relocation& relocation) {
+void RelocationCoder::codeSymbol(Relocation& relocation, const ClassLinks& links) {
   std::array<std::optional<uint32_t>, kMatches> hints;
   std::array<std::optional<uint64_t>, kMatches> names;
   for (std::size_t i = 0; i < kMatches; ++i) {
@@ -261,9 +391,13 @@ void RelocationCoder::codeSymbol(Relocation& relocation) {
     current_.target = kind;
   } else {
     const auto next = [&](uint32_t steps) { return std::optional<uint64_t>(lastSymbol_ + steps); };
-    relocation.symbol = static_cast<uint32_t>(
-        symbols_.code(coder_, relocation.symbol, 2, {names[2], names[1], names[0], next(1), next(2), next(0)},
-                      {hashOf({gap, recent_[1]}), hashOf({gap, kinds4}), hashOf({gap, recent_[2]})}));
+    const auto name = links.symbol(relocation.place);
+    if (name && bias_[0].code(coder_, name == relocation.symbol))
+      relocation.symbol = name;
+    else
+      relocation.symbol = static_cast<uint32_t>(symbols_.code(
+          coder_, relocation.symbol, 2, {names[2], names[1], names[0], next(1), next(2), next(0)},
+          {hashOf({gap, recent_[1]}), hashOf({gap, kinds4}), hashOf({gap, recent_[2]})}));
     lastSymbol_ = relocation.symbol;
     current_.target =
         kNamed +
@@ -281,13 +415,15 @@ void RelocationCoder::codeUnused(Relocation& relocation) {
       next == unusedNext_.end() ? std::nullopt : std::optional<uint64_t>(next->second);
   const std::optional<uint64_t> periodic =
       count >= kPeriod ? std::optional<uint64_t>(unusedSoFar_[count - kPeriod]) : std::nullopt;
-  relocation.unused = static_cast<uint32_t>(
-      unused_.code(coder_, relocation.unused, 4, {follower, periodic, 0, last}, {last != 0, hashOf({last})}));
+  const auto [two, four] = unusedHistory_.predict(last);
+  relocation.unused = static_cast<uint32_t>(unused_.code(
+      coder_, relocation.unused, 4, {follower, periodic, 0, last, two, four}, {last != 0, hashOf({last})}));
+  unusedHistory_.observe(last, relocation.unused);
   unusedNext_[last] = relocation.unused;
   unusedSoFar_.push_back(relocation.unused);
 }
 
-void RelocationCoder::codeValue(Relocation& relocation) {
+void RelocationCoder::codeValue(Relocation& relocation, const ClassLinks& links) {
   if (relocation.section == 0) return;
   if (relocation.symbol >= kFirstNamed && relocation.symbol < library_->symbols.size()) {
     const Symbol& symbol = library_->symbols[relocation.symbol];
@@ -304,7 +440,7 @@ void RelocationCoder::codeValue(Relocation& relocation) {
       relocation.symbol < library_->symbols.size() ? library_->symbols[relocation.symbol].value : 0;
   const auto found = std::ranges::find_if(sections, [&](const Section& s) { return s.contains(address); });
   static const Section kNone;
-  relocation.value = codePointer(relocation, found == sections.end() ? kNone : *found);
+  relocation.value = codePointer(relocation, found == sections.end() ? kNone : *found, links);
 }
 
 std::optional<uint64_t> RelocationCoder::nextString(uint64_t address) const {
@@ -316,7 +452,8 @@ std::optional<uint64_t> RelocationCoder::nextString(uint64_t address) const {
   return constantsAddress_ + static_cast<uint64_t>(next - constants_.begin());
 }
 
-uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Section& section) {
+uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Section& section,
+                                      const ClassLinks& links) {
   Target& target = targets_[relocation.symbol % kSections];
   if (target.last == 0) target.last = section.address;
   const bool isCode = section.name == ".text";
@@ -335,12 +472,18 @@ uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Sectio
       matched = relocation.place + history_[match.position].distance;
   }
   const uint64_t about = hashOf({relocation.symbol, current_.gap});
-  const auto guess = pointers_.codeGuess(
-      coder_, relocation.value,
-      {lookUp(target.nextAfter2, hashOf({target.last, target.beforeLast})), lookUp(target.next, target.last),
-       next, matched, relocation.place + target.distance, target.last, target.beforeLast},
-      {about, hashOf({about, recent_[1]}), hashOf({about, recent_[2]}), hashOf({about, recent_[3]}),
-       hashOf({relocation.symbol, pointers_.lastChoice()})});
+  const auto [kind, hint] = links.pointer(relocation.place);
+  std::optional<uint64_t> guess;
+  if (hint && bias_[kind].code(coder_, hint == relocation.value))
+    guess = hint;
+  else
+    guess = pointers_.codeGuess(
+        coder_, relocation.value,
+        {lookUp(target.nextAfter2, hashOf({target.last, target.beforeLast})),
+         lookUp(target.next, target.last), next, matched, relocation.place + target.distance, target.last,
+         target.beforeLast, relocation.symbol == 7 ? std::optional(relocation.place + 8) : std::nullopt},
+        {about, hashOf({about, recent_[1]}), hashOf({about, recent_[2]}), hashOf({about, recent_[3]}),
+         hashOf({relocation.symbol, pointers_.lastChoice()})});
   uint64_t value = guess.value_or(0);
   if (!guess) {
     // Not one of the guesses, but probably close to the last one.

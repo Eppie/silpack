@@ -65,10 +65,13 @@ class SymbolTableCoder {
                                   static_cast<std::size_t>(std::find(begin, text.end(), 0) - begin));
       next = start + name.size() + 1;
       const auto follower = unusedNext_.find(unused_);
-      const uint64_t unused = codeField(
-          4, 4, unusedModel_,
-          {follower == unusedNext_.end() ? std::nullopt : std::optional<uint64_t>(follower->second), 0},
-          {unused_, i < 14});
+      const auto [two, four] = unusedHistory_.predict(unused_);
+      const uint64_t unused =
+          codeField(4, 4, unusedModel_,
+                    {follower == unusedNext_.end() ? std::nullopt : std::optional<uint64_t>(follower->second),
+                     0, two, four},
+                    {unused_, i < 14});
+      unusedHistory_.observe(unused_, static_cast<uint32_t>(unused));
       unusedNext_[unused_] = static_cast<uint32_t>(unused);
       unused_ = static_cast<uint32_t>(unused);
       const uint64_t nameHash = hashText(name);
@@ -121,7 +124,8 @@ class SymbolTableCoder {
 
   SymbolCoder& coder_;
   GuessedNumber starts_{{.guesses = 1, .contexts = 1}};
-  GuessedNumber unusedModel_{{.guesses = 2, .contexts = 2}};
+  UnusedHistory unusedHistory_;
+  GuessedNumber unusedModel_{{.guesses = 4, .contexts = 2}};
   GuessedNumber kinds_{{.guesses = 3, .contexts = 4}};
   GuessedNumber sizes_{{.guesses = 3, .contexts = 3}};
   GuessedNumber values_{{.guesses = 6, .contexts = 4}};
@@ -558,7 +562,8 @@ void ObjectCoder::codePointers(SymbolCoder& coder) {
 
     std::vector<Relocation> relocations = orders[i].records;
     const bool sorts = coder.codeEvenly(isSorted(library.readRelocations(contents)), 1) != 0;
-    relocationCoder.code(relocations, library, sectionBytes(contents, layout, ".rconst"));
+    relocationCoder.code(relocations, library, sectionBytes(contents, layout, ".rconst"),
+                         sectionBytes(contents, layout, ".text"));
     if (sorts) relocationCoder.codeOrder(relocations, orders[i].positions);
     for (const Relocation& relocation : relocations) {
       if (const auto offset = layout.offsetOf(relocation.place, 8))
