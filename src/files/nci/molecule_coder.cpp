@@ -1,6 +1,8 @@
 #include "files/nci/molecule_coder.h"
 
 #include <algorithm>
+#include <cstdlib>
+#include <limits>
 #include <optional>
 #include <stdexcept>
 #include <utility>
@@ -115,11 +117,29 @@ void MoleculeCoder::codeCatalogNumbers(Molecule& molecule) {
   };
   codeChange(number_, molecule.number, previous_.number);
   codeChange(minute_, molecule.minute, previous_.minute);
-  codeChange(serial_, molecule.serial, previous_.serial);
+
+  // Two series of serials are interleaved. Send which previous serial is
+  // closer, then the change within that series. In the second series both
+  // catalog numbers usually advance by the same amount.
+  const auto distance = [&](int value) { return std::abs(std::int64_t{molecule.serial} - value); };
+  const bool second = distance(lastSerial_[1]) < distance(lastSerial_[0]);
+  const auto track =
+      coder_.code(track_, second, {lastTrack_, std::int64_t{molecule.number} - previous_.number != 1});
+  const auto advance = std::int64_t{molecule.number} - lastNumber_[track];
+  const auto predicted = lastSerial_[track] + (track ? advance : 0);
+  const auto residual = serial_.code(coder_, molecule.serial - predicted, track, track && advance > 1);
+  if (residual < std::numeric_limits<int>::min() - predicted ||
+      residual > std::numeric_limits<int>::max() - predicted)
+    throw std::runtime_error("NCI serial out of range");
+  molecule.serial = static_cast<int>(predicted + residual);
+  lastSerial_[track] = molecule.serial;
+  lastNumber_[track] = molecule.number;
+  lastTrack_ = track;
+
   const int serial = serialOf(molecule.casNumber);
   const int kind = molecule.casNumber.empty() ? 0 : serial ? 1 : 2;
-  const int gap = molecule.serial - previous_.serial;
-  const int form = codeSmall(catalog_, kind, {0, u(gap), previous_.casNumber.empty()});
+  const auto gap = std::int64_t{molecule.serial} - previous_.serial;
+  const int form = codeSmall(catalog_, kind, {0, static_cast<std::uint64_t>(gap), previous_.casNumber.empty()});
   if (form == 1) {
     molecule.casNumber = registryNumber(registry_.code(coder_, serial));
   } else if (form == 0) {
@@ -129,7 +149,7 @@ void MoleculeCoder::codeCatalogNumbers(Molecule& molecule) {
   }
   // The comment usually repeats this number or consists of one space.
   const int comment = molecule.comment == " " ? 0 : molecule.comment == molecule.casNumber ? 1 : 2;
-  const int choice = codeSmall(catalog_, comment, {1, u(form + 100), u(gap + 2)});
+  const int choice = codeSmall(catalog_, comment, {1, u(form + 100), static_cast<std::uint64_t>(gap + 2)});
   if (choice == 2)
     codeText(molecule.comment, comment_);
   else

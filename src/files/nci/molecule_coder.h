@@ -56,6 +56,10 @@ class MoleculeCoder {
   RegistryModel registry_;
   NumberModel minute_;
   NumberModel serial_;
+  SymbolModel track_{{.bits = 1, .contexts = 2, .tableBits = 10}};
+  std::array<int, 2> lastSerial_{};
+  std::array<int, 2> lastNumber_{};
+  std::size_t lastTrack_ = 0;
   NumberModel count_;
   SymbolModel comment_{{.bits = 7, .contexts = 4, .guides = 2}};
   SymbolModel cas_{{.bits = 7, .contexts = 4, .guides = 2}};
