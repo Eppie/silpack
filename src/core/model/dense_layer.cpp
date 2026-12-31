@@ -5,6 +5,13 @@
 #include <cmath>
 #include <type_traits>
 
+#if defined(SILPACK_SME) && defined(__APPLE__) && defined(__aarch64__) && \
+    defined(__apple_build_version__) && __clang_major__ >= 17 && __has_include(<arm_sme.h>)
+#define SILPACK_APPLE_SME 1
+#include <arm_sme.h>
+#include <sys/sysctl.h>
+#endif
+
 #include "core/model/float16.h"
 #include "core/team.h"
 
@@ -29,6 +36,105 @@ constexpr std::size_t kChunk = 8192;  // weights that one thread adjusts at a ti
 
 using Block = Float16;
 static_assert(Block::kSize == kBlock);
+
+#if defined(SILPACK_APPLE_SME)
+// Streaming mode is confined to these functions. The rest of the program
+// can run on machines with no SME support.
+__attribute__((target("sme"))) bool sixteenLanes() { return svcntsw() == 16; }
+
+bool hasMatrixInstructions() {
+  int supported = 0;
+  std::size_t length = sizeof(supported);
+  return sysctlbyname("hw.optional.arm.SME_F32F32", &supported, &length, nullptr, 0) == 0 && supported != 0 &&
+         sixteenLanes();
+}
+
+const bool kUseMatrices = hasMatrixInstructions();
+
+// Each lane follows the same chain of fused multiply-adds as the original
+// vector implementation. No splitting or regrouping of the sum.
+// 16 examples, up to 3 blocks of 16 outputs in the accumulator, 4th tile for reading
+// 16 inputs down each column of the example matrix.
+__arm_new("za") __arm_locally_streaming
+    __attribute__((target("sme"))) static void multiply16(const float* weights, const float* x, float* y,
+                                                          std::size_t width, std::size_t outputs, bool add) {
+  const auto all = svptrue_b32();
+  const std::size_t stride = (width + std::size_t(!add)) * 16;
+  const bool third = outputs % 48 == 0;
+  for (std::size_t b = 0; b < outputs; b += third ? 48u : 32u) {
+    if (add) {
+      for (unsigned j = 0; j < 16; ++j) {
+        svld1_hor_za32(0, j, all, y + j * outputs + b);
+        svld1_hor_za32(1, j, all, y + j * outputs + b + 16);
+        if (third) svld1_hor_za32(2, j, all, y + j * outputs + b + 32);
+      }
+    } else
+      svzero_za();
+    const float* w = weights + (b / 16) * stride;
+    for (std::size_t i = 0; i < width; i += 16) {
+      const auto valid = svwhilelt_b32(static_cast<std::uint64_t>(i), static_cast<std::uint64_t>(width));
+      for (unsigned j = 0; j < 16; ++j) svld1_hor_za32(3, j, valid, x + j * width + i);
+      for (unsigned j = 0; j < 16 && i + j < width; ++j) {
+        const auto values = svread_ver_za32_f32_m(svdup_f32(0), all, 3, j);
+        svmopa_za32_f32_m(0, all, all, values, svld1_f32(all, w));
+        svmopa_za32_f32_m(1, all, all, values, svld1_f32(all, w + stride));
+        if (third) svmopa_za32_f32_m(2, all, all, values, svld1_f32(all, w + 2 * stride));
+        w += 16;
+      }
+    }
+    if (add) {
+      for (unsigned j = 0; j < 16; ++j) {
+        svst1_hor_za32(0, j, all, y + j * outputs + b);
+        svst1_hor_za32(1, j, all, y + j * outputs + b + 16);
+        if (third) svst1_hor_za32(2, j, all, y + j * outputs + b + 32);
+      }
+    } else {
+      const auto bias0 = svld1_f32(all, w), bias1 = svld1_f32(all, w + stride),
+                 bias2 = third ? svld1_f32(all, w + 2 * stride) : svdup_f32(0);
+      for (unsigned j = 0; j < 16; ++j) {
+        svst1_f32(all, y + j * outputs + b,
+                  svadd_f32_x(all, svread_hor_za32_f32_m(svdup_f32(0), all, 0, j), bias0));
+        svst1_f32(all, y + j * outputs + b + 16,
+                  svadd_f32_x(all, svread_hor_za32_f32_m(svdup_f32(0), all, 1, j), bias1));
+        if (third)
+          svst1_f32(all, y + j * outputs + b + 32,
+                    svadd_f32_x(all, svread_hor_za32_f32_m(svdup_f32(0), all, 2, j), bias2));
+      }
+    }
+  }
+}
+// Each 32 by 32 square covers two output blocks and 32 input rows.
+// Accumulate examples in their original order before storing the rows.
+__arm_new("za") __arm_locally_streaming
+    __attribute__((target("sme"))) static void gradient32(const float* x, const float* dy, std::size_t width,
+                                                          std::size_t outputs, std::size_t examples,
+                                                          float* rows, std::size_t stride) {
+  const auto all = svptrue_b32();
+  for (std::size_t i = 0; i + 32 <= width; i += 32) {
+    float* at = rows + 16 * i;
+    for (unsigned j = 0; j < 16; ++j) {
+      svld1_hor_za32(0, j, all, at + j * 16);
+      svld1_hor_za32(1, j, all, at + j * 16 + stride);
+      svld1_hor_za32(2, j, all, at + j * 16 + 256);
+      svld1_hor_za32(3, j, all, at + j * 16 + 256 + stride);
+    }
+    for (std::size_t e = 0; e < examples; ++e) {
+      const auto x0 = svld1_f32(all, x + e * width + i), x1 = svld1_f32(all, x + e * width + i + 16);
+      const auto y0 = svld1_f32(all, dy + e * outputs), y1 = svld1_f32(all, dy + e * outputs + 16);
+      svmopa_za32_f32_m(0, all, all, x0, y0);
+      svmopa_za32_f32_m(1, all, all, x0, y1);
+      svmopa_za32_f32_m(2, all, all, x1, y0);
+      svmopa_za32_f32_m(3, all, all, x1, y1);
+    }
+    for (unsigned j = 0; j < 16; ++j) {
+      svst1_hor_za32(0, j, all, at + j * 16);
+      svst1_hor_za32(1, j, all, at + j * 16 + stride);
+      svst1_hor_za32(2, j, all, at + j * 16 + 256);
+      svst1_hor_za32(3, j, all, at + j * 16 + 256 + stride);
+    }
+  }
+}
+#endif
 
 /// Four numbers to multiply blocks with, one at a time.
 struct Factors {
@@ -161,6 +267,14 @@ DenseLayer::DenseLayer(std::size_t inputs, std::size_t outputs, float size, std:
 
 void DenseLayer::run(const AlignedVector<float>& weights, const float* in, float* out,
                      std::size_t examples) const {
+#if defined(SILPACK_APPLE_SME)
+  if (kUseMatrices && examples >= 16 && examples % 16 == 0 && inputs_ >= 32 &&
+      (outputs_ % 48 == 0 || outputs_ % 32 == 0)) {
+    for (std::size_t e = 0; e < examples; e += 16)
+      multiply16(weights.data(), in + e * inputs_, out + e * outputs_, inputs_, outputs_, false);
+    return;
+  }
+#endif
   const std::size_t blockSize = kBlock * (inputs_ + 1);
   const std::size_t inGroups = examples / kTogether * kTogether;
   for (std::size_t block = 0; block < outputs_ / kBlock && inGroups > 0; ++block) {
@@ -194,11 +308,22 @@ void DenseLayer::runOne(const AlignedVector<float>& weights, const float* in, fl
 void DenseLayer::addGradient(Range blocks, Range inputs, const float* in, const float* slopes,
                              std::size_t examples, float* gradient) const {
   const std::size_t width = inputs.end - inputs.begin;
+  std::size_t firstUnprocessed = 0;
+#if defined(SILPACK_APPLE_SME)
+  if (kUseMatrices && examples >= 16 && (blocks.end - blocks.begin) % 2 == 0 && width >= 32) {
+    const auto stride = (inputs_ + 1) * kBlock;
+    for (std::size_t block = blocks.begin; block < blocks.end; block += 2) {
+      float* first = gradient + block * stride + inputs.begin * kBlock;
+      gradient32(in, slopes + block * kBlock, width, outputs_, examples, first, stride);
+    }
+    firstUnprocessed = width / 32 * 32;
+  }
+#endif
   for (std::size_t block = blocks.begin; block < blocks.end; ++block) {
     const float* const slope = slopes + block * kBlock;
     float* const rows = gradient + (block * (inputs_ + 1) + inputs.begin) * kBlock;
     // The rows of this many inputs stay in the fastest cache for all examples.
-    for (std::size_t first = 0; first < width; first += kInputsAtOnce) {
+    for (std::size_t first = firstUnprocessed; first < width; first += kInputsAtOnce) {
       const Range some = {first, std::min(first + kInputsAtOnce, width)};
       std::size_t e = 0;
       for (; e + kInGradient <= examples; e += kInGradient)
@@ -218,6 +343,15 @@ void DenseLayer::addInputSlopes(Range inputs, const float* slopes, float* inputS
                                 std::size_t examples) const {
   // With the weights turned around, this is the same as working out outputs.
   const std::size_t width = inputs.end - inputs.begin;
+#if defined(SILPACK_APPLE_SME)
+  if (kUseMatrices && examples >= 16 && examples % 16 == 0 && inputs.begin % kBlock == 0 &&
+      (width % 48 == 0 || width % 32 == 0) && width > 0) {
+    for (std::size_t e = 0; e < examples; e += 16)
+      multiply16(&turned_[inputs.begin * outputs_], slopes + e * outputs_, inputSlopes + e * width, outputs_,
+                 width, true);
+    return;
+  }
+#endif
   const auto forExamples = [&]<std::size_t kCount>(std::integral_constant<std::size_t, kCount>,
                                                    std::size_t e) {
     const float* const slope = slopes + e * outputs_;

@@ -13,6 +13,7 @@
 #include "core/model/byte_network.h"
 #include "core/model/chance_tree.h"
 #include "core/model/context_predictor.h"
+#include "core/model/dense_layer.h"
 #include "core/model/forecast_calibration.h"
 #include "core/model/match_model.h"
 #include "core/model/mixer_layer.h"
@@ -362,6 +363,41 @@ bool roleCalibration() {
   return low < 0.2f && low == predict(copy, 1);
 }
 
+// The batch path must round each product and sum exactly like the small
+// batches. Include both tile widths, partial inputs and nonzero accumulators.
+bool denseBatches(std::size_t inputs, std::size_t outputs, std::size_t first) {
+  constexpr std::size_t count = 32, step = 4;
+  silpack::DenseLayer layer(inputs, outputs, 0.3f, 920);
+  std::vector<float> x(count * inputs), slope(count * outputs);
+  std::mt19937 generator(25);
+  const auto sample = [&] { return static_cast<float>(generator() % 5001) / 2105.0f - 1.0f; };
+  std::generate(x.begin(), x.end(), sample);
+  std::generate(slope.begin(), slope.end(), sample);
+  auto output = slope, reference = output;
+  layer.run(x.data(), output.data(), count);
+  for (std::size_t e = 0; e < count; e += step)
+    layer.run(x.data() + e * inputs, reference.data() + e * outputs, step);
+  if (output != reference) return false;
+
+  std::vector<float> gradient(layer.weights(), 0.03f);
+  auto slow = gradient;
+  const silpack::Range blocks{0, layer.blocks()};
+  const silpack::Range rows{first, inputs};
+  layer.addGradient(blocks, rows, x.data(), slope.data(), count, gradient.data());
+  for (std::size_t e = 0; e < count; e += step)
+    layer.addGradient(blocks, rows, x.data() + e * (inputs - first), slope.data() + e * outputs,
+                      step, slow.data());
+  if (gradient != slow) return false;
+
+  const auto width = (inputs - first) / 16 * 16;
+  const silpack::Range backward{first, first + width};
+  auto actual = x, expected = x;
+  layer.addInputSlopes(backward, slope.data(), actual.data(), count);
+  for (std::size_t e = 0; e < count; e += step)
+    layer.addInputSlopes(backward, slope.data() + e * outputs, expected.data() + e * width, step);
+  return actual == expected;
+}
+
 bool forecastCalibration() {
   silpack::ForecastCalibration model(1);
   // The base predictor always expects a one. When the favorite byte has
@@ -385,6 +421,8 @@ bool forecastCalibration() {
 }  // namespace
 
 void testModels(Suite& suite) {
+  suite.check(denseBatches(83, 64, 16) && denseBatches(48, 48, 0) && denseBatches(96, 96, 0),
+              "identical dense forecasts and gradients across batch sizes");
   suite.check(sharedMatches(), "matches across block boundaries");
   suite.check(sharedCounters(), "shared counters with a pending byte");
   suite.check(partialGradientBatch(), "recurrent gradients across partial and complete batches");

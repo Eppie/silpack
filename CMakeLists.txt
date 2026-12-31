@@ -69,6 +69,10 @@ add_library(silpack_core
   src/core/x86/instruction.cpp
 )
 target_include_directories(silpack_core PUBLIC src)
+option(SILPACK_SME "Use Arm SME for supported dense layers on Apple silicon" OFF)
+if(SILPACK_SME)
+  target_compile_definitions(silpack_core PRIVATE SILPACK_SME=1)
+endif()
 find_package(Threads REQUIRED)
 target_link_libraries(silpack_core PUBLIC Threads::Threads)
 # -ffp-contract=off: floating point must round the same way in every build, or one
