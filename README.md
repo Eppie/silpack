@@ -6,12 +6,21 @@ same built-in rules and learn as they go. No external model, dictionary or other
 file is needed to decode an archive. The source is available under the
 [MIT License](LICENSE).
 
-**[How silpack works](https://eppie.github.io/silpack/)** describes the shared core and the
-model for each file, with interactive examples.
+**[How silpack works](https://eppie.github.io/silpack/)** describes the v0.2.0
+models with interactive examples. The sections below describe the current code.
 
 ## Silesia results
 
-The 12 archives total **19,508,675 bytes**. The models are tuned to this corpus. In particular, the
+The December 2026 experiments brought the total to **18,972,095 bytes**, saving
+**536,580 bytes** across the twelve archives. [Experimental results](EXPERIMENTS.md)
+gives the exact sizes, round-trip times and evidence behind each change, including
+experiments we set aside. The measurements used one Apple silicon Mac, with a limit of
+ten minutes per file in each direction. They cover the individual builds used during
+development. Keep the corresponding revision with each archive for decoding.
+
+### Release v0.2.0
+
+The 12 release archives totaled **19,508,675 bytes**. The models are tuned to this corpus. In particular, the
 76-byte `osdb` archive stores the generator states and address lengths needed to reconstruct the
 synthetic table. The XML model reproduces the generator used for `tpc.xml`, and the NCI model
 calculates the hash in each record from the molecule.
@@ -33,7 +42,7 @@ calculates the hash in each record from the molecule.
 | **Total** | **211,938,580** | **19,508,675** | **9.20%** | **27:44** | **27:21** |
 
 Times are in minutes and seconds, for one file at a time on one fast multi-core computer, and
-include reading and writing the files. Every file comes back byte for byte. The archives are
+include reading and writing the files. Every file comes back byte for byte. The release archives were
 the same on ARM and x86 processors. The time depends on the number of cores, their speed and, for
 `webster` above all, the speed of the memory.
 
@@ -60,7 +69,12 @@ build/silpack -v c ../xml xml.xpk   # show progress, speed and the time left
 
 On x86, the program is built for the computer that compiles it and uses AVX2 or AVX-512
 where available. Configure with `-DSILPACK_NATIVE=OFF` for a program that has to run on
-other computers. Archives are the same either way.
+other computers. The experimental models have only been checked on Apple silicon.
+
+On Apple silicon, configure with `-DSILPACK_SME=ON` to enable the optional Arm SME
+code for batches of dense predictions and recurrent training. It requires Apple
+Clang 17 or newer with the SME header and compatible hardware. It falls back to
+the regular code when the required features are unavailable. The default is off.
 
 The decoder defaults to a 1 GiB limit on the declared output and individual
 decoded streams. Some formats also apply it to expanded contents or metadata.
@@ -74,8 +88,10 @@ Models and parallel workers use additional memory. Checks on headers,
 lengths and stream endings catch many malformed archives. The format has
 no checksum, so these checks cannot detect every change to the data.
 
-Both commands report elapsed seconds and bytes per second. To measure both directions
-and check the result without creating archives, pass one or more inputs to the test binary.
+The CLI and benchmark report time spent in the codec. The experimental table
+times the whole command, including reading and writing files. Some of the later
+measurements used SME. To measure both directions in memory and check the result
+without creating archives, pass one or more inputs to the test binary.
 
 ```
 build/silpack_tests ../xml ../nci
@@ -87,7 +103,7 @@ the corpus in the parent directory or in `~/silesia`.
 Use `-c` for another directory, `-b` for another program, `-o` to keep the archives, and name
 files to run only those.
 
-To reproduce the total and check each decoded file against the original, run
+To measure the total for this build and check each decoded file against the original, run
 
 ```
 build/silpack_tests ../dickens ../mozilla ../mr ../nci ../ooffice ../osdb \
@@ -95,8 +111,8 @@ build/silpack_tests ../dickens ../mozilla ../mr ../nci ../ooffice ../osdb \
 ```
 
 You can also run the 12 round trips with `ctest --test-dir build -L corpus --output-on-failure`.
-For a refactor, keep a known-good `.xpk` next to each input and run the stricter
-comparison instead. It checks both the encoded archive and the decoded contents
+For a refactor, keep a known-good `.xpk` from the same model version next to each input
+and run the stricter comparison instead. It checks both the encoded archive and the decoded contents
 byte for byte, reports the compressed total, and leaves the reference files untouched.
 
 ```
@@ -109,7 +125,11 @@ CMake looks for corpus files in the parent directory by default. Set
 
 Most files keep four or more cores busy. `osdb` and `sao` need only one. The number of cores
 changes how long a file takes, but not the archive. The larger models use several gigabytes
-of memory per file. With nine workers at the same time, `webster` used up to 35.2 GB.
+of memory per file. The release used up to 35.2 GB for `webster` with nine workers.
+The current model codes six sections in parallel on this input. Each worker can
+also use helper threads. During the timed Webster run, samples roughly five seconds
+apart showed up to 45.02 GiB resident during compression and 44.95 GiB during decompression.
+The true peaks could be higher.
 Run the corpus tests one at a time on a machine with enough memory.
 
 With one archive per input in the corpus directory, this Bash or Zsh command
@@ -125,10 +145,10 @@ header does not identify the model revision.
 
 ## How it works
 
-Every bit of the input is predicted from the bits before it, and the prediction drives a
-binary arithmetic coder. The decompressor makes the same predictions, so it can undo the
-coding. The compressed file starts with a few bytes for the original size and the kind of
-file. The coded bits follow.
+The compressor rewrites some files into streams of symbols. A binary arithmetic
+coder encodes the streams one bit at a time using probabilities that the decoder
+can reproduce from information it already has. A short header gives the
+original size and file type. The coded bits follow.
 
 The code has two halves. `src/core/` works for every file and does not depend on the other
 half. `src/files/` has one folder, and one namespace, for each corpus file that gets special
@@ -157,7 +177,8 @@ treatment.
 | `bytes.h`, `hash.h` | The type for a series of bytes, and hash functions |
 
 A context boils everything known about the input down to one number. Positions with the same
-number share statistics. Every file gets the contexts in `shared_contexts`. Those in
+number share statistics. Streams using `BlendedPredictor` include the contexts in
+`shared_contexts`. Those in
 `text_contexts` and `tar_contexts` are there for the file models that want them.
 
 `BlendedPredictor` runs these steps for each bit:
@@ -169,7 +190,15 @@ number share statistics. Every file gets the contexts in `shared_contexts`. Thos
    a different `Aspect` of the situation, such as the last byte or the column.
 3. A second layer blends the results of the first, and is averaged.
 4. Four `Refiner`s, and any that the file model adds, correct the outcome from past
-   experience. A last mixer weighs their opinions.
+   experience. Each one interpolates between two of 33 entries on an adaptive
+   probability map. This is secondary symbol estimation. A final mixer weighs the results.
+5. Streams with byte forecasts can learn a further correction from the amount
+   of probability left after reading part of the byte. For example, a forecast
+   can become less reliable once its favorite word has been ruled out.
+
+Several models train the first layer on a mix of its own errors and those of the
+second layer. They can also reduce the learning rate when many inputs are strong.
+Both encoder and decoder update their weights after seeing the same bit.
 
 File models can also give a probability for every possible next byte. The mixer sees how
 much probability each side of a bit has among the bytes still possible. `SequenceNetwork`
@@ -177,9 +206,11 @@ learns these forecasts with gated recurrent units. For Reymont, `TextForecast` g
 network the current word, the previous word and information about the surrounding text.
 Both directions start with the same parameters and train on the symbols as they go. At the
 end of each training window, the network goes back through its steps to find out how the
-weights should change. It adds up the changes to the recurrent weights in batches of eight
-steps, always in the same order, which reduces memory traffic. The change takes effect one
-window later, so another thread can work it out in the meantime.
+weights should change. The recurrent gradients accumulate in reverse step order.
+The regular code groups up to eight steps at a time to reduce memory traffic. The
+optional SME code can group up to 128 steps when the hidden width is a multiple of
+32 and at least 16 steps are ready. The change takes effect one window later,
+so another thread can work it out in the meantime.
 `ReviewNetwork` revisits short passages of the decoded prefix between training windows.
 It keeps separate state for those passages and shares the learned weights.
 
@@ -207,7 +238,8 @@ them up and train them at the same time.
    to encode the payload, then return `true`. Define `const FileFormat kFormat{tryEncode, decode};`
    outside the anonymous namespace.
 3. Declare the entry in `src/files/all_formats.h` and append it to the array in
-   `src/files/all_formats.cpp`. The first matching entry wins. Its position is the archive ID.
+   `src/files/all_formats.cpp`. The first matching entry wins. Its one-based position is
+   the archive ID. Zero selects the generic format.
 4. Add a small round-trip fixture in `tests/` and register the corpus input in CMake.
 
 For byte streams, pass the same model factory and optional example to `encodeBytes`
@@ -261,12 +293,17 @@ and words, and knows some particular files:
   A word model learns which letters can follow each prefix given the current
   XML element and the stems and endings of recent words. In the plays, earlier
   lines from the same speaker also help predict how a word continues.
+  The correction distinguishes names, attributes and positions in prose.
 - **`tpc.xml`** is sample data from the TPC database benchmark. Its random-looking text came
   from a simple random number generator. `TpcData` runs the same generator from the same
-  seeds, so the contents are known in advance and the file costs about 1 KB.
+  seeds. A small list of label spellings is enough to reconstruct the orders and
+  their line items when the generated data match exactly.
 - **`stats1.xml` and `stats2.xml`** are baseball statistics. `PlayerRecord` works out earned
   runs from the ERA and innings, and relates the other numbers to each other. The second
-  file repeats most of the first.
+  file repeats most of the first. Matching player records can be regenerated from
+  the first document, using the second document's field order. Shorter end tags in
+  the first file and self-closing tags in the typed assembly files reduce the number
+  of bytes the model processes. Each substitution is checked for an exact inverse.
 
 ### `dickens`
 
@@ -276,6 +313,8 @@ stories, a travel book and a history of England.
 
 - **`line_wrap`** joins the lines of each paragraph. `WrapCoder` codes where the line breaks
   were, and nearly all of them follow from the width of the lines.
+- **`book_style`** uses four bits per book to undo changes to quotation marks,
+  dash styles and spacing. Apostrophes inside words stay in place.
 - **`word_codes`** writes each word as its class and then which word of the class it is.
   `classifyWords()` groups words by their neighbors and the punctuation between phrases.
   It accounts for the cost of scoring every word in a class on each occurrence.
@@ -283,15 +322,20 @@ stories, a travel book and a history of England.
   The 58 most common words have a code of their own.
   Words seen twice have their own class. Words used only once share a code followed
   by their spelling and never enter the list of candidates for later words.
-  A capital at the start of a word becomes a mark before it.
+  A single initial capital becomes a mark before the word. “I” and words
+  with additional capitals keep their original spelling.
 
 `EnglishModel` adds contexts for the result: the latest words and their classes, sentences and
 quotations. `WordForecast` predicts which member of a word class to expect and what comes
-between words. Its larger network revisits early passages while it learns the vocabulary.
+between words. Two networks use different word descriptions and review earlier passages.
+The model learns how much to trust each remaining forecast as the bits of a byte arrive.
 `WordCache` learns which words tend to occur near each other and which ones are names.
 At the start of a word, `ValueHistory` uses recent words, their classes and quotation
 marks to adjust the chances of each class. `ByteNetwork` learns directly from the
 rewritten text, including every space.
+`DialogueCorrection` tracks the kind of paragraph, whether a quotation is
+open and how recently it ended. It learns how those cues affect the next
+bit in a spelling, at a word boundary or in a reporting clause.
 
 ### `mozilla`
 
@@ -308,7 +352,13 @@ inside, and codes each kind of content in a stream of its own:
   Each function starts with fresh records for incoming argument registers,
   pending results and values saved to the stack. These help predict operations,
   register choices and branches before and after a call.
-  Recent fields help correct the forecast as each bit becomes known.
+  Recent fields help correct the forecast as each bit becomes known. Common
+  instruction forms have shorter descriptions. Similar procedures supply guesses for
+  registers and offsets, adjusted for the way their stack slots and registers differ.
+  A second match handles changes in the order of up to six operations. Agreement
+  between the guesses and the results for earlier fields help determine how much
+  to trust each. The text stream shares a model of name fragments and repeated
+  expressions with Samba. Each archive learns its own weights from scratch.
   `branches.cpp` tracks call targets and branch labels. `GlobalSlots` learns which
   slots in the global offset table an instruction can refer to.
 - **`ObjectCoder`** codes the tables of a program. Hash tables follow from the names and the
@@ -324,7 +374,11 @@ inside, and codes each kind of content in a stream of its own:
 - **`BinaryModel`** looks at the same byte position in successive 2-, 4-, 8- and
   16-byte array elements. It combines these patterns with a small recurrent network
   for constants and data. During decoding, pointer reconstruction can run as soon
-  as the constants are available.
+  as the constants are available. Earlier class records help predict the
+  addresses of related type records, virtual tables and destructors.
+- **Font metrics** with integer widths and bounding boxes can use the
+  same layout as the compact glyph tables. Every packed run has to expand
+  to the exact floating-point bytes of the original.
 - **`InterfaceCoder`** codes type libraries, which tell scripts what methods the components have.
   `readTypeLibrary()` drops all positions, since they follow from the rest. `InterfaceIdCoder`
   finds most of the random-looking ids among the constants of the programs.
@@ -336,9 +390,13 @@ inside, and codes each kind of content in a stream of its own:
   pixel patterns. Other images stay in their original form.
 - **`CharsetCoder`** uses the reverse mapping to reconstruct character conversion tables.
   Missing entries in one Chinese character grid predict its extension.
+  Related grids can share the order of characters. Two sorted lists of
+  Korean syllables together cover the entire alphabet.
   Character frequencies are stored as the order of characters by rank, using an earlier
   ordering when two encodings share an alphabet.
 - **`NameModel` and `TextModel`** add contexts for the names of C++ symbols and for text.
+  When the linker lists the same classes in several kinds of symbol, use
+  earlier traversals to suggest the next name.
 
 Some streams start with an example to learn from. For the names of symbols, `namesOfMethods()`
 writes the methods of all interfaces the way a C++ compiler would. For the constants of programs,
@@ -359,6 +417,8 @@ the header. `SliceCoder` codes the pixels one by one:
 - **`WaveForecaster`** makes six forecasts from 112 neighbors. It computes the covariance of the
   scanner waves at each displacement, then applies the interpolation weights. Three forecasts
   include a squared correlation term for the way noise affects the magnitude of a weak signal.
+  For brighter areas, gradients in earlier rows give more weight to forecasts that
+  follow a nearby edge.
 - **`LocalLeastSquares`** improves these forecasts with the weights that would have worked best
   nearby. Five of these run side by side, with 12 to 80 neighbors. All but the smallest also
   look at the same place in earlier slices.
@@ -367,12 +427,12 @@ the header. `SliceCoder` codes the pixels one by one:
   so far, in the background. More than a third of the scan is noise around the head, where
   weighted sums are not enough.
 - **`NoiseNetwork`** learns the distribution of background pixels from synthetic scans.
-  The encoder and decoder simulate the same scanner locally. In each of the 14,500
+  The encoder and decoder simulate the same scanner locally. In each of the 52,000
   training steps, nine tiles go through the network together, one layer after the other.
   All fast cores share the work, and any number of them gives the same network. It sees
   magnitudes and their squared deviations, and refines a Rayleigh distribution by assigning
   scores to neighboring gray levels.
-  During coding it computes only the states needed for predictions in dark areas.
+  During coding it computes hidden states on demand for likely dark areas.
 - **`SplitModel`** blends all of these. A pixel is coded by splitting the range of possible
   values in two, again and again, where the network finds both sides about equally likely.
 
@@ -412,7 +472,8 @@ codes only what cannot be worked out:
   others, it takes the rarest kind that there is more than one of, and adds 20 more rounds
   from each atom of that kind. This gives the right hash for all 8,964 molecules. The rules for
   charges were inferred from this corpus. Any other hash is stored as it is.
-- **Catalog entries** are stored as differences where possible. The decoder reconstructs
+- **Catalog entries** are stored as differences where possible. A flag selects one of
+  two interleaved serial sequences for each record. The decoder reconstructs
   standard registry check digits. To predict a registry serial, the model combines prefix
   counts with ranges of different sizes around the previous eight valid serials.
   Unrecognized values are stored explicitly.
@@ -433,7 +494,13 @@ A record that is not exactly what `writeRecord()` would produce is coded as text
   own, since it is easy to predict whether one is called.
   `CandidateScorer` judges each function that may be called by features such as how recently
   it was used. A second score learns how the features work together by comparing all the
-  candidates for the same field.
+  candidates for the same field. The model also compares scores from the individual
+  features with the joint forecast and learns when they agree. Matching instruction
+  sequences suggest how registers and offsets have changed since a similar routine.
+  The model learns how far to trust a match from its recent history, the strength
+  of competing matches and whether it predicted earlier fields correctly.
+  Competing matches vote on each byte of an operand. If the first choice proves
+  wrong, other guesses can still help with the remaining bits.
 - **Jumps, stack variables and object fields** are picked in the same way from the places that
   make sense. Short and long forward jumps can name the same destination by counting
   instructions. The decoder fills in the byte offsets when it reaches the target.
@@ -475,8 +542,10 @@ file apart into the text, its layout, and the rest:
   It is most of what has to be stored. `TextModel` learns from Polish word endings, dialogue
   and repeated words, including words that have appeared only recently. It has three
   recurrent networks. One with 144 cells reads letters along with hints about the words. One
-  with 224 cells takes a step per word and forecasts how the next is spelled. Another with
-  224 cells revisits earlier passages to learn spelling without word hints.
+  with 224 cells takes a step per word, reviews earlier words in full and forecasts
+  how the next is spelled. Another with 224 cells revisits earlier passages
+  to learn spelling without word hints. The final correction depends on how
+  many letters of the word are known.
   `ValueHistory` adjusts that forecast using the stems and endings of the last five words.
 - **`LayoutCoder`** codes how many lines each page has and where they end, going by how far the
   spaces in a line would have to stretch. It learns which pairs of letters are moved closer
@@ -487,29 +556,36 @@ file apart into the text, its layout, and the rest:
   else, the difference is stored.
 - **The frame** is the rest of the PDF file. The lengths of streams, the table of positions, and
   the page numbers follow from the file itself. Object numbers become relative to the last one.
+  The model exposes the Type 1 font programs, including character programs, and
+  checks that applying the standard representation again restores each byte.
 
 If this does not restore a file exactly, it goes through the core instead.
 
 ### `samba`
 
-`samba` is a tar with the source code and manuals of Samba. `unpack()` sorts it into parts that
-do not depend on each other, and they are coded at the same time:
+`samba` is a tar with Samba source code and manuals. After coding the headers and
+lengths, three streams can run in parallel for text, character tables and GIFs.
 
 - **Text** is most of it. The two PDF files are in there as well, with their pages unpacked.
-  Versions of the same manual are next to each other. `TextModel` knows what kind of text each
+  Grouping by filename brings related manuals together. `TextModel` knows what kind of text each
   file is: `CodeState` follows the tokens, brackets and lines of source code, `MarkupState`
   the tags, and `LetterMatch` finds the same words again in a manual with different markup.
   The matching also recognizes strings written directly after PDF commands.
   `PdfPage` predicts how far apart the words on a page are from the widths of their letters.
   It stores small rounding corrections where it can reconstruct the PDF command exactly.
   For source code, `NameForecast` uses previous names and the parts separated by underscores
-  to predict how an identifier is spelled. `TokenMatch` follows repeated blocks of code
+  to predict how an identifier is spelled. Another predictor follows changes in
+  capitalization, punctuation and whitespace. The final prediction also uses likely
+  continuations of earlier name fragments. `TokenMatch` follows repeated blocks of code
   even when local variables have new names. `ScopeForecast` tracks function arguments,
   local declarations and the fields of each record type. It learns which names fit each
   call and supplies the mixer with the change in odds for each bit of the next byte.
   `WordMemory` remembers words from earlier files, including comments and parts of
   identifiers. It tries several contexts and learns when earlier occurrences in each
   context help predict the word being spelled.
+- **Manual pages** in roff can be rendered from earlier DocBook source.
+  The archive stores edits to recover the exact original bytes. A page
+  stays literal when the transformation does not apply.
 - **Generated headers** often repeat the full list of public functions in a source file.
   When that list matches exactly, the decoder rebuilds it from the earlier C file.
 - **Configure scripts** refer to their own line numbers. A patch that shifts those numbers
@@ -519,16 +595,25 @@ do not depend on each other, and they are coded at the same time:
   of Chinese characters, Korean syllables and private characters. The others are looked up in
   the list of all characters that comes with Samba. `CodePageCoder` picks each character from
   those not used yet, by where it is relative to the last one, in Unicode and in other code
-  pages.
-- **Pictures** are GIF files. 89 of the 102 are figures of a book, gray screenshots that were
-  scaled down to fit a page. For 57 of these, the compressor finds the sharp screenshot:
-  `screenshot_finder` works out where the samples were taken and which few shades there are, and
-  `ScreenshotSolver` the pixels. `ScreenshotCoder` stores the screenshot, `render()` scales it down
-  again, and only the pixels that differ are corrected. `PictureCoder` predicts each pixel, of
+  pages. If a large sorted run complements another set, encode membership
+  and recover the characters from the resulting partitions.
+- **Pictures** are GIF files. Of the 102, 89 illustrate a book with diagrams
+  and screenshots. The original search estimated the sharp pixels behind
+  57 downscaled screenshots.
+  A second search allows three source cells per group of four samples.
+  It uses character masks from the current image for console text and
+  finds three more matches on this input, one dialog and two consoles.
+  `screenshot_finder` locates the samples and identifies the shades.
+  `ScreenshotSolver` estimates the original pixels. `ScreenshotCoder` stores the
+  estimate. `render()` scales it down again. The archive corrects the pixels
+  that differ from the input. `PictureCoder` predicts each pixel, of
   screenshots and of pictures, from the ones around it, and from the most similar places so far.
+  For diagrams it also predicts the fraction of bright samples out of sixteen and
+  corrections to the rounded gray level.
 
-The files that were compressed in the first place, GIF and PDF, are compressed again in exactly
-the same way when unpacking. The few places where the original program did something else are noted.
+For GIFs, the archive records exceptions to the LZW encoding and any
+irregular block lengths. A PDF stream is unpacked only if recompressing it
+reproduces every original byte. Other streams stay in the PDF frame.
 
 ### `sao`
 
@@ -543,14 +628,16 @@ the same way when unpacking. The few places where the original program did somet
   nearby offsets in that grid. It calculates several offsets at once by keeping
   a second copy of the grid beside the first.
 - **Positions** use the local density of stars and the area of the sky at each declination.
-  The average spacing in right ascension scales with the width of each new strip.
+  The same arc spans more right ascension near the poles, so the estimated
+  spacing grows as the strips narrow.
   For close pairs, the first star helps predict the separation and spectrum of the second.
   The first bit of the brightness code splits the usual range at magnitude 8.5.
   The spectral type also depends on brightness and the star’s latitude in the Galaxy.
 - **`MotionModel`** uses location, spectrum and brightness to predict both components of
   motion together. For close pairs it also considers whether the two stars are
   moving together. Two networks adapt at different rates to track local and broader
-  trends. The first component of motion helps predict the second.
+  trends. The first component of motion helps predict the second. Motion errors
+  on nearby stars help correct both the center and spread of the forecasts.
 
 ### `webster`
 
@@ -576,11 +663,19 @@ that came next the last time a word started the same way.
 `SpellingForecast` predicts the next character. `LexicalForecast` learns which letters can
 follow each word prefix. `TopicForecast` links words that appear in the same definitions.
 `GrammarForecast` gives more weight to spellings used in the likely grammatical role of
-the next word.
+the next word. Up to 28 common words and their following spaces can use short
+codes. The archive stores their spellings. The model learns from the expanded
+words and from changes of prefix or ending between headings and related words.
+Each worker also uses the repeated word fragments and expressions in its own section.
+The coder averages that correction with the original forecast. A final
+adjustment uses the position within the dictionary entry. Each worker
+inherits those weights from the shared prefix and learns its local context.
 
 `HeadingModel` codes the spellings and closing tags of headwords in dictionary order.
 It uses earlier spellings and capitalization to predict each new word. `HeadwordForecast`
 adds alphabetical order and the changes of ending observed between consecutive headwords.
+`HeadingOrder` learns likely next letters from recent suffixes and the previous
+heading. Out-of-order entries always remain possible.
 The decoder reads that stream first. Both sides build a prefix tree from the headwords,
 giving smaller weights to possible derived forms such as plurals. `LexiconForecast`
 walks that tree to predict letters in definitions, including references to entries much
@@ -593,12 +688,13 @@ spelling from the headword stream and trains on the bytes in their original posi
 An offset and one flag let each worker start even when its section begins inside a
 headword.
 
-For the full dictionary, one worker codes the first 2,350,000 bytes of condensed text and has
-all processors to itself. Then eight others continue from a copy of its model, and all nine
-code separate sections at the same time. The large context tables from the first part exist
-only once, and the workers just read them. Each keeps what is new in a small table of its own.
+For the full dictionary, one worker codes the first 2,350,000 bytes of condensed
+text with help from other threads. Five more workers continue from copies of its
+model. The six workers then code separate sections at the same time. They
+share a read-only copy of the large context tables from the first part. Each keeps what is new in a small table of its own.
 Every 8,192 bytes they move that to tables that all of them share, and exchange word
-associations and repeated passages. They also average the weights of the neural networks
+associations and repeated passages. They assign the same numbers to newly observed
+spelling continuations in each section. They also average the weights of the neural networks
 and mixers. Only workers that trained a particular token, shared word prefix or set of
 mixer weights during that block contribute to its average. The decoder combines the
 sections in the same order, so thread scheduling cannot change the output.
@@ -629,11 +725,12 @@ noise. `ImageCoder` predicts each pixel, and how far off that may be, from those
 
 ## Reproducibility
 
-The decompressor must compute exactly the same floating-point numbers as the compressor.
-All of them come from additions, multiplications, divisions, square roots, and fused
-multiply-adds, which give the same result on every computer. `logistic.h` has a logarithm
-and an exponential made of these, because those of the standard library may differ between
-systems. The build keeps the compiler from fusing multiplications and additions by itself.
+The decoder must reproduce the arithmetic used by the encoder for every prediction.
+Standard library logarithms and exponentials can differ between systems. The shared
+predictors use approximations in `logistic.h` built from basic floating-point operations.
+The build disables implicit fusion of multiplications and additions. Some paths use
+explicit fused multiply-adds. Encoder-only decisions such as the Dickens word grouping
+can use standard library logarithms because the archive carries the resulting codes.
 
 ## Explainers
 
@@ -642,6 +739,6 @@ of the 12 files is compressed, with examples from the files themselves. Add a fi
 to its section, such as [`#sao`](https://eppie.github.io/silpack/#sao). The source is
 `docs/index.html`, a single file that also works offline.
 
-Its archive sizes and times are those of commit 572885e, the same as in the table above. The costs
+Its archive sizes and times are those of commit 572885e, the same as in the release table above. The costs
 of the parts within each file were measured at commit 53c0007, unless the page says otherwise, so
 they don't add up exactly to the archive sizes.
