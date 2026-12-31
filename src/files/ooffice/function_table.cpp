@@ -7,7 +7,7 @@ namespace silpack::ooffice {
 namespace {
 
 // Both lists get used from the end most of the time, so look from there.
-void removeLast(std::vector<FunctionTable::Id>& ids, FunctionTable::Id id) {
+void removeLast(Array<FunctionTable::Id>& ids, FunctionTable::Id id) {
   const auto found = std::find(ids.rbegin(), ids.rend(), id);
   if (found != ids.rend()) ids.erase(std::next(found).base());
 }

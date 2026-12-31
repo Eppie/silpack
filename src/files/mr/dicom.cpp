@@ -2,8 +2,8 @@
 
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/little_endian.h"
 
 namespace silpack::mr {
@@ -22,8 +22,8 @@ constexpr std::size_t kMinSide = 32;
 constexpr std::size_t kMaxSide = 1024;
 
 /// Reads numbers such as "0.5\\-12.25".
-std::vector<double> readDecimals(ByteView text) {
-  std::vector<double> numbers;
+Array<double> readDecimals(ByteView text) {
+  Array<double> numbers;
   double digits = 0.0;
   double scale = 0.0;  // of the next digit after the point, or 0 before it
   double sign = 1.0;
@@ -52,10 +52,10 @@ bool isSensible(const Placement& placement) {
 
 // Lengths and directions in the header. The scan goes from the head to the feet.
 struct Geometry {
-  std::vector<double> position;
-  std::vector<double> orientation;  // the directions to the right and down
-  std::vector<double> pixelDistance;
-  std::vector<double> sliceDistance;
+  Array<double> position;
+  Array<double> orientation;  // the directions to the right and down
+  Array<double> pixelDistance;
+  Array<double> sliceDistance;
 
   Placement placement(std::size_t width, std::size_t height) const {
     if (position.size() != 3 || orientation.size() != 6 || pixelDistance.empty()) return {};

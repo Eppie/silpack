@@ -3,17 +3,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/progress.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
 #include "files/mr/dicom.h"
-#include "files/mr/residual_histogram.h"
 #include "files/mr/local_least_squares.h"
 #include "files/mr/noise_network.h"
 #include "files/mr/pixel_network.h"
+#include "files/mr/residual_histogram.h"
 #include "files/mr/scanner.h"
 #include "files/mr/split_model.h"
 #include "files/mr/wave_forecaster.h"
@@ -50,8 +50,8 @@ class SliceCoder {
     float* errorRow(std::size_t y);
 
     std::size_t stride_;
-    std::vector<float> errors_;       // of the last rows
-    std::vector<ResidualHistogram> shapes_;  // by error level
+    Array<float> errors_;              // of the last rows
+    Array<ResidualHistogram> shapes_;  // by error level
     PixelForecast forecast_;
     std::size_t level_ = 0;
   };
@@ -76,18 +76,18 @@ class SliceCoder {
   SymbolCoder& coder_;
   std::size_t width_;
   std::uint32_t limit_;
-  std::vector<std::ptrdiff_t> nearest_;
+  Array<std::ptrdiff_t> nearest_;
 
   Scanner scanner_;
   std::size_t slice_ = 0;
 
   WaveForecaster waves_;
-  std::vector<LocalLeastSquares> fits_;
-  std::vector<Record> records_;      // of the wave forecasts, then of the fits
-  std::vector<PixelForecast> forecasts_;  // the same
+  Array<LocalLeastSquares> fits_;
+  Array<Record> records_;           // of the wave forecasts, then of the fits
+  Array<PixelForecast> forecasts_;  // the same
   NoiseNetwork noise_;
   PixelNetwork network_;
-  std::vector<Range> ranges_;  // by forecast, then that of the network
+  Array<Range> ranges_;  // by forecast, then that of the network
   SplitModel split_;
   progress::Stream& progress_;
   SplitModel::Situation situation_;

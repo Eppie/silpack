@@ -10,8 +10,8 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
-#include <vector>
 
+#include "core/array.h"
 #include "core/hash.h"
 #include "files/webster/entry_state.h"
 #include "files/webster/lexicon.h"
@@ -47,7 +47,7 @@ class DerivativeForecast {
     if (letter >= 'a' && letter <= 'z') {
       const auto n = word_.size();
       if (n < 33) word_.push_back(static_cast<char>(letter));
-      std::erase_if(active_, [&](std::size_t index) {
+      eraseIf(active_, [&](std::size_t index) {
         const auto& w = candidates_[index].spelling;
         return w.size() <= n || w[n] != letter;
       });
@@ -199,13 +199,13 @@ class DerivativeForecast {
   }
   const Lexicon* lexicon_ = nullptr;
   std::string head_, word_;
-  std::unordered_map<std::uint64_t, std::vector<Change>> changes_;
+  std::unordered_map<std::uint64_t, Array<Change>> changes_;
   std::unordered_map<std::uint64_t, float> prefix_;
-  std::vector<Candidate> candidates_;
-  std::vector<std::size_t> active_;
+  Array<Candidate> candidates_;
+  Array<std::size_t> active_;
   std::array<std::size_t, 3> contexts_{};
   static constexpr std::array<std::size_t, 3> offsets_ = {0, 512, 512 + 32768};
-  std::vector<Counts> counts_{512 + 32768 + 8192};
+  Array<Counts> counts_{512 + 32768 + 8192};
   Counts base_{};
   std::array<float, 256> probabilities_{};
 };

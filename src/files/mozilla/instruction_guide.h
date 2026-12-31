@@ -5,8 +5,8 @@
 #include <bit>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/hash.h"
 #include "core/model/adagrad.h"
 #include "core/model/stretch_squash.h"
@@ -31,8 +31,8 @@ class InstructionGuide {
   };
   static constexpr int kBits = 20;
   using List = std::array<Number, 4>;
-  std::vector<List> table_ = std::vector<List>(1 << kBits);
-  std::vector<Word> history_ = std::vector<Word>(kCompared);
+  Array<List> table_ = Array<List>(1 << kBits);
+  Array<Word> history_ = Array<Word>(kCompared);
   Word current_;
   Number match_ = 0;
   int score_ = 0;
@@ -44,7 +44,7 @@ class InstructionGuide {
     Bias surprise[12][6]{};
     Bias hint[16][4]{};
   };
-  std::vector<Weights> weights_;
+  Array<Weights> weights_;
   Bias *general_ = nullptr, *surprise_ = nullptr, *hint_ = nullptr;
   bool agrees_ = false;
   int left_ = 0;
@@ -265,7 +265,7 @@ class InstructionGuide {
     Confidence hints[kClues][96]{};
     Confidence contexts[kContexts][512]{};
   };
-  std::vector<Trust> trust_ = std::vector<Trust>(kFields);
+  Array<Trust> trust_ = Array<Trust>(kFields);
 
   // Collect corrections in a fixed order and teach them with the same error.
   template <std::size_t N>

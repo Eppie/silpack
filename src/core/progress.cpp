@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <chrono>
 #include <mutex>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::progress {
 
@@ -11,7 +12,7 @@ struct Monitor {
   using Clock = std::chrono::steady_clock;
 
   std::mutex mutex;
-  std::vector<Stream*> streams;
+  Array<Stream*> streams;
   Clock::time_point start = Clock::now();
   std::size_t originalSize = 0;
   std::size_t finished = 0;  // bytes covered by streams that have ended
@@ -24,7 +25,7 @@ struct Monitor {
 
   void remove(Stream& stream) {
     const std::lock_guard lock(mutex);
-    if (std::erase(streams, &stream) == 0) return;
+    if (eraseIf(streams, [&](const auto* item) { return item == &stream; }) == 0) return;
     finished += stream.covers_;
     if (!stream.stage_) started = true;
   }

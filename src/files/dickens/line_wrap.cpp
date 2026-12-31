@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <span>
 #include <stdexcept>
-#include <vector>
 
+#include "core/array.h"
 #include "core/hash.h"
 
 namespace silpack::dickens {
@@ -15,8 +15,8 @@ using Line = std::span<const std::uint8_t>;
 
 constexpr int kSlack = 3;  // a line may end so much before the width and still be wrapped
 
-std::vector<Line> splitLines(ByteView text) {
-  std::vector<Line> lines;
+Array<Line> splitLines(ByteView text) {
+  Array<Line> lines;
   std::size_t start = 0;
   for (std::size_t i = 0; i <= text.size(); ++i) {
     if (i == text.size() || text[i] == '\n') {
@@ -42,7 +42,7 @@ bool breaksAfter(std::uint8_t c) { return c == ' ' || c == '-'; }
 }  // namespace
 
 Bytes unwrap(ByteView text) {
-  const std::vector<Line> lines = splitLines(text);
+  const Array<Line> lines = splitLines(text);
   Bytes result;
   result.reserve(text.size());
   for (std::size_t i = 0; i < lines.size(); ++i) {

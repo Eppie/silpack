@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <map>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "files/ooffice/code_listing.h"
 
@@ -30,7 +30,7 @@ class StackAnalysis {
   // The depth of the stack: a number, minus whatever some calls remove.
   struct Depth {
     std::int32_t known = 0;
-    std::vector<std::uint32_t> calls;
+    Array<std::uint32_t> calls;
     bool isLost = false;
   };
 

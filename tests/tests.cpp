@@ -94,6 +94,7 @@ bool runChecks(bool fast) {
     suite.roundTrip("all ones", Bytes(100000, 0xFF));
     suite.roundTrip("random", randomBytes(100000));
   }
+  tests::testContainers(suite);
   tests::testModels(suite);
   tests::testExecutables(suite);
   tests::testText(suite);

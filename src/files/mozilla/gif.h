@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack::mozilla {
@@ -17,14 +17,14 @@ struct GifFrame {
   std::size_t width = 0;
   std::size_t height = 0;
   bool isInterlaced = false;
-  std::vector<std::uint32_t> palette;
+  Array<std::uint32_t> palette;
   Bytes colorIndices;  // numbers of colors in the palette, row by row from the top
 };
 
 // A GIF file without its LZW compression.
 struct Gif {
   Bytes outline;  // everything but the pixels
-  std::vector<GifFrame> frames;
+  Array<GifFrame> frames;
 };
 
 /// Returns nothing if compressing the pixels again would not lead to the same file.

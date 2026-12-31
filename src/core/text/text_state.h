@@ -2,15 +2,15 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/input/history.h"
 #include "core/input/letter_match.h"
 #include "core/input/word_state.h"
-#include "core/text/source_code_state.h"
 #include "core/text/markup_state.h"
 #include "core/text/pdf_page.h"
 #include "core/text/section.h"
+#include "core/text/source_code_state.h"
 #include "core/text/token_match.h"
 
 namespace silpack::text {
@@ -22,7 +22,7 @@ class TextState {
   enum class IdentifierMatch { kDisabled, kEnabled };
 
   /// `history` must outlive this object.
-  TextState(const History& history, std::vector<Section> sections, IdentifierMatch match);
+  TextState(const History& history, Array<Section> sections, IdentifierMatch match);
 
   /// Takes in the byte that the history just took in.
   void next(std::uint8_t byte);
@@ -51,7 +51,7 @@ class TextState {
   void feedLetters(std::uint8_t byte, bool wasText);
 
   const History& history_;
-  std::vector<Section> sections_;
+  Array<Section> sections_;
   IdentifierMatch identifierMatch_;
   std::size_t section_ = 0;
   std::size_t sectionStart_ = 0;

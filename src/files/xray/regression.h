@@ -2,11 +2,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/memory.h"
-#include "files/xray/normal_equations.h"
 #include "files/xray/network.h"
+#include "files/xray/normal_equations.h"
 
 namespace silpack::xray {
 
@@ -96,9 +96,9 @@ class ClassRegression final : public Regression {
   };
 
   Options options_;
-  std::vector<std::size_t> classes_;  // by column
-  std::vector<Class> all_;
-  std::vector<std::vector<std::size_t>> members_;  // the columns of each class in this row
+  Array<std::size_t> classes_;  // by column
+  Array<Class> all_;
+  Array<Array<std::size_t>> members_;  // the columns of each class in this row
 };
 
 // Leaves it to a neural network to find out how the number depends on the terms. This finds
@@ -122,7 +122,7 @@ class NetworkRegression final : public Regression {
   Network network_;
   float prediction_ = 0.0f;
   // The network needs to see examples more than once. After each new one, it gets an old one.
-  std::vector<Example> memory_;
+  Array<Example> memory_;
   std::size_t examples_ = 0;
   std::uint32_t random_ = 1;
 };

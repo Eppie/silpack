@@ -4,8 +4,8 @@
 #include <array>
 #include <cstdint>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "files/ooffice/accessed_places.h"
 #include "files/ooffice/code_history.h"
 #include "files/ooffice/function_table.h"
@@ -84,7 +84,7 @@ class X86InstructionState {
     bool isAfterFlowEnd = false;
     bool isLabel = false;
   };
-  std::vector<CasePlace> casePlaces;
+  Array<CasePlace> casePlaces;
 
   /// What the callers of this function tell about it: whether it removes arguments from the stack,
   /// and whether it gets an object. 0 if there were none.

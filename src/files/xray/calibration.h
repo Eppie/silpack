@@ -2,8 +2,8 @@
 
 #include <array>
 #include <cstddef>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/dense_network.h"
 #include "files/xray/stage.h"
 
@@ -37,7 +37,7 @@ class Calibration {
   };
   GaussianMixture mixture_;
   std::size_t width_;
-  std::vector<Previous> pixels_;
+  Array<Previous> pixels_;
   Previous* current_ = nullptr;
   Estimate estimate_;
   DenseNetwork network_;

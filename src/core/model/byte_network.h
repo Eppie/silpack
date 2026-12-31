@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/gru_predictor.h"
 
 namespace silpack {
@@ -30,7 +30,7 @@ class ByteNetwork {
   GruPredictor network_;
   std::size_t outputHead_;
   std::span<const float> probabilities_;
-  std::vector<std::uint32_t> tokens_;
+  Array<std::uint32_t> tokens_;
 };
 
 }  // namespace silpack

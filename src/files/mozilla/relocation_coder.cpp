@@ -152,7 +152,7 @@ class RelocationCoder::ClassLinks {
   std::unordered_map<uint64_t, uint32_t> symbols_;
   std::unordered_map<uint64_t, std::pair<unsigned, uint64_t>> pointers_;
   std::unordered_map<uint64_t, uint64_t> secondary_, seen_;
-  std::unordered_map<uint64_t, std::vector<std::pair<int, uint64_t>>> wrappers_;
+  std::unordered_map<uint64_t, Array<std::pair<int, uint64_t>>> wrappers_;
   std::unordered_set<uint64_t> used_;
 };
 
@@ -168,7 +168,7 @@ RelocationCoder::RelocationCoder(SymbolCoder& coder)
   matches_[2].minLength = 12;
 }
 
-void RelocationCoder::code(std::vector<Relocation>& relocations, const Library& library, ByteView constants,
+void RelocationCoder::code(Array<Relocation>& relocations, const Library& library, ByteView constants,
                            ByteView code) {
   ClassLinks links(library, constants, code);
   library_ = &library;
@@ -198,9 +198,9 @@ void RelocationCoder::code(std::vector<Relocation>& relocations, const Library& 
 
 // Sorting depends only on the symbols. Each group with one symbol can be
 // permuted independently, and most groups need no correction at all.
-void RelocationCoder::codeOrder(std::vector<Relocation>& records, std::span<const uint32_t> positions) {
+void RelocationCoder::codeOrder(Array<Relocation>& records, std::span<const uint32_t> positions) {
   const auto ordered = records;
-  std::vector<uint32_t> actual(records.size()), index(records.size()), ranks(records.size());
+  Array<uint32_t> actual(records.size()), index(records.size()), ranks(records.size());
   std::iota(actual.begin(), actual.end(), 0u);
   std::ranges::stable_sort(actual, {}, [&](uint32_t i) { return ordered[i].symbolIndex; });
   for (uint32_t i = 0; i < actual.size(); ++i) index[actual[i]] = i;
@@ -222,12 +222,11 @@ void RelocationCoder::codeOrder(std::vector<Relocation>& records, std::span<cons
   }
 }
 
-void RelocationCoder::codePermutation(std::vector<Relocation>& records,
-                                      const std::vector<Relocation>& ordered,
-                                      const std::vector<uint32_t>& ranks, std::span<const uint32_t> entries,
+void RelocationCoder::codePermutation(Array<Relocation>& records, const Array<Relocation>& ordered,
+                                      const Array<uint32_t>& ranks, std::span<const uint32_t> entries,
                                       uint32_t first) {
   const auto n = static_cast<uint32_t>(entries.size());
-  std::vector<bool> used(n);
+  Array<bool> used(n);
   uint32_t low = 0, high = 0, expected = 0;
   uint32_t run = 0;
   uint64_t recent = 0;
@@ -279,7 +278,7 @@ void RelocationCoder::codePermutation(std::vector<Relocation>& records,
     const uint32_t code = coder_.codePossible(orderModel_, std::min(delta, 255u), possible);
     uint32_t value = 0;
     if (code == 255) {
-      std::vector<uint32_t> remaining;
+      Array<uint32_t> remaining;
       remaining.reserve(n - i - options);
       uint32_t chosen = 0;
       for (uint32_t pos = low; pos < n; ++pos) {

@@ -43,8 +43,8 @@ Hash shape(const TextState& s) {
 constexpr std::array kShared = {
     Text{"token, setting",
          [](const TextState& s) -> Hash {
-           return hashOf({s.code().current(), static_cast<uint64_t>(s.code().part()), static_cast<uint64_t>(s.kind()),
-                          s.markup().insideTag()});
+           return hashOf({s.code().current(), static_cast<uint64_t>(s.code().part()),
+                          static_cast<uint64_t>(s.kind()), s.markup().insideTag()});
          }},
     Text{"1 token", tokens<1>},
     Text{"2 tokens", tokens<2>},
@@ -61,7 +61,8 @@ constexpr std::array kShared = {
          [](const TextState& s) -> Hash { return hashOf({s.code().line(), s.code().previousLine()}); }},
     Text{"above",
          [](const TextState& s) -> Hash {
-           return hashOf({s.code().above(0), s.code().above(1), s.code().previous(1), s.code().insideToken()});
+           return hashOf(
+               {s.code().above(0), s.code().above(1), s.code().previous(1), s.code().insideToken()});
          }},
     Text{"above, token",
          [](const TextState& s) -> Hash { return hashOf({s.code().above(0), s.code().current(), 6}); }},
@@ -180,7 +181,8 @@ constexpr Set kMarkup = {{
      [](const TextState& s) -> Hash { return hashOf({s.markup().element(0), s.code().current(), 2}); }},
     {"attribute, token",
      [](const TextState& s) -> Hash {
-       if (!s.markup().insideTag()) return hashOf({s.markup().tag(0), s.code().current(), s.code().previous(1)});
+       if (!s.markup().insideTag())
+         return hashOf({s.markup().tag(0), s.code().current(), s.code().previous(1)});
        return hashOf({s.markup().attribute(), s.code().current(), s.markup().insideAttribute()});
      }},
 }};
@@ -210,7 +212,8 @@ uint64_t asHash(PdfPage::Guess guess) {
   return hashOf({static_cast<std::uint8_t>(guess.next), std::min<std::size_t>(guess.distance, 12)});
 }
 constexpr auto kLikeLast = [](const TextState& s) {
-  return hashOf({asHash(s.page().guessLikeLast(expectsSpace(s))), std::min<std::size_t>(s.page().moveLength(), 8), 1});
+  return hashOf(
+      {asHash(s.page().guessLikeLast(expectsSpace(s))), std::min<std::size_t>(s.page().moveLength(), 8), 1});
 };
 constexpr auto kLikeLastAndPair = [](const TextState& s) {
   const auto last = s.page().guessLikeLast(expectsSpace(s));
@@ -223,8 +226,8 @@ constexpr auto kLikePair = [](const TextState& s) {
                  std::min<std::size_t>(s.page().moveLength(), 8), 3});
 };
 constexpr auto kNewLine = [](const TextState& s) {
-  return hashOf({static_cast<std::uint8_t>(s.page().guessNewLine()), s.page().position() / 100, s.page().moveLength() == 0,
-                 4});
+  return hashOf({static_cast<std::uint8_t>(s.page().guessNewLine()), s.page().position() / 100,
+                 s.page().moveLength() == 0, 4});
 };
 constexpr auto kSpaceOrNot = [](const TextState& s) {
   return hashOf({static_cast<std::uint8_t>(s.page().guessLikeLast(true).next),
@@ -266,15 +269,18 @@ const Set& setFor(TextKind kind) {
 
 }  // namespace
 
-std::vector<Context> structuredTextContexts(const TextState& state) {
-  std::vector<Context> contexts;
+Array<Context> structuredTextContexts(const TextState& state) {
+  Array<Context> contexts;
   bindContexts<TextState>(kShared, state, contexts);
   for (std::size_t i = 0; i < kSpecialized; ++i) {
     contexts.push_back({kCode[i].name, [&state, i]() -> Hash {
                           const Set& set = setFor(state.kind());
                           const Hash value = set[i].value(state);
                           if (!value) return value;
-                          return hashOf({*value, static_cast<uint64_t>(&set == &kCode ? 0 : &set == &kMarkup ? 1 : &set == &kPage ? 2 : 3)});
+                          return hashOf({*value, static_cast<uint64_t>(&set == &kCode     ? 0
+                                                                       : &set == &kMarkup ? 1
+                                                                       : &set == &kPage   ? 2
+                                                                                          : 3)});
                         }});
   }
   bindContexts(silpack::plainTextContexts().first(8), state.words(), contexts);

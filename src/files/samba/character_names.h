@@ -3,7 +3,8 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::samba {
 
@@ -16,7 +17,7 @@ class CharacterNames {
   std::string nameOf(std::uint16_t character) const;
 
  private:
-  std::vector<std::string_view> names_;
+  Array<std::string_view> names_;
 };
 
 inline constexpr std::uint16_t kFirstIdeograph = 0x4E00;

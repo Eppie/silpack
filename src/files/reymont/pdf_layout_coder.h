@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
@@ -23,7 +23,7 @@ class PdfLayoutCoder {
   /// `text` must outlive this object.
   PdfLayoutCoder(SymbolCoder& coder, const std::string& text) : coder_(coder), text_(text) {}
 
-  void code(std::vector<TextBlock>& blocks);
+  void code(Array<TextBlock>& blocks);
 
  private:
   void codeBlock(TextBlock& block);
@@ -33,7 +33,7 @@ class PdfLayoutCoder {
     bool isHyphen = false;  // it would split a word
     double stretch = 0.0;   // how far the spaces would have to stretch
   };
-  std::vector<Candidate> findEnds(std::size_t begin, Length width) const;
+  Array<Candidate> findEnds(std::size_t begin, Length width) const;
   /// Codes where a line ends that starts at line.begin.
   void codeEnd(TextBlock::Line& line, Length width);
   /// Codes whether this is where the line ends. `nextStretch` is that of the next space.
@@ -59,9 +59,9 @@ class PdfLayoutCoder {
 
   SymbolCoder& coder_;
   const std::string& text_;
-  std::vector<Kern> kerns_ = std::vector<Kern>(1 << 16);
+  Array<Kern> kerns_ = Array<Kern>(1 << 16);
 
-  std::vector<TextBlock> lastBlocks_ = std::vector<TextBlock>(2);  // latest first, without the lines
+  Array<TextBlock> lastBlocks_ = Array<TextBlock>(2);  // latest first, without the lines
   std::size_t lastLineCount_ = 0;
   double lastStretch_ = 0.0;
   bool wasHyphenated_ = false;

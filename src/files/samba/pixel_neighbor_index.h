@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack::samba {
@@ -41,10 +41,12 @@ class PixelNeighborIndex {
     std::array<std::uint32_t, kPixelsPerKey> pixels{};
     std::uint32_t count = 0;
   };
-  static std::size_t groupIndex(std::size_t i, std::uint64_t key) { return (i << kKeyBits) + (key >> (64 - kKeyBits)); }
+  static std::size_t groupIndex(std::size_t i, std::uint64_t key) {
+    return (i << kKeyBits) + (key >> (64 - kKeyBits));
+  }
 
-  std::vector<Group> groups_ = std::vector<Group>(kKeys << kKeyBits);
-  std::vector<Surroundings> surroundings_;
+  Array<Group> groups_ = Array<Group>(kKeys << kKeyBits);
+  Array<Surroundings> surroundings_;
   Bytes shades_;
 };
 

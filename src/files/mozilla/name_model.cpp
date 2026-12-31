@@ -97,7 +97,7 @@ std::uint64_t NameModel::letterBefore() const {
   return name_.ownerText.size() < text.size() ? static_cast<std::uint8_t>(text[name_.ownerText.size()]) : 0;
 }
 
-std::vector<Context> NameModel::contexts() const {
+Array<Context> NameModel::contexts() const {
   using Value = std::optional<std::uint64_t>;
   const auto position = [this] { return hashOf({phase_, name_.whole}); };
   const auto soFar = [this] {
@@ -136,7 +136,7 @@ std::vector<Context> NameModel::contexts() const {
   };
 }
 
-std::vector<MixerContext> NameModel::firstLayerMixerContexts() const {
+Array<MixerContext> NameModel::firstLayerMixerContexts() const {
   return {
       {"phase", kPhases * 32, [this] { return phase_ * 32 + std::min<std::size_t>(lettersLeft_, 31); },
        MixerContext::Detail::kPosition},

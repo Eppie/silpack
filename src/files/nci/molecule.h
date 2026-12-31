@@ -4,7 +4,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::nci {
 
@@ -37,7 +38,7 @@ struct PropertyLine {
   };
 
   Kind kind = Kind::kCharge;
-  std::vector<Entry> entries;
+  Array<Entry> entries;
 
   bool operator==(const PropertyLine&) const = default;
 };
@@ -49,9 +50,9 @@ struct Molecule {
   int serial = 0;         // another catalog number
   std::string comment;    // the third line: " " or a CAS number
   std::string casNumber;  // empty if there is none
-  std::vector<Atom> atoms;
-  std::vector<Bond> bonds;
-  std::vector<PropertyLine> properties;
+  Array<Atom> atoms;
+  Array<Bond> bonds;
+  Array<PropertyLine> properties;
   std::string smiles;  // the molecule once more, written as one line of text
   std::uint64_t hash = 0;
 };

@@ -6,8 +6,8 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/memory.h"
 #include "core/model/adaptive_bit_probability.h"
 #include "core/team.h"
@@ -139,7 +139,7 @@ class alignas(kCacheLine) ContextPredictor {
     std::uint16_t owner;
   };
   std::shared_ptr<SharedTable> shared_;
-  std::vector<Note> updates_;
+  Array<Note> updates_;
   static constexpr std::size_t kBlockSlots = 32768;
   AlignedVector<Slot> block_;
   std::optional<std::uint64_t> context_;
@@ -151,8 +151,8 @@ class alignas(kCacheLine) ContextPredictor {
 
   // What each kind of evidence turned out to be worth, and which of it is in use.
   AlignedVector<AdaptiveBitProbability> byBitHistory_;  // one set for each combination of bits so far
-  std::vector<AdaptiveBitProbability> byConfidence_;
-  std::vector<AdaptiveBitProbability> byRepeats_;
+  Array<AdaptiveBitProbability> byConfidence_;
+  Array<AdaptiveBitProbability> byRepeats_;
   AdaptiveBitProbability* bitHistory_ = nullptr;
   AdaptiveBitProbability* confidence_ = nullptr;
   AdaptiveBitProbability* repeats_ = nullptr;

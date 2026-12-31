@@ -3,8 +3,8 @@
 #include <algorithm>
 #include <limits>
 #include <stdexcept>
-#include <vector>
 
+#include "core/array.h"
 #include "core/hash.h"
 #include "core/input/tar.h"
 #include "files/mozilla/ecoff_layout.h"
@@ -28,7 +28,7 @@ void consume(std::size_t& left, std::size_t count) {
 }
 
 template <typename Record>
-void resizeRecords(std::vector<Record>& records, std::size_t count, std::size_t& left) {
+void resizeRecords(Array<Record>& records, std::size_t count, std::size_t& left) {
   if (count > left / sizeof(Record)) throw std::runtime_error("Mozilla manifest too large");
   left -= count * sizeof(Record);
   records.resize(count);

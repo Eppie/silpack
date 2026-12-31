@@ -3,14 +3,14 @@
 #include <array>
 #include <cstdint>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/gru_predictor.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
-#include "files/nci/molecule.h"
 #include "files/nci/heavy_atom_graph.h"
+#include "files/nci/molecule.h"
 
 namespace silpack::nci {
 
@@ -47,7 +47,7 @@ class MoleculeLayoutCoder {
     static constexpr std::size_t kIdContexts = 7;
     static constexpr std::size_t kSideContexts = 6;
 
-    std::vector<Shape> shapes = {Shape{}};  // number 0 stands for a new shape
+    Array<Shape> shapes = {Shape{}};  // number 0 stands for a new shape
     // Predict a shape and its orientation from the sequence of previous
     // placements, the local topology and the free space on each side.
     GruPredictor sequence{
@@ -109,14 +109,14 @@ class MoleculeLayoutCoder {
   void codeHeavyAtoms(const HeavyAtomGraph& heavyGraph, Molecule& molecule);
   void codeHydrogens(const HeavyAtomGraph& heavyGraph, Molecule& molecule);
 
-  Clues cluesFor(const HeavyAtomGraph& heavyGraph, const std::vector<Placement>& placements, int atom,
+  Clues cluesFor(const HeavyAtomGraph& heavyGraph, const Array<Placement>& placements, int atom,
                  int parent) const;
 
   /// Codes a shape and returns the place it leads to, relative to the parent. `actual` is
   /// the real one, which only the compressor knows. The two directions are those of the
   /// existing bonds, according to the predicted and to the real places.
   Point codeShape(ShapeSet& set, Placement& placement, Clues& clues, Point direction, Point actual,
-                  Point actualDirection, const std::vector<Point>& others);
+                  Point actualDirection, const Array<Point>& others);
   /// Improves a shape now that the real place is known.
   static void learn(ShapeSet& set, const Placement& placement, Point actual, Point actualDirection);
   /// Codes the difference between the predicted and the real position, in one direction.
@@ -132,9 +132,9 @@ class MoleculeLayoutCoder {
   // Rounded grid lines reused by atoms of the same molecule.
   std::unordered_map<int, int> localLines_;
   // Of the molecule at hand:
-  std::vector<Point> places_;  // as predicted, by atom
-  std::vector<bool> placed_;
-  std::vector<int> placementOf_;  // by atom: position in the list of placements
+  Array<Point> places_;  // as predicted, by atom
+  Array<bool> placed_;
+  Array<int> placementOf_;  // by atom: position in the list of placements
 };
 
 }  // namespace silpack::nci

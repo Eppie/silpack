@@ -3,8 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/dense_layer.h"
 #include "core/parallel.h"
 #include "files/mr/scanner.h"
@@ -46,7 +46,7 @@ class NoiseNetwork {
 
    private:
     std::size_t stride_;
-    std::vector<float> values_;
+    Array<float> values_;
   };
   struct Tile;
 
@@ -64,15 +64,15 @@ class NoiseNetwork {
 
   // The first one looks at pixels, then there is one for each step. The last two turn a state into
   // chances.
-  std::vector<DenseLayer> layers_;
-  std::vector<std::ptrdiff_t> offsets_;  // of the pixels to look at
+  Array<DenseLayer> layers_;
+  Array<std::ptrdiff_t> offsets_;  // of the pixels to look at
   // Each step looks at most one row up. Keep the inputs and partial
   // results for as many rows as the network can still reach.
   const float* state(std::size_t y, std::size_t x, std::size_t step);
   std::size_t width_;
-  std::vector<Grid> states_;
-  std::vector<float> pixels_;
-  std::vector<std::size_t> ready_;
+  Array<Grid> states_;
+  Array<float> pixels_;
+  Array<std::size_t> ready_;
   std::size_t x_ = 0;
   std::size_t y_ = 0;
   Probabilities probabilities_{};

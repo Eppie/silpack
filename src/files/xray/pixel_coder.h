@@ -3,8 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/mixer.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/xray/calibration.h"
@@ -38,7 +38,7 @@ class PixelCoder {
     float below(float z) const;
 
    private:
-    std::vector<float> below_;
+    Array<float> below_;
   };
 
   // The same, learned from the pixels so far.
@@ -80,11 +80,11 @@ class PixelCoder {
   FixedShape normal_;
   FixedShape logistic_;
   FixedShape wide_;
-  std::vector<LearnedShape> byBrightness_;
-  std::vector<LearnedShape> bySpread_;
-  std::vector<LearnedShape> byMirror_;
+  Array<LearnedShape> byBrightness_;
+  Array<LearnedShape> bySpread_;
+  Array<LearnedShape> byMirror_;
   std::array<float, 1 << kCuts> cuts_{};
-  std::vector<Mixer> mixers_;
+  Array<Mixer> mixers_;
   Mixer lastMixer_;
 
   // For the pixel at hand:

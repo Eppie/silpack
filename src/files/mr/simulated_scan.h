@@ -2,8 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "files/mr/scanner.h"
 #include "files/mr/slice.h"
 
@@ -15,7 +15,7 @@ struct SimulatedScan {
   static constexpr std::size_t kSide = Scanner::kSide;
 
   Slice image{kSide, kSide};
-  std::vector<Origin> origins = std::vector<Origin>(kSide * kSide);  // of all pixels, row by row
+  Array<Origin> origins = Array<Origin>(kSide * kSide);  // of all pixels, row by row
 };
 
 /// Makes an image for one slice of a scan. Different seeds give different noise.

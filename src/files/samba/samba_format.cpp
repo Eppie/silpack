@@ -9,8 +9,8 @@
 #include <stdexcept>
 #include <thread>
 #include <utility>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/byte_stream.h"
 #include "core/input/tar.h"
 #include "core/parallel.h"
@@ -22,15 +22,15 @@
 #include "files/samba/frame_coder.h"
 #include "files/samba/header_list.h"
 #include "files/samba/samba_package.h"
-#include "files/samba/screenshot_pixel_coder.h"
+#include "files/samba/samba_text_model.h"
 #include "files/samba/screenshot_coder.h"
 #include "files/samba/screenshot_finder.h"
-#include "files/samba/samba_text_model.h"
+#include "files/samba/screenshot_pixel_coder.h"
 
 namespace silpack::samba {
 namespace {
 
-ModelFactory textModel(std::vector<text::Section> sections) {
+ModelFactory textModel(Array<text::Section> sections) {
   return [sections = std::move(sections)](const History& history) {
     return std::make_unique<SambaTextModel>(history, sections);
   };
@@ -159,7 +159,7 @@ void codeTables(StreamCoder& coder, SambaPackage& package) {
 
 /// Finds the screenshots that the pictures were made from. This takes a while for each.
 void findScreenshots(SambaPackage& package) {
-  std::vector<GifPicture*> pictures;
+  Array<GifPicture*> pictures;
   for (SambaGif& gif : package.gifs) {
     for (GifPicture& picture : gif.pictures) pictures.push_back(&picture);
   }
@@ -191,7 +191,8 @@ void codeGifs(StreamCoder& coder, SambaPackage& package) {
     frames.code(gif.frame);
     if (gif.pictures.empty()) {
       auto decoded = readGifFrame(gif.frame);
-      if (!decoded || decoded->frame.size() != gif.frame.size()) throw std::runtime_error("bad Samba GIF frame");
+      if (!decoded || decoded->frame.size() != gif.frame.size())
+        throw std::runtime_error("bad Samba GIF frame");
       gif = std::move(*decoded);
     }
     for (GifPicture& picture : gif.pictures) {
@@ -209,8 +210,8 @@ struct PartCoder {
   std::function<void(StreamCoder&, SambaPackage&)> code;
   std::function<void(SambaPackage&)> prepare = {};  // only when compressing
 };
-const std::vector<PartCoder>& partCoders() {
-  static const std::vector<PartCoder> kPartCoders = {
+const Array<PartCoder>& partCoders() {
+  static const Array<PartCoder> kPartCoders = {
       {[](StreamCoder& coder, SambaPackage& package) {
         coder.codeText(package.text, textModel(package.sections), package.sections);
       }},
@@ -220,7 +221,7 @@ const std::vector<PartCoder>& partCoders() {
   return kPartCoders;
 }
 
-void codeStreams(SymbolCoder& coder, std::vector<Bytes>& streams, std::size_t budget) {
+void codeStreams(SymbolCoder& coder, Array<Bytes>& streams, std::size_t budget) {
   SizeCoder sizes(coder, budget);
   for (Bytes& stream : streams) sizes.codeLength(stream, 0);
   for (Bytes& stream : streams) {
@@ -236,7 +237,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   StreamEncoder coder(encoder);
   codeStart(coder, package, input.size());
 
-  std::vector<Bytes> streams(partCoders().size());
+  Array<Bytes> streams(partCoders().size());
   parallelFor(streams.size(), [&](std::size_t i) {
     ArithmeticEncoder partEncoder(streams[i]);
     StreamEncoder part(partEncoder);
@@ -254,7 +255,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   codeStart(coder, package, size);
   planText(package, size, decoder.limit());
 
-  std::vector<Bytes> streams(partCoders().size());
+  Array<Bytes> streams(partCoders().size());
   codeStreams(coder.symbols(), streams, std::min(decoder.unread() + 8, decoder.limit()));
   decoder.finish();
   parallelFor(streams.size(), [&](std::size_t i) {

@@ -7,17 +7,17 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/bit_predictor.h"
 #include "core/memory.h"
-#include "core/model/prefix_probability_tree.h"
+#include "core/model/adaptive_bit_probability.h"
+#include "core/model/adaptive_probability_map.h"
 #include "core/model/context_predictor.h"
 #include "core/model/forecast_calibration.h"
-#include "core/model/adaptive_bit_probability.h"
 #include "core/model/log_odds_correction.h"
 #include "core/model/mixer.h"
-#include "core/model/adaptive_probability_map.h"
+#include "core/model/prefix_probability_tree.h"
 #include "core/symbols/candidate_scorer.h"
 #include "core/symbols/value_history.h"
 #include "core/team.h"
@@ -49,8 +49,8 @@ class FieldModel {
   struct Options {
     std::string_view name;
     int bits = 8;
-    std::vector<std::size_t> sets;  // how many different values each of the sets can have
-    int tableBits = 18;             // room for the statistics of each context
+    Array<std::size_t> sets;  // how many different values each of the sets can have
+    int tableBits = 18;       // room for the statistics of each context
     /// If the last bits of a symbol are a number that candidates can be given for. It must
     /// outlive the model.
     CandidateScorer* scorer = nullptr;
@@ -88,7 +88,7 @@ class FieldModel {
   void correctForecast(float* inputs);
   std::size_t correctionTime() const;
   std::optional<LogOddsCorrection> correction_;
-  std::vector<std::uint64_t> clues_;
+  Array<std::uint64_t> clues_;
   ValueHistory values_;
   float corrected_ = 0.5f;
   std::size_t bitSlot(std::size_t set) const { return (set << options_.bits) + partial_; }
@@ -96,14 +96,14 @@ class FieldModel {
   static constexpr std::size_t kApmCount = 3;
 
   Options options_;
-  std::vector<ContextPredictor> contexts_;
-  std::vector<AdaptiveBitProbability> guessProbabilities_;
+  Array<ContextPredictor> contexts_;
+  Array<AdaptiveBitProbability> guessProbabilities_;
   AlignedVector<float> inputs_;
   AlignedVector<float> nextInputs_;  // those from the contexts are ready early
-  std::vector<Mixer> mixers_;
+  Array<Mixer> mixers_;
   AlignedVector<float> results_;
-  std::vector<Mixer> secondMixers_;
-  std::vector<AdaptiveProbabilityMap> apms_;
+  Array<Mixer> secondMixers_;
+  Array<AdaptiveProbabilityMap> apms_;
   AlignedVector<float> opinions_;
   Mixer lastMixer_;
   float p_ = 0.5f;
@@ -112,9 +112,9 @@ class FieldModel {
 
   std::span<const float> forecast_;
   PrefixProbabilityTree forecastTree_;
-  std::vector<Guess> guesses_;
-  std::vector<AdaptiveBitProbability*> usedGuesses_;
-  std::vector<std::size_t> sets_;
+  Array<Guess> guesses_;
+  Array<AdaptiveBitProbability*> usedGuesses_;
+  Array<std::size_t> sets_;
   std::array<std::uint64_t, 2> mainContexts_{};
   std::uint32_t partial_ = 1;  // the bits of the symbol so far, after a leading 1
   int bitsSeen_ = 0;

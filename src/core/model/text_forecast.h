@@ -43,7 +43,7 @@ class TextForecast : public FileModel {
     network_.next(byte, hints);
   }
 
-  std::vector<Context> textApmContexts(const WordState& words, Context setting) const {
+  Array<Context> textApmContexts(const WordState& words, Context setting) const {
     return {
         {"word so far, word before", [&words] { return hashOf({words.current(), words.previous(1)}); }},
         setting,

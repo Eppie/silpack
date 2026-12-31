@@ -16,6 +16,7 @@ class Suite {
 };
 
 // Component tests also run under --fast.
+void testContainers(Suite& suite);
 void testModels(Suite& suite);
 void testExecutables(Suite& suite);
 void testText(Suite& suite);

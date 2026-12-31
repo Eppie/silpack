@@ -62,7 +62,7 @@ void StackAnalysis::readReturns(ByteView image, const CodeListing& listing) {
 }
 
 void StackAnalysis::simplify(Depth& depth) const {
-  std::erase_if(depth.calls, [&](std::uint32_t call) {
+  eraseIf(depth.calls, [&](std::uint32_t call) {
     const auto found = popped_.find(call);
     if (found == popped_.end()) return false;
     depth.known -= std::max(found->second, 0);
@@ -78,7 +78,7 @@ void StackAnalysis::vote(std::uint32_t place, std::int32_t total, int times) {
 
 void StackAnalysis::equate(const Depth& a, const Depth& b) {
   if (a.isLost || b.isLost) return;
-  std::vector<std::uint32_t> calls = a.calls;
+  Array<std::uint32_t> calls = a.calls;
   for (const std::uint32_t call : b.calls) {
     const auto same = std::find(calls.begin(), calls.end(), call);
     if (same == calls.end()) return;

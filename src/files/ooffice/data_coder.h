@@ -4,8 +4,8 @@
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/context_mixing_predictor.h"
 #include "core/progress.h"
 #include "core/symbols/candidate_scorer.h"
@@ -37,7 +37,7 @@ class DataCoder {
   void codePointers(const FunctionTable& functions, const std::unordered_set<std::uint32_t>& mentioned);
 
   /// Where the pointers are.
-  const std::vector<std::uint32_t>& pointers() const { return pointers_; }
+  const Array<std::uint32_t>& pointers() const { return pointers_; }
   /// The image with the same number for all pointers. That is what is known while the code is coded.
   ByteView outline() const { return outline_; }
 
@@ -75,7 +75,7 @@ class DataCoder {
   std::span<std::uint8_t> image_;
   Bytes outline_;
   ByteModel bytes_;
-  std::vector<std::uint32_t> pointers_;
+  Array<std::uint32_t> pointers_;
   std::uint64_t kinds_ = 0;  // whether the last words were pointers, a bit each
 
   CandidateScorer functionCandidates_;
@@ -85,8 +85,8 @@ class DataCoder {
   FieldModel function_;
   FieldModel address_;
 
-  std::vector<Place> places_;
-  std::vector<std::uint32_t> things_;         // where something other than a function starts, in order
+  Array<Place> places_;
+  Array<std::uint32_t> things_;               // where something other than a function starts, in order
   std::unordered_set<std::uint32_t> tables_;  // starts of tables that the code mentions
   std::uint32_t gap_ = 0;                     // words since the last pointer
   std::uint32_t slot_ = 0;                    // pointers since the start of the table
@@ -95,8 +95,8 @@ class DataCoder {
   std::uint32_t lastAddress_ = 0;
   std::unordered_map<std::uint64_t, std::uint32_t> lastByGap_;
   std::unordered_map<std::uint64_t, std::uint32_t> followers_;  // what came next in the same situation
-  std::vector<std::uint32_t> candidates_;
-  std::vector<std::uint64_t> features_;
+  Array<std::uint32_t> candidates_;
+  Array<std::uint64_t> features_;
 };
 
 }  // namespace silpack::ooffice

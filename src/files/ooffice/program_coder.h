@@ -3,15 +3,15 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/progress.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
-#include "files/ooffice/x86_instruction_coder.h"
 #include "files/ooffice/data_coder.h"
 #include "files/ooffice/pe_image.h"
+#include "files/ooffice/x86_instruction_coder.h"
 
 namespace silpack::ooffice {
 
@@ -24,7 +24,7 @@ class ProgramCoder {
   void decode() { code(nullptr); }
 
  private:
-  using Places = std::vector<std::uint32_t>;
+  using Places = Array<std::uint32_t>;
 
   void code(const PeImage* parsed);
   /// Codes the code, and then the pointers to it. Adds the places of addresses in the code.

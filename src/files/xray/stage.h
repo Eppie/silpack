@@ -4,10 +4,10 @@
 #include <cstddef>
 #include <memory>
 #include <span>
-#include <vector>
 
-#include "files/xray/pixel_history.h"
+#include "core/array.h"
 #include "files/xray/local_average.h"
+#include "files/xray/pixel_history.h"
 #include "files/xray/regression.h"
 #include "files/xray/residual_scale_model.h"
 
@@ -53,7 +53,7 @@ class Stage {
   void learn(float pixel);
 
   /// What must end each row. The stage has to stay where it is.
-  void listRegressions(std::vector<Regression*>& all);
+  void listRegressions(Array<Regression*>& all);
 
   /// The predictions of the experts for the pixel at hand.
   std::span<const float> predictions() const { return predictions_; }
@@ -76,7 +76,7 @@ class Stage {
   void consult(Expert& expert, const PixelHistory& image);
 
   float maxCorrection_;
-  std::vector<Expert> experts_;
+  Array<Expert> experts_;
   LocalRegression blend_;
   ResidualScaleModel spread_;
 
@@ -84,14 +84,14 @@ class Stage {
   std::size_t x_ = 0;
   Estimate before_;
   Estimate after_;
-  std::vector<float> pixelTerms_;
-  std::vector<float> blockTerms_;
-  std::vector<float> extraTerms_;
+  Array<float> pixelTerms_;
+  Array<float> blockTerms_;
+  Array<float> extraTerms_;
   std::array<float, 3> situation_{};
-  std::vector<float> predictions_;
+  Array<float> predictions_;
   float average_ = 0.0f;
 
-  std::vector<float> errors_;  // of the estimates in this row, after some zeros
+  Array<float> errors_;  // of the estimates in this row, after some zeros
 };
 
 }  // namespace silpack::xray

@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "files/ooffice/x86_instruction_state.h"
 
 namespace silpack::ooffice {
@@ -21,8 +21,8 @@ class CallMemory {
   /// Finds the functions that the current instruction may refer to, and describes them for a
   /// CandidateScorer. `manner` tells calls from jumps and such.
   void findCandidates(std::uint64_t manner);
-  const std::vector<Id>& candidates() const { return candidates_; }
-  const std::vector<std::uint64_t>& features() const { return features_; }
+  const Array<Id>& candidates() const { return candidates_; }
+  const Array<std::uint64_t>& features() const { return features_; }
 
   /// Notes that the current instruction refers to a function.
   void note(Id id);
@@ -46,13 +46,13 @@ class CallMemory {
   Usage& usage(Id id);
 
   const X86InstructionState& state_;
-  std::vector<Usage> usages_;
-  std::vector<Id> recent_;                         // latest last, each once
+  Array<Usage> usages_;
+  Array<Id> recent_;                               // latest last, each once
   std::unordered_map<Id, Successors> successors_;  // of each function: what was called next
   Successors next_{};                              // of the last call
   std::uint32_t round_ = 0;
-  std::vector<Id> candidates_;
-  std::vector<std::uint64_t> features_;
+  Array<Id> candidates_;
+  Array<std::uint64_t> features_;
 };
 
 }  // namespace silpack::ooffice

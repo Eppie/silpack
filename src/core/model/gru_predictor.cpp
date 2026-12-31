@@ -234,7 +234,7 @@ void GruPredictor::averageParameters(std::span<GruPredictor*> networks, std::siz
   // token. In particular a single observation should count in full, whatever
   // the number of sections. Rows are always identical just after a merge.
   const auto sparse = [&](auto member, std::size_t width, auto weights, auto biases) {
-    std::vector<GruPredictor*> changed;
+    Array<GruPredictor*> changed;
     changed.reserve(networks.size());
     AlignedVector<float> averageRow(width);
     const auto rows = (networks.front()->*member).size();

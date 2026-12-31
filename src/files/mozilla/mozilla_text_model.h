@@ -2,8 +2,8 @@
 
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/file_model.h"
 #include "core/model/byte_network.h"
 #include "core/symbols/value_history.h"
@@ -17,14 +17,14 @@ namespace silpack::mozilla {
 // The network learns from these too, along with the bytes of the files.
 class MozillaTextModel final : public FileModel {
  public:
-  static std::vector<text::Section> sections(const std::vector<File*>& files);
-  MozillaTextModel(const History& history, const std::vector<File*>& files);
+  static Array<text::Section> sections(const Array<File*>& files);
+  MozillaTextModel(const History& history, const Array<File*>& files);
 
   void next(std::uint8_t byte) override;
-  std::vector<Context> contexts() const override;
-  std::vector<Context> apmContexts() const override;
-  std::vector<MixerContext> firstLayerMixerContexts() const override;
-  std::vector<MixerContext> secondLayerMixerContexts() const override;
+  Array<Context> contexts() const override;
+  Array<Context> apmContexts() const override;
+  Array<MixerContext> firstLayerMixerContexts() const override;
+  Array<MixerContext> secondLayerMixerContexts() const override;
   bool calibrate() const override { return true; }
   std::size_t tableWays() const override { return 8; }
   LearningRates learningRates() const override;

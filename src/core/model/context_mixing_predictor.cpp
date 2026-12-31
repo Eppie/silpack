@@ -29,22 +29,23 @@ std::size_t apmIndex(std::uint64_t situation, std::uint32_t partialByte) {
   return hashOf({situation, partialByte}) >> (64 - kApmContextBits);
 }
 
-std::vector<ContextPredictor> makePredictors(const std::vector<Context>& contexts, const FileModel& model) {
-  std::vector<ContextPredictor> predictors;
+Array<ContextPredictor> makePredictors(const Array<Context>& contexts, const FileModel& model) {
+  Array<ContextPredictor> predictors;
   for (const Context& context : contexts)
     predictors.emplace_back(context.ignoresCase, model.tableBitsOf(context.name), model.tableWays());
   return predictors;
 }
 
-std::vector<MatchModel> makePlainTextMatches(const FileModel& model) {
+Array<MatchModel> makePlainTextMatches(const FileModel& model) {
   if (!model.plainText()) return {};
   return {MatchModel(12, 2), MatchModel(6, 1)};
 }
 
 std::size_t inputCount(std::size_t contexts, std::size_t matches, std::size_t forecasts) {
   constexpr std::size_t kBiasInputs = 1;
-  return roundUp(contexts * ContextPredictor::kInputs + matches * MatchModel::kInputs + forecasts + kBiasInputs,
-                 Mixer::kLanes);
+  return roundUp(
+      contexts * ContextPredictor::kInputs + matches * MatchModel::kInputs + forecasts + kBiasInputs,
+      Mixer::kLanes);
 }
 
 }  // namespace
@@ -77,8 +78,8 @@ ContextMixingPredictor::ContextMixingPredictor(const ModelFactory& create, ByteV
   }
 }
 
-std::vector<Context> ContextMixingPredictor::allContexts() const {
-  std::vector<Context> contexts;
+Array<Context> ContextMixingPredictor::allContexts() const {
+  Array<Context> contexts;
   bindContexts(lastBytesContexts(), history_, contexts);  // first: knownLengths() counts on it
   bindContexts(patternContexts(), history_, contexts);
   std::ranges::move(matchContexts(), std::back_inserter(contexts));
@@ -88,7 +89,7 @@ std::vector<Context> ContextMixingPredictor::allContexts() const {
 
 // The match models say themselves how far to trust them, going by how long the repeat is. In
 // these contexts, that depends on what they expect.
-std::vector<Context> ContextMixingPredictor::matchContexts() const {
+Array<Context> ContextMixingPredictor::matchContexts() const {
   const auto expected = [this]() -> std::uint64_t {
     const MatchModel* match = activeMatch();
     return match ? 1u + *match->expectedByte() : 0u;
@@ -99,20 +100,22 @@ std::vector<Context> ContextMixingPredictor::matchContexts() const {
          const MatchModel* match = activeMatch();
          return hashOf({expected(), match ? match->lengthLevel() : 0});
        }},
-      {"expected byte, last 2 bytes", [this, expected] { return hashOf({expected(), history_.lastBytes() & 0xFFFF}); }},
+      {"expected byte, last 2 bytes",
+       [this, expected] { return hashOf({expected(), history_.lastBytes() & 0xFFFF}); }},
       {"expected byte, unit", [this, expected] { return hashOf({expected(), model_->currentUnit()}); }},
       {"all expected bytes",
        [this] {
          std::uint64_t hash = 0;
-         for (const MatchModel& match : matches_) hash = hashOf({hash, match.expectedByte() ? 1u + *match.expectedByte() : 0u});
+         for (const MatchModel& match : matches_)
+           hash = hashOf({hash, match.expectedByte() ? 1u + *match.expectedByte() : 0u});
          return hash;
        }},
   };
 }
 
-std::vector<MixerContext> ContextMixingPredictor::firstLayerMixerContexts() const {
+Array<MixerContext> ContextMixingPredictor::firstLayerMixerContexts() const {
   using Detail = MixerContext::Detail;
-  std::vector<MixerContext> mixerContexts = {
+  Array<MixerContext> mixerContexts = {
       {"always the same", 1, [] { return std::size_t{0}; }, Detail::kNone},
       {"last byte", 256, [this] { return history_.lastBytes() & 0xFF; }, Detail::kMatch},
       {"byte before that", 256, [this] { return history_.lastBytes() >> 8 & 0xFF; }},
@@ -129,8 +132,8 @@ std::vector<MixerContext> ContextMixingPredictor::firstLayerMixerContexts() cons
   return mixerContexts;
 }
 
-std::vector<MixerContext> ContextMixingPredictor::secondLayerMixerContexts() const {
-  std::vector<MixerContext> mixerContexts = {
+Array<MixerContext> ContextMixingPredictor::secondLayerMixerContexts() const {
+  Array<MixerContext> mixerContexts = {
       {"length of the match", MatchModel::kLengthLevels, [this] { return longestMatch(); },
        MixerContext::Detail::kMatchAndPosition},
       {"last byte", 256, [this] { return history_.lastBytes() & 0xFF; }},
@@ -142,13 +145,13 @@ std::vector<MixerContext> ContextMixingPredictor::secondLayerMixerContexts() con
 void ContextMixingPredictor::share(std::span<ContextMixingPredictor*> models) {
   auto& base = *models[0];
   for (auto layer : {&ContextMixingPredictor::firstLayer_, &ContextMixingPredictor::secondLayer_}) {
-    std::vector<MixerLayer*> peers;
+    Array<MixerLayer*> peers;
     for (auto* p : models) peers.push_back(&(p->*layer));
     MixerLayer::share(peers);
   }
   for (const auto group : {&ContextMixingPredictor::matches_, &ContextMixingPredictor::plainTextMatches_}) {
     for (std::size_t i = 0; i < (base.*group).size(); ++i) {
-      std::vector<MatchModel*> matches;
+      Array<MatchModel*> matches;
       for (auto* p : models) matches.push_back(&(p->*group)[i]);
       MatchModel::share(matches);
     }
@@ -390,7 +393,8 @@ float ContextMixingPredictor::forecastP1(const Forecast& forecast) const {
 }
 
 std::size_t ContextMixingPredictor::forecastLevel(std::size_t which) const {
-  const auto level = static_cast<std::size_t>(forecasts_[which].highest * static_cast<float>(kForecastLevels));
+  const auto level =
+      static_cast<std::size_t>(forecasts_[which].highest * static_cast<float>(kForecastLevels));
   return std::min(level, kForecastLevels - 1);
 }
 

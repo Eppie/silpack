@@ -15,7 +15,7 @@ constexpr std::size_t kWeightsPerNanosecond = 40;  // roughly what one thread ca
 
 }  // namespace
 
-DenseNetwork::DenseNetwork(const std::vector<std::size_t>& widths, std::uint64_t seed) {
+DenseNetwork::DenseNetwork(const Array<std::size_t>& widths, std::uint64_t seed) {
   for (std::size_t i = 0; i + 1 < widths.size(); ++i) {
     const bool isLast = i + 2 == widths.size();
     const float initialScale = isLast ? kOutputWeightScale : std::sqrt(3.0f / static_cast<float>(widths[i]));
@@ -86,7 +86,7 @@ void DenseNetwork::backward(BatchShard& shard) const {
 
 void DenseNetwork::step(std::span<const BatchShard> shards, float learningRate, WorkerPool& workers,
                         float maxEmaDecay) {
-  std::vector<const AdamWTrainer::Gradients*> parts;
+  Array<const AdamWTrainer::Gradients*> parts;
   std::size_t examples = 0;
   for (const BatchShard& shard : shards) {
     parts.push_back(&shard.gradients_);

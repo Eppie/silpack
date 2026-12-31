@@ -5,7 +5,8 @@
 #include <cstdint>
 #include <string>
 #include <string_view>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::text {
 
@@ -32,7 +33,9 @@ class MarkupState {
   /// In a closing tag, its name so far. Otherwise it does not start with a slash.
   std::string_view name() const { return name_; }
   /// The name of the innermost open element, after a slash.
-  std::string_view expectedClosing() const { return open_.empty() ? std::string_view{} : open_.back().closing; }
+  std::string_view expectedClosing() const {
+    return open_.empty() ? std::string_view{} : open_.back().closing;
+  }
 
  private:
   struct Element {
@@ -49,7 +52,7 @@ class MarkupState {
   std::uint64_t word_ = 0;
   std::uint64_t attribute_ = 0;
   std::array<std::uint64_t, kMaxAge> tags_{};
-  std::vector<Element> open_;
+  Array<Element> open_;
 };
 
 }  // namespace silpack::text

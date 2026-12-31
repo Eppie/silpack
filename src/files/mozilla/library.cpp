@@ -111,9 +111,9 @@ void Library::readProcedures(ByteView contents) {
   procedures.erase(std::ranges::unique(procedures).begin(), procedures.end());
 }
 
-std::vector<Relocation> Library::readRelocations(ByteView contents) const {
+Array<Relocation> Library::readRelocations(ByteView contents) const {
   const ByteView table = sectionBytes(contents, layout, ".rel.dyn");
-  std::vector<Relocation> relocations(table.size() / kRelocationSize);
+  Array<Relocation> relocations(table.size() / kRelocationSize);
   for (std::size_t i = 0; i < relocations.size(); ++i) {
     const ByteView entry = table.subspan(i * kRelocationSize, kRelocationSize);
     Relocation& relocation = relocations[i];
@@ -151,7 +151,7 @@ Bytes Library::makeHashSection() const {
   writeLittleEndian(section, 0, 4, buckets);
   writeLittleEndian(section, 4, 4, symbols.size());
   const std::size_t chains = 8 + 4 * buckets;
-  std::vector<std::size_t> end(buckets);  // where the next symbol of each chain goes
+  Array<std::size_t> end(buckets);  // where the next symbol of each chain goes
   for (std::size_t i = 0; i < buckets; ++i) end[i] = 8 + 4 * i;
   for (std::size_t i = 1; i < symbols.size(); ++i) {
     std::size_t& place = end[hashName(names[i]) % buckets];

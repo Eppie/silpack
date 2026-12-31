@@ -2,8 +2,8 @@
 
 #include <cstddef>
 #include <optional>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 // Raw DEFLATE streams (RFC 1951). The enclosing format supplies the wrapper
@@ -14,7 +14,7 @@ namespace silpack::rfc1951 {
 // token counts, so this mode accepts only fixed and dynamic blocks.
 struct Inflated {
   Bytes contents;
-  std::vector<std::size_t> blockLengths;  // literals and matches per block
+  Array<std::size_t> blockLengths;  // literals and matches per block
 };
 
 /// Requires the end of the last block to be in the last byte.

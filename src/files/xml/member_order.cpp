@@ -64,7 +64,7 @@ namespace {
 // The second baseball document declares the desired child order in its DTD.
 // Read just the flat, comma-separated list used here. A different grammar, a
 // different source layout or even a one-byte difference can use the plain path.
-using Names = std::vector<std::string_view>;
+using Names = Array<std::string_view>;
 constexpr std::string_view kPlayer = "<PLAYER>";
 constexpr char kProjected = '\1';
 

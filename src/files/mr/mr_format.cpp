@@ -4,8 +4,8 @@
 #include <bit>
 #include <span>
 #include <stdexcept>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/byte_stream.h"
 #include "core/little_endian.h"
 #include "core/progress.h"
@@ -16,7 +16,7 @@
 namespace silpack::mr {
 namespace {
 
-using Pixels = std::vector<std::uint16_t>;
+using Pixels = Array<std::uint16_t>;
 
 constexpr int kSizeBits = 20;  // of the size of the header
 constexpr int kBitsBits = 5;   // of the number of bits that a pixel needs

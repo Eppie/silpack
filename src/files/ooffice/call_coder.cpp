@@ -176,8 +176,8 @@ std::uint32_t CallCoder::codeReference(std::uint32_t reference, Manner manner) {
   return result;
 }
 
-CallCoder::Id CallCoder::codeChoice(FieldModel& model, CandidateScorer& scorer, const std::vector<Id>& ids,
-                                    Id id, uint64_t kind, std::uint32_t& last) {
+CallCoder::Id CallCoder::codeChoice(FieldModel& model, CandidateScorer& scorer, const Array<Id>& ids, Id id,
+                                    uint64_t kind, std::uint32_t& last) {
   // Count from the end, where most are.
   if (ids.empty()) throw std::runtime_error("missing PE function candidates");
   const auto size = static_cast<std::uint32_t>(ids.size());
@@ -209,7 +209,7 @@ void CallCoder::forLikelyPlaces(std::size_t size, std::uint32_t last, Describe d
   for (std::int64_t i = latest; i < count; ++i) describe(static_cast<std::size_t>(i), i - center);
 }
 
-void CallCoder::describeStarts(const std::vector<Id>& ids, FunctionTable::Use use, std::uint32_t position) {
+void CallCoder::describeStarts(const Array<Id>& ids, FunctionTable::Use use, std::uint32_t position) {
   numbers_.clear();
   features_.clear();
   const auto k = static_cast<std::size_t>(use);
@@ -245,7 +245,7 @@ void CallCoder::describeStarts(const std::vector<Id>& ids, FunctionTable::Use us
   startCandidates_.describe(numbers_, features_, 16, k);
 }
 
-void CallCoder::describeUnreferenced(const std::vector<Id>& ids, Manner manner) {
+void CallCoder::describeUnreferenced(const Array<Id>& ids, Manner manner) {
   numbers_.clear();
   features_.clear();
   const Machine& m = state_.machine;

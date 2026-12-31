@@ -7,8 +7,8 @@
 #include <stdexcept>
 #include <string_view>
 #include <utility>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/byte_stream.h"
 #include "core/model/context_mixing_predictor.h"
 #include "core/parallel.h"
@@ -21,13 +21,13 @@
 #include "files/mozilla/glyph_tables.h"
 #include "files/mozilla/interface_coder.h"
 #include "files/mozilla/manifest_coder.h"
+#include "files/mozilla/mozilla_package.h"
+#include "files/mozilla/mozilla_text_model.h"
 #include "files/mozilla/name_model.h"
 #include "files/mozilla/name_order.h"
 #include "files/mozilla/object_coder.h"
-#include "files/mozilla/mozilla_package.h"
 #include "files/mozilla/palette_pixel_coder.h"
 #include "files/mozilla/png.h"
-#include "files/mozilla/mozilla_text_model.h"
 #include "files/mozilla/training_examples.h"
 #include "files/mozilla/type_library.h"
 
@@ -74,13 +74,13 @@ ModelFactory modelFor(Part part) {
   }
 }
 
-Bytes join(const std::vector<File*>& files) {
+Bytes join(const Array<File*>& files) {
   Bytes all;
   for (const File* file : files) all.insert(all.end(), file->contents.begin(), file->contents.end());
   return all;
 }
 
-void split(ByteView all, const std::vector<File*>& files) {
+void split(ByteView all, const Array<File*>& files) {
   for (File* file : files) {
     std::copy_n(all.begin(), file->contents.size(), file->contents.begin());
     all = all.subspan(file->contents.size());
@@ -88,7 +88,7 @@ void split(ByteView all, const std::vector<File*>& files) {
 }
 
 // An extra flag for each PNG says whether its pixels could be exposed.
-Bytes takeOther(const std::vector<File*>& files) {
+Bytes takeOther(const Array<File*>& files) {
   Bytes all;
   for (const File* file : files) {
     std::optional<Bytes> expanded;
@@ -102,7 +102,7 @@ Bytes takeOther(const std::vector<File*>& files) {
   return all;
 }
 
-void putOther(ByteView stream, const std::vector<File*>& files) {
+void putOther(ByteView stream, const Array<File*>& files) {
   for (File* file : files) {
     if (file->extension() == "png") {
       if (stream.empty()) throw std::runtime_error("missing PNG flag");
@@ -123,7 +123,7 @@ void putOther(ByteView stream, const std::vector<File*>& files) {
 }
 
 // The manifest tells us where each file ends, and whether to expect code or markup.
-ModelFactory textModel(const std::vector<File*>& files) {
+ModelFactory textModel(const Array<File*>& files) {
   return [&files](const History& history) { return std::make_unique<MozillaTextModel>(history, files); };
 }
 
@@ -192,7 +192,7 @@ void decodeStage(ArithmeticDecoder& decoder, Stage stage) {
 }
 
 Bytes encodePictures(MozillaPackage& package, Part part) {
-  std::vector<Gif> pictures;
+  Array<Gif> pictures;
   for (const File* file : package.filesOf(Kind::kPicture))
     pictures.push_back(unpackGif(file->contents).value());
   if (part == kOutlinePart) {
@@ -223,25 +223,25 @@ void decodePictures(MozillaPackage& package, ArithmeticDecoder& outlinePart, Ari
   });
 }
 
-std::vector<TypeLibrary> readTypeLibraries(MozillaPackage& package) {
-  std::vector<TypeLibrary> libraries;
+Array<TypeLibrary> readTypeLibraries(MozillaPackage& package) {
+  Array<TypeLibrary> libraries;
   for (const File* file : package.filesOf(Kind::kInterfaces))
     libraries.push_back(readTypeLibrary(file->contents).value());
   return libraries;
 }
 
 /// The libraries must have the right number, and for the ids, everything else.
-void codeInterfaces(SymbolCoder& symbols, std::vector<TypeLibrary>& libraries) {
+void codeInterfaces(SymbolCoder& symbols, Array<TypeLibrary>& libraries) {
   InterfaceCoder coder(symbols);
   for (TypeLibrary& library : libraries) coder.code(library);
 }
 
-void codeIds(SymbolCoder& symbols, std::vector<TypeLibrary>& libraries, ByteView constants) {
+void codeIds(SymbolCoder& symbols, Array<TypeLibrary>& libraries, ByteView constants) {
   InterfaceIdCoder coder(symbols, constants);
   for (TypeLibrary& library : libraries) coder.code(library);
 }
 
-Bytes constantExamples(MozillaPackage& package, const std::vector<CharsetTable>& tables) {
+Bytes constantExamples(MozillaPackage& package, const Array<CharsetTable>& tables) {
   Bytes examples = listWords(join(package.filesOf(Kind::kText)));
   const Bytes grids = reverseGrids(tables);
   examples.insert(examples.end(), grids.begin(), grids.end());
@@ -256,7 +256,7 @@ Bytes encodePart(MozillaPackage& package, Part part) {
     case kPixelPart: return encodePictures(package, part);
     case kInterfacePart:
       return encodeStage([&](SymbolCoder& symbols) {
-        std::vector<TypeLibrary> libraries = readTypeLibraries(package);
+        Array<TypeLibrary> libraries = readTypeLibraries(package);
         codeInterfaces(symbols, libraries);
       });
     default: break;
@@ -265,8 +265,8 @@ Bytes encodePart(MozillaPackage& package, Part part) {
   objects.readLibraries();
   Bytes constants;
   Bytes data;
-  std::vector<CharsetTable> constantTables;
-  std::vector<CharsetTable> dataTables;
+  Array<CharsetTable> constantTables;
+  Array<CharsetTable> dataTables;
   if (part == kConstantPart || part == kDataPart || part == kCharsetPart) {
     constants = objects.takeConstants();
     data = objects.takeRest();
@@ -276,7 +276,7 @@ Bytes encodePart(MozillaPackage& package, Part part) {
   switch (part) {
     case kIdPart:
       return encodeStage([&](SymbolCoder& symbols) {
-        std::vector<TypeLibrary> libraries = readTypeLibraries(package);
+        Array<TypeLibrary> libraries = readTypeLibraries(package);
         codeIds(symbols, libraries, objects.takeConstants());
       });
     case kNamePart:
@@ -330,7 +330,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   // Each part has its own arithmetic register. Keep the backing bytes alive
   // until the last worker has joined and all terminators have been checked.
   std::array<Bytes, kParts> storage;
-  std::vector<ArithmeticDecoder> parts;
+  Array<ArithmeticDecoder> parts;
   parts.reserve(kParts);
   for (auto& stream : storage) {
     stream = symbols.readStream();
@@ -344,12 +344,12 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
       [&] { putOther(decodeStream(parts[kOtherPart], kOtherPart), package.filesOf(Kind::kOther)); });
 
   const auto interfaceFiles = package.filesOf(Kind::kInterfaces);
-  std::vector<TypeLibrary> libraries(interfaceFiles.size());
+  Array<TypeLibrary> libraries(interfaceFiles.size());
   decodeStage(parts[kInterfacePart], [&](SymbolCoder& coder) { codeInterfaces(coder, libraries); });
   const Bytes methods = namesOfMethods(libraries);
 
-  std::vector<CharsetTable> constantTables;
-  std::vector<CharsetTable> dataTables;
+  Array<CharsetTable> constantTables;
+  Array<CharsetTable> dataTables;
   decodeStage(parts[kCharsetPart], [&](SymbolCoder& symbols) {
     CharsetCoder coder(symbols);
     coder.code(constantTables);

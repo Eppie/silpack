@@ -5,8 +5,8 @@
 #include <cmath>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/hash.h"
 #include "core/lcg32.h"
 #include "core/model/activation.h"
@@ -131,7 +131,7 @@ class FieldCompatibilityModel {
     }
   }
 
-  std::vector<Vector> weights_ = std::vector<Vector>((kFacts / kGroup) << kBits);
+  Array<Vector> weights_ = Array<Vector>((kFacts / kGroup) << kBits);
   Indices requestIndices_{};
   Vector request_{};
   std::array<Indices, count> indices_{};

@@ -3,8 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "files/xray/brightness_scale.h"
 #include "files/xray/circle.h"
 #include "files/xray/phase_forecast.h"
@@ -58,19 +58,19 @@ class RowWave {
   Circle circle_;                                      // each step is a fine step
 
   // The shape, as harmonics: these sums divided by the total.
-  std::vector<Complex> harmonics_;
+  Array<Complex> harmonics_;
   double total_;
-  std::vector<float> wave_;  // the same drawn out: for each fine step, the values at all phases, twice
+  Array<float> wave_;  // the same drawn out: for each fine step, the values at all phases, twice
   BrightnessScale scale_;
   PhaseForecast forecast_;  // of where the wave is at a certain column
 
   // For the row at hand, by frequency:
-  std::vector<float> scores_;  // for each phase, the logarithm of how well it fits
-  std::vector<float> shares_;  // how likely it is
-  std::vector<float> sums_;    // for each step, the errors there
+  Array<float> scores_;  // for each phase, the logarithm of how well it fits
+  Array<float> shares_;  // how likely it is
+  Array<float> sums_;    // for each step, the errors there
   double rowTotal_ = 0.0;
-  std::vector<float> scales_;  // by column
-  std::vector<float> rowWave_;
+  Array<float> scales_;  // by column
+  Array<float> rowWave_;
 
   // For the pixel at hand:
   std::size_t x_ = 0;

@@ -5,12 +5,12 @@
 #include <cstdint>
 #include <memory>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/file_model.h"
 #include "core/hash.h"
-#include "files/webster/entry_contexts.h"
 #include "files/webster/dictionary_forecast.h"
+#include "files/webster/entry_contexts.h"
 #include "files/webster/heading_order.h"
 #include "files/webster/headword_forecast.h"
 
@@ -47,14 +47,14 @@ class HeadingModel final : public FileModel {
   void prepare(HeadingOrder& order) const {
     const auto previous = state_.previousHeadword();
     const auto n = state_.headwordLength();
-    const auto before = n < previous.size() ? static_cast<std::uint8_t>(previous[n])
-                                           : closingTag(Element::kHeadword);
+    const auto before =
+        n < previous.size() ? static_cast<std::uint8_t>(previous[n]) : closingTag(Element::kHeadword);
     order.begin(before, state_.isLikePreviousHeadword(), n == 0, static_cast<unsigned>(predictionRole()));
   }
   int tableBits() const override { return 18; }
   std::size_t tableWays() const override { return 4; }
-  std::vector<Context> contexts() const override {
-    std::vector<Context> out;
+  Array<Context> contexts() const override {
+    Array<Context> out;
     for (const auto& c : entryContexts()) {
       if (c.name == "headword like the one before" || c.name == "2 tags" || c.name == "place, word" ||
           c.name == "next known word")
@@ -74,7 +74,7 @@ class HeadingModel final : public FileModel {
         {"previous suffix", [this, prior]() { return hashOf({prior(5), state_.isLikePreviousHeadword()}); }});
     return out;
   }
-  std::vector<MixerContext> firstLayerMixerContexts() const override {
+  Array<MixerContext> firstLayerMixerContexts() const override {
     return {prefix(),
             {"following", 256,
              [this] { return SpellingGuide::letterAt(state_.previousHeadword(), state_.headwordLength()); }},
@@ -82,7 +82,7 @@ class HeadingModel final : public FileModel {
             {"previous", 1024, [this] { return state_.history().lastBytes() & 1023; },
              MixerContext::Detail::kNone}};
   }
-  std::vector<MixerContext> secondLayerMixerContexts() const override { return {prefix()}; }
+  Array<MixerContext> secondLayerMixerContexts() const override { return {prefix()}; }
   std::uint64_t currentUnit() const override { return state_.words().current(); }
 
  private:

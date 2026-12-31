@@ -2,7 +2,8 @@
 
 #include <cmath>
 #include <cstddef>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::xray {
 
@@ -42,7 +43,7 @@ class Circle {
   }
 
  private:
-  std::vector<Complex> points_;
+  Array<Complex> points_;
 };
 
 }  // namespace silpack::xray

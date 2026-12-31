@@ -7,8 +7,8 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/hash.h"
 
 namespace silpack::xml {
@@ -82,7 +82,7 @@ class XmlState {
   void finishValue();
 
   Mode mode_ = Mode::kText;
-  std::vector<Element> openElements_;
+  Array<Element> openElements_;
   std::uint64_t recentTags_[kRecentTags] = {};
   std::uint64_t sinceBracket_ = 0;
   std::string tag_;  // the tag being read, without brackets or attribute values

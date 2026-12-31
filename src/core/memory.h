@@ -2,7 +2,8 @@
 
 #include <cstddef>
 #include <memory>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack {
 
@@ -24,24 +25,9 @@ void freeAligned(void* memory);
 void* allocateZeros(std::size_t bytes, void*& block);
 }  // namespace detail
 
-template <typename T>
-struct AlignedAllocator {
-  using value_type = T;
-
-  AlignedAllocator() = default;
-  template <typename Other>
-  AlignedAllocator(const AlignedAllocator<Other>&) {}
-  T* allocate(std::size_t count) { return static_cast<T*>(detail::allocateAligned(count * sizeof(T))); }
-  void deallocate(T* memory, std::size_t) { detail::freeAligned(memory); }
-  template <typename Other>
-  bool operator==(const AlignedAllocator<Other>&) const {
-    return true;
-  }
-};
-
 /// For large tables, and for what Float32x16 loads.
 template <typename T>
-using AlignedVector = std::vector<T, AlignedAllocator<T>>;
+using AlignedVector = Array<T, true>;
 
 struct FreeZeros {
   void* block = nullptr;

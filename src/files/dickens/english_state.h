@@ -3,7 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::dickens {
 
@@ -64,7 +65,7 @@ class EnglishState {
   std::size_t wordsInSentence_ = 0;
   std::uint32_t quotes_ = 0;
   std::uint8_t last_ = '\n';
-  std::vector<std::uint64_t> followers_;
+  Array<std::uint64_t> followers_;
 };
 
 }  // namespace silpack::dickens

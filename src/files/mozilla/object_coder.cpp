@@ -371,7 +371,7 @@ Bytes predictUnwindInfo(ByteView contents, const EcoffLayout& layout) {
 // exception, including descriptors with other formats or no procedure.
 template <typename Visit>
 void visitRest(ByteView contents, const Library& library, Visit visit) {
-  std::vector<char> isPointer(contents.size());
+  Array<char> isPointer(contents.size());
   for (const Relocation& relocation : library.readRelocations(contents)) {
     if (const auto offset = library.layout.offsetOf(relocation.relocationAddress, 8))
       std::fill_n(isPointer.begin() + static_cast<std::ptrdiff_t>(*offset), 8, 1);
@@ -420,7 +420,7 @@ bool isObject(ByteView contents) {
          library.readSymbols(contents, numbers);
 }
 
-ObjectCoder::ObjectCoder(const std::vector<File*>& files) {
+ObjectCoder::ObjectCoder(const Array<File*>& files) {
   for (const File* file : files) objects_.push_back({.contents = file->contents, .library = {}});
 }
 
@@ -513,9 +513,9 @@ void ObjectCoder::codeInstructions(SymbolCoder& coder, std::span<std::future<voi
 }
 
 // It takes a while to find out about the order of the relocations, so a few threads share the work.
-std::vector<LinkOrder> ObjectCoder::findOrders() const {
+Array<LinkOrder> ObjectCoder::findOrders() const {
   constexpr std::size_t kThreads = 3;
-  std::vector<LinkOrder> orders(objects_.size());
+  Array<LinkOrder> orders(objects_.size());
   parallelFor(
       objects_.size(),
       [&](std::size_t i) {
@@ -533,7 +533,7 @@ std::vector<LinkOrder> ObjectCoder::findOrders() const {
 }
 
 void ObjectCoder::codePointers(SymbolCoder& coder) {
-  const std::vector<LinkOrder> orders = findOrders();
+  const Array<LinkOrder> orders = findOrders();
   ProcedureTableCoder procedures(coder);
   RelocationCoder relocationCoder(coder);
   GotCoder offsets(coder);
@@ -562,7 +562,7 @@ void ObjectCoder::codePointers(SymbolCoder& coder) {
     const EcoffLayout& layout = library.layout;
     procedures.code(contents, library);
 
-    std::vector<Relocation> relocations = orders[i].records;
+    Array<Relocation> relocations = orders[i].records;
     const bool sorts = coder.codeEvenly(isSorted(library.readRelocations(contents)), 1) != 0;
     relocationCoder.code(relocations, library, sectionBytes(contents, layout, ".rconst"),
                          sectionBytes(contents, layout, ".text"));
@@ -607,7 +607,7 @@ void ObjectCoder::putRest(ByteView rest) {
   }
 }
 
-void ObjectCoder::moveTo(const std::vector<File*>& files) {
+void ObjectCoder::moveTo(const Array<File*>& files) {
   NameInterner numbers;
   for (std::size_t i = 0; i < files.size(); ++i) {
     // By now, all that calls depend on is known.

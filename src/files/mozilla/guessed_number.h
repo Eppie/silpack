@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <initializer_list>
 #include <optional>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
 
@@ -43,7 +43,7 @@ class GuessedNumber {
 
   ContextMixingSymbolModel choice_;
   ContextMixingSymbolModel digits_;
-  std::vector<std::optional<std::uint64_t>> contexts_;
+  Array<std::optional<std::uint64_t>> contexts_;
   std::uint64_t recent_ = 0;    // the latest choices, 4 bits each
   std::uint64_t previous_ = 0;  // the latest number that had to be spelled out
 };

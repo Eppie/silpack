@@ -7,8 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/hash.h"
 #include "core/model/stretch_squash.h"
@@ -65,9 +65,9 @@ class WordMemory {
     float value = 0;
     float sum = 2.0f;
   };
-  std::vector<Slot> slots_{1 << kBits};
-  std::vector<Record> records_{kRecords};
-  std::vector<Weight> weights_{1 << 16};
+  Array<Slot> slots_{1 << kBits};
+  Array<Record> records_{kRecords};
+  Array<Weight> weights_{1 << 16};
   std::array<Key, kContexts> contexts_{};
   std::array<Group, kContexts> groups_{};
   std::array<Offer, kContexts * kDepth> offers_{};

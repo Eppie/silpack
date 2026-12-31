@@ -7,7 +7,8 @@
 #include <cstdlib>
 #include <span>
 #include <string_view>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::nci {
 namespace {
@@ -34,10 +35,10 @@ struct Node {
     std::size_t to = 0;
     int order = 1;
   };
-  std::vector<Link> links;
+  Array<Link> links;
 };
-using Graph = std::vector<Node>;
-using Hashes = std::vector<std::uint64_t>;
+using Graph = Array<Node>;
+using Hashes = Array<std::uint64_t>;
 
 /// Steps of a shift register with feedback from two of its bits.
 std::uint64_t advance(std::uint64_t x, int steps) {
@@ -138,10 +139,10 @@ bool sharesCharge(const Node& node) {
 
 /// Picks the primes for the charges. Connected atoms that share a charge get the same one.
 void chooseChargePrimes(Graph& graph) {
-  std::vector<bool> visited(graph.size());
+  Array<bool> visited(graph.size());
   for (std::size_t i = 0; i < graph.size(); ++i) {
     if (graph[i].charge == 0 || visited[i]) continue;
-    std::vector<std::size_t> group = {i};
+    Array<std::size_t> group = {i};
     visited[i] = true;
     if (sharesCharge(graph[i])) {
       for (std::size_t j = 0; j < group.size(); ++j) {
@@ -239,11 +240,11 @@ Graph graphOf(const Molecule& molecule) {
 std::uint64_t structureHash(const Molecule& molecule) {
   const Graph whole = graphOf(molecule);
   constexpr std::size_t kNone = static_cast<std::size_t>(-1);
-  std::vector<std::size_t> place(whole.size(), kNone);  // of each atom within its part
+  Array<std::size_t> place(whole.size(), kNone);  // of each atom within its part
   Hashes parts;
   for (std::size_t i = 0; i < whole.size(); ++i) {
     if (place[i] != kNone) continue;
-    std::vector<std::size_t> atoms = {i};
+    Array<std::size_t> atoms = {i};
     place[i] = 0;
     for (std::size_t j = 0; j < atoms.size(); ++j) {
       for (const auto& link : whole[atoms[j]].links) {

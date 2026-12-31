@@ -4,12 +4,12 @@
 #include <cstdint>
 #include <initializer_list>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/bit_predictor.h"
+#include "core/model/adaptive_probability_map.h"
 #include "core/model/context_predictor.h"
 #include "core/model/mixer.h"
-#include "core/model/adaptive_probability_map.h"
 
 namespace silpack {
 
@@ -31,12 +31,12 @@ class DiscreteDistribution {
 class CdfSymbolModel {
  public:
   struct Options {
-    int bits = 8;                  // at most 16
+    int bits = 8;                   // at most 16
     std::size_t distributions = 1;  // how many come with every number
-    std::size_t contexts = 0;      // the same for contexts
-    std::size_t sets1 = 1;         // how many different values each of the two sets can have
+    std::size_t contexts = 0;       // the same for contexts
+    std::size_t sets1 = 1;          // how many different values each of the two sets can have
     std::size_t sets2 = 1;
-    int tableBits = 16;            // room for the statistics of each context
+    int tableBits = 16;  // room for the statistics of each context
   };
 
   explicit CdfSymbolModel(const Options& options);
@@ -64,12 +64,12 @@ class CdfSymbolModel {
   void predict();
 
   Options options_;
-  std::vector<Guide> guides_;
-  std::vector<ContextPredictor> predictors_;
-  std::vector<std::uint64_t> contexts_;
-  std::vector<float> inputs_;
-  std::vector<Mixer> mixers_;
-  std::vector<float> results_;
+  Array<Guide> guides_;
+  Array<ContextPredictor> predictors_;
+  Array<std::uint64_t> contexts_;
+  Array<float> inputs_;
+  Array<Mixer> mixers_;
+  Array<float> results_;
   Mixer lastMixer_;
   AdaptiveProbabilityMap apm_;
   float p_ = 0.5f;

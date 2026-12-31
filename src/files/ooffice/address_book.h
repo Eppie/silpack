@@ -6,8 +6,8 @@
 #include <span>
 #include <unordered_map>
 #include <unordered_set>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "files/ooffice/pe_image.h"
 
@@ -34,7 +34,7 @@ class AddressBook {
 
   /// Finds likely addresses for an instruction of a certain kind.
   void findNext(std::uint64_t kind);
-  const std::vector<Entry>& next() const { return next_; }
+  const Array<Entry>& next() const { return next_; }
 
   /// Notes that an instruction of that kind mentions an address, or any other number.
   void mention(std::uint32_t address, std::uint64_t kind);
@@ -47,9 +47,9 @@ class AddressBook {
   struct Region {
     std::uint32_t start = 0;
     std::uint32_t end = 0;
-    bool isStored = false;              // or else all zeros in the beginning, and not in the file
-    std::vector<std::uint32_t> things;  // where they seem to start
-    std::uint32_t last = 0;             // the last one that was mentioned for the first time
+    bool isStored = false;        // or else all zeros in the beginning, and not in the file
+    Array<std::uint32_t> things;  // where they seem to start
+    std::uint32_t last = 0;       // the last one that was mentioned for the first time
     std::uint32_t lastStep = 0;
   };
 
@@ -58,10 +58,10 @@ class AddressBook {
 
   const PeImage& layout_;
   ByteView outline_;
-  std::vector<Region> regions_;
+  Array<Region> regions_;
   std::unordered_set<std::uint32_t> mentioned_;
   std::unordered_map<std::uint64_t, std::uint32_t> lastOfKind_;
-  std::vector<Entry> next_;
+  Array<Entry> next_;
 };
 
 }  // namespace silpack::ooffice

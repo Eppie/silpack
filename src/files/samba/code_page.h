@@ -2,8 +2,8 @@
 
 #include <cstdint>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "files/samba/character_names.h"
 
@@ -24,11 +24,11 @@ struct CodePage {
   // Some lines in a row that were taken out.
   struct Run {
     Entry before;  // the last one that was kept
-    std::vector<Entry> entries;
+    Array<Entry> entries;
   };
 
   Bytes text;  // the rest of the file, with a line for each run
-  std::vector<Run> runs;
+  Array<Run> runs;
 };
 
 CodePage takeApart(ByteView file, const CharacterNames& names);

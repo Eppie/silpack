@@ -3,11 +3,11 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/memory.h"
-#include "core/model/mixer_context.h"
 #include "core/model/mixer.h"
+#include "core/model/mixer_context.h"
 #include "core/team.h"
 
 namespace silpack {
@@ -31,7 +31,7 @@ struct BitPosition {
 // All mixers see the same inputs. Each selects weights using its own mixer context.
 class MixerLayer {
  public:
-  MixerLayer(std::vector<MixerContext> mixerContexts, std::size_t inputs, float initialWeight);
+  MixerLayer(Array<MixerContext> mixerContexts, std::size_t inputs, float initialWeight);
 
   /// A group of identical layers can share training between blocks. The first
   /// holds the list of participants, which must outlive all calls to publish().
@@ -82,11 +82,11 @@ class MixerLayer {
  private:
   std::size_t setOf(std::size_t mixer, const BitPosition& at) const;
 
-  std::vector<MixerLayer*> peers_;
-  std::vector<std::vector<std::uint32_t>> previousCounts_;
-  std::vector<MixerContext> mixerContexts_;
-  std::vector<std::size_t> values_;
-  std::vector<Mixer> mixers_;
+  Array<MixerLayer*> peers_;
+  Array<Array<std::uint32_t>> previousCounts_;
+  Array<MixerContext> mixerContexts_;
+  Array<std::size_t> values_;
+  Array<Mixer> mixers_;
   AlignedVector<float> results_;
 };
 

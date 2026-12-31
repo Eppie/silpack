@@ -5,8 +5,8 @@
 #include <cstdlib>
 #include <memory>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/memory.h"
 
 namespace silpack {
@@ -54,10 +54,10 @@ class Mixer {
   friend class MixerLayer;
 
   std::size_t inputs_;
-  std::vector<float> initialWeights_;
-  ZeroedArray<float> weights_;         // of every set, zeros until it is first used
-  std::vector<std::uint8_t> isReady_;  // whether a set has had its initial weights
-  std::vector<std::uint32_t> timesTrained_;
+  Array<float> initialWeights_;
+  ZeroedArray<float> weights_;   // of every set, zeros until it is first used
+  Array<std::uint8_t> isReady_;  // whether a set has had its initial weights
+  Array<std::uint32_t> timesTrained_;
   std::size_t set_ = 0;
   float p_ = 0.5f;
 };

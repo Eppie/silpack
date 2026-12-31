@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/candidate_scorer.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/field_model.h"
@@ -44,7 +44,7 @@ class OpcodeCoder {
   FieldModel register_;
   FieldModel operand_;
   FieldModel sib_;
-  std::vector<std::uint64_t> features_;
+  Array<std::uint64_t> features_;
 };
 
 }  // namespace silpack::ooffice

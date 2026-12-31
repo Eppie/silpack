@@ -6,8 +6,8 @@
 #include <initializer_list>
 #include <string>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/symbols/field_model.h"
 #include "core/symbols/number_model.h"
@@ -82,7 +82,7 @@ class InterfaceIdCoder {
   SymbolCoder& coder_;
   FieldModel bytes_;
   // How the ids in the constants go on after some of their bytes.
-  std::unordered_map<std::uint64_t, std::vector<std::uint8_t>> idsAfter_;
+  std::unordered_map<std::uint64_t, Array<std::uint8_t>> idsAfter_;
   std::unordered_map<std::string, Id> idOf_;  // by the name of the interface
   Id lastId_{};
 };

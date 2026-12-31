@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/memory.h"
 #include "core/model/dense_layer.h"
 #include "core/parallel.h"
@@ -19,7 +19,7 @@ class DenseNetwork {
   static constexpr std::size_t kBlock = DenseLayer::kBlock;
 
   /// The layers from the inputs to the outputs. `seed` makes one network different from another.
-  DenseNetwork(const std::vector<std::size_t>& widths, std::uint64_t seed);
+  DenseNetwork(const Array<std::size_t>& widths, std::uint64_t seed);
 
   std::size_t inputs() const { return layers_.front().inputs(); }
   std::size_t outputs() const { return layers_.back().outputs(); }
@@ -36,8 +36,8 @@ class DenseNetwork {
    private:
     friend class DenseNetwork;
     std::size_t examples_ = 0;
-    std::vector<AlignedVector<float>> activations_;            // by layer
-    std::vector<AlignedVector<float>> activationDerivatives_;  // for the backward pass
+    Array<AlignedVector<float>> activations_;            // by layer
+    Array<AlignedVector<float>> activationDerivatives_;  // for the backward pass
     AdamWTrainer::Gradients gradients_;
     AlignedVector<float> delta_;
     AlignedVector<float> nextDelta_;
@@ -57,7 +57,7 @@ class DenseNetwork {
             float maxEmaDecay = AdamWTrainer::kMaxEmaDecay);
 
  private:
-  std::vector<DenseLayer> layers_;
+  Array<DenseLayer> layers_;
   AdamWTrainer optimizer_;
 };
 

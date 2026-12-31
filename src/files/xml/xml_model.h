@@ -5,14 +5,14 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/assistant.h"
 #include "core/file_model.h"
 #include "core/input/english_words.h"
 #include "core/input/letter_match.h"
-#include "core/model/word_prefix_predictor.h"
 #include "core/model/replay_network.h"
+#include "core/model/word_prefix_predictor.h"
 #include "core/symbols/value_history.h"
 #include "files/xml/xml_document.h"
 
@@ -52,11 +52,11 @@ class XmlModel final : public FileModel {
     if (which == 2) return continuations_.probabilities();
     return which ? words_.probabilities() : spelling_.probabilities();
   }
-  std::vector<Context> apmContexts() const override;
+  Array<Context> apmContexts() const override;
 
-  std::vector<Context> contexts() const override;
-  std::vector<MixerContext> firstLayerMixerContexts() const override;
-  std::vector<MixerContext> secondLayerMixerContexts() const override;
+  Array<Context> contexts() const override;
+  Array<MixerContext> firstLayerMixerContexts() const override;
+  Array<MixerContext> secondLayerMixerContexts() const override;
 
   std::uint64_t currentUnit() const override;
   const Bytes* plainText() const override { return &document_.words().plainText(); }
@@ -84,7 +84,7 @@ class XmlModel final : public FileModel {
   std::array<float, 256> empty_{};
   void recall();
   silpack::ValueHistory continuations_;
-  std::vector<std::uint64_t> clues_;
+  Array<std::uint64_t> clues_;
   XmlDocument document_;
   EnglishWords forms_;
   LetterMatch match_{12, 5};

@@ -29,7 +29,7 @@ struct Complex {
     return {real * other.real - imaginary * other.imaginary, real * other.imaginary + imaginary * other.real};
   }
 };
-using Waves = std::vector<Complex>;  // kSide rows and columns
+using Waves = Array<Complex>;  // kSide rows and columns
 
 /// Pseudo-random numbers from 0 to 1. Adjacent draws set adjacent Fourier coefficients, so
 /// correlations between them would create spurious features in the image.
@@ -43,11 +43,11 @@ class Random {
 };
 
 /// How strong each frequency gets, from 0 up. The highest ones are not measured.
-std::vector<float> findStrengths(float signal, float bend) {
+Array<float> findStrengths(float signal, float bend) {
   constexpr std::size_t kDown = static_cast<std::size_t>(Scanner::kMostWavesDown);
   constexpr std::size_t kAcross = static_cast<std::size_t>(Scanner::kMostWavesAcross);
-  std::vector<float> noises(kSide * kSide);
-  std::vector<float> signals(kSide * kSide);
+  Array<float> noises(kSide * kSide);
+  Array<float> signals(kSide * kSide);
   float totalNoise = 0.0f;
   float totalSignal = 0.0f;
   for (std::size_t y = 0; y < kSide; ++y) {
@@ -119,11 +119,11 @@ void transpose(Waves& waves) {
 }
 
 /// The image that the scanner computes from the waves, before it is straightened.
-std::vector<float> computeImage(Random& random) {
+Array<float> computeImage(Random& random) {
   const float signal = kMinSignal * exponential(random.next() * kSignalRange);
   const float bend = kMinBend * exponential(random.next() * kBendRange);
   const bool hasSignal = random.next() < 0.5f;
-  const std::vector<float> strengths = findStrengths(hasSignal ? signal : 0.0f, bend);
+  const Array<float> strengths = findStrengths(hasSignal ? signal : 0.0f, bend);
   constexpr float kSpread = 3.4641016f;  // makes the average square of evenly spread numbers 1
   Waves waves(kSide * kSide);
   for (std::size_t i = 0; i < waves.size(); ++i) {
@@ -136,7 +136,7 @@ std::vector<float> computeImage(Random& random) {
     for (std::size_t y = 0; y < kSide; ++y) unnormalizedInverseFft(&waves[y * kSide]);
     transpose(waves);
   }
-  std::vector<float> image(waves.size());
+  Array<float> image(waves.size());
   for (std::size_t y = 0; y < kSide; ++y) {
     const float strength = Scanner::strengthOfRow(y);
     for (std::size_t x = 0; x < kSide; ++x) {
@@ -148,7 +148,7 @@ std::vector<float> computeImage(Random& random) {
 }
 
 /// Interpolates between the pixels around a place. Outside of the image, all is 0.
-float bicubicInterpolate(const std::vector<float>& image, const Origin& origin) {
+float bicubicInterpolate(const Array<float>& image, const Origin& origin) {
   const float top = std::floor(origin.row);
   const float left = std::floor(origin.column);
   std::array<float, 4> columnWeights;
@@ -173,7 +173,7 @@ float bicubicInterpolate(const std::vector<float>& image, const Origin& origin) 
 
 void simulateScan(const Scanner& scanner, std::size_t slice, std::uint64_t seed, SimulatedScan& scan) {
   Random random(seed);
-  const std::vector<float> computed = computeImage(random);
+  const Array<float> computed = computeImage(random);
   for (std::size_t y = 0; y < kSide; ++y) {
     for (std::size_t x = 0; x < kSide; ++x) {
       Origin& origin = scan.origins[y * kSide + x];

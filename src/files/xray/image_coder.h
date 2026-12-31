@@ -1,14 +1,14 @@
 #pragma once
 
 #include <cstddef>
-#include <vector>
 
+#include "core/array.h"
 #include "core/parallel.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/xray/calibration.h"
-#include "files/xray/pixel_history.h"
 #include "files/xray/interference.h"
 #include "files/xray/pixel_coder.h"
+#include "files/xray/pixel_history.h"
 #include "files/xray/residual_scale_model.h"
 #include "files/xray/stage.h"
 
@@ -28,10 +28,10 @@ class ImageCoder {
   Interference interference_;
   PixelHistory image_;  // without that
   ResidualScaleModel firstSpread_;
-  std::vector<Stage> stages_;
-  std::vector<Regression*> regressions_;  // of all stages, those with the most terms first
+  Array<Stage> stages_;
+  Array<Regression*> regressions_;  // of all stages, those with the most terms first
   WorkerPool workers_;
-  std::vector<float> predictions_;  // of all experts in the stages so far
+  Array<float> predictions_;  // of all experts in the stages so far
   Calibration calibration_;
   PixelCoder pixels_;
 };

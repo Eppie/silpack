@@ -3,8 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/x86/instruction.h"
 
 namespace silpack::ooffice {
@@ -157,7 +157,7 @@ class Machine {
   std::int32_t frameDepth_ = 0;
   std::int32_t framePointer_ = -1;
   std::unordered_map<std::int32_t, Identity> contents_;
-  std::vector<Register> saved_;
+  Array<Register> saved_;
   int pushes_ = 0;
   bool isInProlog_ = true;
   bool usesObject_ = false;

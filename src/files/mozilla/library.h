@@ -6,12 +6,12 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "files/mozilla/alpha_instruction_coder.h"
-#include "files/mozilla/link_order.h"
 #include "files/mozilla/ecoff_layout.h"
+#include "files/mozilla/link_order.h"
 
 namespace silpack::mozilla {
 
@@ -29,7 +29,7 @@ class NameInterner {
 // A name that a library offers to others, or needs from them.
 struct Symbol {
   std::uint32_t nameId = 0;  // a number that is the same for the same name in all libraries
-  std::uint64_t value = 0;  // usually an address
+  std::uint64_t value = 0;   // usually an address
   std::uint32_t size = 0;
   std::uint32_t kind = 0;
   std::uint32_t section = 0;  // a special number, or 0 if the symbol is not in this library
@@ -45,9 +45,9 @@ struct Library {
   static constexpr std::size_t kProcedureSize = 8;
 
   EcoffLayout layout;
-  std::vector<Symbol> symbols;
-  std::vector<std::string_view> names;    // of the symbols, inside the contents
-  std::vector<std::uint64_t> procedures;  // where those in .text start, in order
+  Array<Symbol> symbols;
+  Array<std::string_view> names;    // of the symbols, inside the contents
+  Array<std::uint64_t> procedures;  // where those in .text start, in order
 
   // The global offset table has two parts: the first one is for what the code uses, the second one
   // for what only data refers to. Each part has some slots without a symbol, and then a row of
@@ -56,12 +56,12 @@ struct Library {
     std::size_t firstGotEntry = 0;
     std::size_t firstSymbol = 0;
   };
-  std::vector<GotEntryRange> gotEntryRanges;
+  Array<GotEntryRange> gotEntryRanges;
 
   /// Reads everything but the procedures. Returns whether all of it makes sense.
   bool readSymbols(ByteView contents, NameInterner& numbers);
   void readProcedures(ByteView contents);
-  std::vector<Relocation> readRelocations(ByteView contents) const;
+  Array<Relocation> readRelocations(ByteView contents) const;
   /// Returns the number of the symbol that a slot is for, or nothing.
   std::optional<std::size_t> symbolOfGotEntry(std::size_t slot) const;
 

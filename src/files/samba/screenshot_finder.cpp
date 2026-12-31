@@ -9,8 +9,8 @@
 #include <initializer_list>
 #include <map>
 #include <utility>
-#include <vector>
 
+#include "core/array.h"
 #include "files/samba/screenshot_solver.h"
 
 namespace silpack::samba {
@@ -50,7 +50,7 @@ Axis moved(Axis axis, size_t pixels, int distance, int tilt) {
 bool estimateAxis(const Bytes& picture, const Bytes& shades, Axis& axis, size_t pixels, size_t stride) {
   constexpr int unit = Axis::kUnit;
   using Scores = std::array<int, 128>;
-  std::vector<Scores> votes(pixels);
+  Array<Scores> votes(pixels);
   const auto other = picture.size() / pixels;
   const auto move = stride == 1 ? pixels : 1;
   int total = 0, bestStep = -1, bestOffset = -1;
@@ -177,7 +177,7 @@ void unifyCharacters(Screenshot& shot, const Bytes& picture, size_t width, std::
   std::array<size_t, dx> columns{};
   std::array<size_t, dy> rows{};
   size_t total = 0;
-  std::vector<size_t> across(shot.width), down(shot.height);
+  Array<size_t> across(shot.width), down(shot.height);
   for (size_t i = 0; i < shot.pixels.size(); ++i) {
     if (shot.pixels[i] != black) continue;
     ++across[i % shot.width];
@@ -203,7 +203,7 @@ void unifyCharacters(Screenshot& shot, const Bytes& picture, size_t width, std::
   if (gx == dx || gy == dy) return;
   using Glyph = std::array<std::uint8_t, dx * dy>;
   std::map<Glyph, size_t> variants;
-  std::vector<size_t> cells;
+  Array<size_t> cells;
   for (size_t top = gy; top + dy <= shot.height; top += dy) {
     for (size_t left = (gx + 1) % dx; left + dx <= shot.width; left += dx) {
       if (across[left] * 3 < shot.height || down[top] * 2 < shot.width) continue;
@@ -224,12 +224,12 @@ void unifyCharacters(Screenshot& shot, const Bytes& picture, size_t width, std::
       if (variants.size() > 512 || cells.size() > 4096) return;
     }
   }
-  std::vector<std::pair<Glyph, size_t>> candidates(variants.begin(), variants.end());
+  Array<std::pair<Glyph, size_t>> candidates(variants.begin(), variants.end());
   std::ranges::stable_sort(candidates, [](const auto& a, const auto& b) { return a.second > b.second; });
   const auto xs = shot.across.samples(width), ys = shot.down.samples(picture.size() / width);
   // Only use output pixels entirely inside this character's rectangle.
-  auto interior = [](const std::vector<int>& samples, size_t begin, size_t size) {
-    std::vector<size_t> where;
+  auto interior = [](const Array<int>& samples, size_t begin, size_t size) {
+    Array<size_t> where;
     for (size_t i = 0; i < samples.size(); i += 4) {
       if (samples[i] >= static_cast<int>(begin) && samples[i + 3] >= 0 &&
           samples[i + 3] < static_cast<int>(begin + size))
@@ -302,7 +302,7 @@ class Finder {
              const std::function<double()>& tryOut);
 
   /// Colors that would make wrong pixels right if one of their samples had it, the most useful first.
-  std::vector<std::uint8_t> missingColors() const;
+  Array<std::uint8_t> missingColors() const;
   void addColors(size_t limit, int attempts);
   void dropColors();
 
@@ -318,7 +318,7 @@ class Finder {
   ScreenshotSolver solver_;
 
   Screenshot screenshot_;
-  std::vector<Rows> sections_;
+  Array<Rows> sections_;
   double cost_ = 0.0;
 };
 
@@ -446,7 +446,7 @@ Bytes Finder::flatShades() const {
       counts[*corner] += isFlat;
     }
   }
-  std::vector<std::pair<int, std::uint8_t>> found;
+  Array<std::pair<int, std::uint8_t>> found;
   for (size_t shade = 0; shade < counts.size(); ++shade) {
     if (counts[shade] >= kEnough) found.emplace_back(-counts[shade], static_cast<std::uint8_t>(shade));
   }
@@ -461,9 +461,9 @@ Bytes Finder::flatShades() const {
 void Finder::chooseSections() {
   constexpr int kSections = 7;
   constexpr int kRows = 12;
-  const std::vector<int> samples = screenshot_.down.samples(height_);
+  const Array<int> samples = screenshot_.down.samples(height_);
   const auto height = static_cast<int>(screenshot_.height);
-  std::vector<int> changes(screenshot_.height);
+  Array<int> changes(screenshot_.height);
   for (size_t y = 0; y < height_; ++y) {
     if (samples[y * kSamples] < 0) continue;
     int& ofRow = changes[static_cast<size_t>(samples[y * kSamples])];
@@ -560,12 +560,12 @@ void Finder::climb(Direction direction, std::initializer_list<int> distances,
   }
 }
 
-std::vector<std::uint8_t> Finder::missingColors() const {
+Array<std::uint8_t> Finder::missingColors() const {
   constexpr int kEnough = 8;
   constexpr int kPureVotes = 20;
   const Bytes rendered = render(screenshot_, width_, height_);
-  const std::vector<int> rows = screenshot_.down.samples(height_);
-  const std::vector<int> columns = screenshot_.across.samples(width_);
+  const Array<int> rows = screenshot_.down.samples(height_);
+  const Array<int> columns = screenshot_.across.samples(width_);
   std::array<int, 256> votes{};
   for (size_t i = 0; i < picture_.size(); ++i) {
     if (rendered[i] == picture_[i] || solver_.isIgnored(i)) continue;
@@ -604,7 +604,7 @@ std::vector<std::uint8_t> Finder::missingColors() const {
     for (size_t other = 0; other < votes.size(); ++other) votes[other] += helps[other];
   }
 
-  std::vector<std::pair<int, std::uint8_t>> found;
+  Array<std::pair<int, std::uint8_t>> found;
   for (size_t shade = 0; shade < votes.size(); ++shade) {
     const auto color = static_cast<std::uint8_t>(shade);
     if (votes[shade] >= kEnough &&
@@ -613,7 +613,7 @@ std::vector<std::uint8_t> Finder::missingColors() const {
     }
   }
   std::ranges::sort(found, std::greater<>());
-  std::vector<std::uint8_t> colors;
+  Array<std::uint8_t> colors;
   for (const auto& [count, color] : found) colors.push_back(color);
   return colors;
 }

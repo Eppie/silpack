@@ -167,7 +167,7 @@ void Stage::consult(Expert& expert, const PixelHistory& image) {
   expert.correction = std::clamp(expert.regression->predict(x_), -maxCorrection_, maxCorrection_);
 }
 
-void Stage::listRegressions(std::vector<Regression*>& all) {
+void Stage::listRegressions(Array<Regression*>& all) {
   for (Expert& expert : experts_) all.push_back(expert.regression.get());
   all.push_back(&blend_);
 }

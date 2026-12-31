@@ -36,16 +36,16 @@ std::string atomName(const Atom& atom, int hydrogens) {
 // SMILES as a list of atoms.
 struct WrittenAtom {
   std::string_view name;
-  int parent = -1;             // the atom it follows, by position in the list
-  int order = 1;               // of the bond between them
-  std::vector<int> ringBonds;  // earlier atoms it closes a ring with
+  int parent = -1;       // the atom it follows, by position in the list
+  int order = 1;         // of the bond between them
+  Array<int> ringBonds;  // earlier atoms it closes a ring with
 };
 
 /// Returns nothing if there is anything unusual.
-std::optional<std::vector<WrittenAtom>> parse(std::string_view smiles) {
-  std::vector<WrittenAtom> atoms;
-  std::vector<int> branches;
-  std::vector<int> openRings(100, -1);
+std::optional<Array<WrittenAtom>> parse(std::string_view smiles) {
+  Array<WrittenAtom> atoms;
+  Array<int> branches;
+  Array<int> openRings(100, -1);
   int last = -1;
   int order = 1;
   for (std::size_t i = 0; i < smiles.size();) {
@@ -90,8 +90,7 @@ std::optional<std::vector<WrittenAtom>> parse(std::string_view smiles) {
 
 }  // namespace
 
-bool SmilesCoder::code(const HeavyAtomGraph& heavyGraph, const std::vector<int>& hydrogens,
-                       std::string& smiles) {
+bool SmilesCoder::code(const HeavyAtomGraph& heavyGraph, const Array<int>& hydrogens, std::string& smiles) {
   const int size = heavyGraph.size();
   names_.clear();
   looks_.assign(z(size), {});
@@ -104,10 +103,10 @@ bool SmilesCoder::code(const HeavyAtomGraph& heavyGraph, const std::vector<int>&
   for (std::size_t distance = 1; distance < kDistances; ++distance) {
     // The last one looks much further, to tell apart all atoms that are different.
     const int rounds = distance + 1 < kDistances ? 1 : 12;
-    std::vector<std::uint64_t> now(z(size));
+    Array<std::uint64_t> now(z(size));
     for (int i = 0; i < size; ++i) now[z(i)] = looks_[z(i)][distance - 1];
     for (int round = 0; round < rounds; ++round) {
-      const std::vector<std::uint64_t> before = now;
+      const Array<std::uint64_t> before = now;
       for (int i = 0; i < size; ++i) {
         std::uint64_t sum = 0;
         for (const auto& neighbor : heavyGraph.neighbors(i))
@@ -118,17 +117,17 @@ bool SmilesCoder::code(const HeavyAtomGraph& heavyGraph, const std::vector<int>&
     for (int i = 0; i < size; ++i) looks_[z(i)][distance] = now[z(i)];
   }
 
-  std::vector<int> walk;
+  Array<int> walk;
   if (const auto found = findWalk(heavyGraph, smiles)) walk = *found;
   if (!coder_.code(isWalk_, !walk.empty(), {0})) return false;
 
   // Take the walk, and code each decision on the way.
-  std::vector<int> taken;
-  std::vector<int> path;  // from the start to where the walk is
-  std::vector<bool> visited(z(size));
+  Array<int> taken;
+  Array<int> path;  // from the start to where the walk is
+  Array<bool> visited(z(size));
   while (static_cast<int>(taken.size()) < size) {
     const int from = path.empty() ? -1 : path.back();
-    const std::vector<Option> choice = options(heavyGraph, from, visited);
+    const Array<Option> choice = options(heavyGraph, from, visited);
     if (choice.empty()) {
       path.pop_back();
       continue;
@@ -144,9 +143,9 @@ bool SmilesCoder::code(const HeavyAtomGraph& heavyGraph, const std::vector<int>&
   return true;
 }
 
-std::vector<SmilesCoder::Option> SmilesCoder::options(const HeavyAtomGraph& heavyGraph, int from,
-                                                      const std::vector<bool>& visited) const {
-  std::vector<Option> result;
+Array<SmilesCoder::Option> SmilesCoder::options(const HeavyAtomGraph& heavyGraph, int from,
+                                                const Array<bool>& visited) const {
+  Array<Option> result;
   if (from < 0) {
     for (int i = 0; i < heavyGraph.size(); ++i) {
       if (!visited[z(i)]) result.push_back({.atom = i, .looks = looks_[z(i)].back()});
@@ -160,11 +159,11 @@ std::vector<SmilesCoder::Option> SmilesCoder::options(const HeavyAtomGraph& heav
     }
     if (result.size() < 2) return result;
     for (Option& option : result) {
-      std::vector<bool> reached = visited;
-      std::vector<int> frontier = {option.atom};
+      Array<bool> reached = visited;
+      Array<int> frontier = {option.atom};
       reached[z(option.atom)] = true;
       for (int steps = 1; !frontier.empty(); ++steps) {
-        std::vector<int> next;
+        Array<int> next;
         for (const int atom : frontier) {
           ++option.reach;
           for (const auto& neighbor : heavyGraph.neighbors(atom)) {
@@ -187,7 +186,7 @@ std::vector<SmilesCoder::Option> SmilesCoder::options(const HeavyAtomGraph& heav
   return result;
 }
 
-int SmilesCoder::codeStart(const std::vector<Option>& options, int next) {
+int SmilesCoder::codeStart(const Array<Option>& options, int next) {
   // Summarize what there is to choose from.
   std::uint64_t all = 0;
   for (const Option& option : options) all += hashOf({looks_[z(option.atom)][0]});
@@ -207,7 +206,7 @@ int SmilesCoder::codeStart(const std::vector<Option>& options, int next) {
   return options.back().atom;
 }
 
-int SmilesCoder::codeTurn(const HeavyAtomGraph& heavyGraph, const std::vector<Option>& options, int from,
+int SmilesCoder::codeTurn(const HeavyAtomGraph& heavyGraph, const Array<Option>& options, int from,
                           int cameFrom, int next) {
   const auto kind = [](const Option& o) { return hashOf({u(o.order), o.ringSteps > 0}); };
   const std::uint64_t here =
@@ -235,8 +234,8 @@ int SmilesCoder::codeTurn(const HeavyAtomGraph& heavyGraph, const std::vector<Op
   return options.back().atom;
 }
 
-std::optional<std::vector<int>> SmilesCoder::findWalk(const HeavyAtomGraph& heavyGraph,
-                                                      std::string_view smiles) const {
+std::optional<Array<int>> SmilesCoder::findWalk(const HeavyAtomGraph& heavyGraph,
+                                                std::string_view smiles) const {
   const auto written = parse(smiles);
   if (!written || static_cast<int>(written->size()) != heavyGraph.size()) return std::nullopt;
 
@@ -244,12 +243,12 @@ std::optional<std::vector<int>> SmilesCoder::findWalk(const HeavyAtomGraph& heav
   // back to the last one that has another option.
   constexpr int kMaxSteps = 20000;
   struct Attempt {
-    std::vector<Option> options;
+    Array<Option> options;
     std::size_t next = 0;
   };
-  std::vector<Attempt> attempts;
-  std::vector<int> walk;
-  std::vector<bool> visited(z(heavyGraph.size()));
+  Array<Attempt> attempts;
+  Array<int> walk;
+  Array<bool> visited(z(heavyGraph.size()));
   const auto fits = [&](const WrittenAtom& atom, int candidate) {
     if (names_[z(candidate)] != atom.name) return false;
     std::size_t bonds = 0;
@@ -291,17 +290,17 @@ std::optional<std::vector<int>> SmilesCoder::findWalk(const HeavyAtomGraph& heav
   return std::nullopt;
 }
 
-std::string SmilesCoder::write(const HeavyAtomGraph& heavyGraph, const std::vector<int>& walk) const {
+std::string SmilesCoder::write(const HeavyAtomGraph& heavyGraph, const Array<int>& walk) const {
   const int size = static_cast<int>(walk.size());
-  std::vector<int> positionOf(z(size));
+  Array<int> positionOf(z(size));
   for (int i = 0; i < size; ++i) positionOf[z(walk[z(i)])] = i;
 
   // Every atom follows the last one before it that it has a bond with. Its other bonds to
   // earlier atoms close rings.
-  std::vector<int> parent(z(size), -1);
-  std::vector<int> order(z(size), 1);
-  std::vector<int> lastChild(z(size), -1);
-  std::vector<std::pair<int, int>> ringBonds;
+  Array<int> parent(z(size), -1);
+  Array<int> order(z(size), 1);
+  Array<int> lastChild(z(size), -1);
+  Array<std::pair<int, int>> ringBonds;
   for (int i = 0; i < size; ++i) {
     for (const auto& neighbor : heavyGraph.neighbors(walk[z(i)])) {
       const int j = positionOf[z(neighbor.atom)];
@@ -319,7 +318,7 @@ std::string SmilesCoder::write(const HeavyAtomGraph& heavyGraph, const std::vect
   std::ranges::sort(ringBonds);
 
   std::string text;
-  std::vector<int> openBranches;  // the first atom of each
+  Array<int> openBranches;  // the first atom of each
   for (int i = 0; i < size; ++i) {
     const int before = parent[z(i)];
     if (before < 0 && i > 0) text += '.';

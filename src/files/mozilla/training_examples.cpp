@@ -70,7 +70,7 @@ bool isWordLetter(char c) {
 
 }  // namespace
 
-Bytes namesOfMethods(const std::vector<TypeLibrary>& libraries) {
+Bytes namesOfMethods(const Array<TypeLibrary>& libraries) {
   std::string names;
   for (const TypeLibrary& library : libraries) {
     for (const TypeLibrary::Interface& interface : library.interfaces) {

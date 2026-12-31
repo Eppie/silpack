@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <span>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 
 namespace silpack::mozilla {
@@ -51,16 +51,16 @@ class CallTargets {
   // A procedure that code in the same library may call directly.
   struct Callee {
     std::uint64_t address = 0;
-    std::uint32_t entry = 0;         // previous entry code plus one, or zero before any call
-    bool isComing = false;           // then the address is not known yet
-    std::vector<std::size_t> calls;  // those that have to be completed when it is
+    std::uint32_t entry = 0;   // previous entry code plus one, or zero before any call
+    bool isComing = false;     // then the address is not known yet
+    Array<std::size_t> calls;  // those that have to be completed when it is
   };
 
   // Procedures are numbered in the order in which they turn up. Number 0 is not used.
-  std::vector<Callee> callees_;
-  std::vector<std::size_t> called_;    // those called before, the latest first
-  std::vector<std::size_t> uncalled_;  // those not called yet, in order
-  std::vector<std::size_t> coming_;    // those that calls refer to, but that have not come up
+  Array<Callee> callees_;
+  Array<std::size_t> called_;    // those called before, the latest first
+  Array<std::size_t> uncalled_;  // those not called yet, in order
+  Array<std::size_t> coming_;    // those that calls refer to, but that have not come up
   std::unordered_map<std::uint64_t, std::size_t> calleeAfter_;  // by situation
 };
 

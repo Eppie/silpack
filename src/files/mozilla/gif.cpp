@@ -44,13 +44,13 @@ Bytes encodeLzw(ByteView pixels, int bits, const Habits& habits) {
 }
 
 /// The rows of an interlaced picture come in four passes. Returns where each one belongs.
-std::vector<std::size_t> rowOrder(const GifFrame& frame) {
+Array<std::size_t> rowOrder(const GifFrame& frame) {
   struct Pass {
     std::size_t start, step;
   };
   static constexpr std::array<Pass, 4> kInterlaced = {{{0, 8}, {4, 8}, {2, 4}, {1, 2}}};
   static constexpr std::array<Pass, 1> kPlain = {{{0, 1}}};
-  std::vector<std::size_t> rows;
+  Array<std::size_t> rows;
   for (const Pass& pass :
        frame.isInterlaced ? std::span<const Pass>(kInterlaced) : std::span<const Pass>(kPlain)) {
     for (std::size_t row = pass.start; row < frame.height; row += pass.step) rows.push_back(row);
@@ -81,7 +81,7 @@ bool unpackFrame(gif::Reader& reader, const gif::Image& image, Gif& result) {
   const int bits = image.lzwMinimumCodeSize;
   const auto pixels = gif::decodeLzw(data, image);
   if (!pixels) return false;
-  const std::vector<std::size_t> rows = rowOrder(frame);
+  const Array<std::size_t> rows = rowOrder(frame);
   frame.colorIndices.resize(pixels->size());
   for (std::size_t i = 0; i < rows.size(); ++i)
     std::copy_n(pixels->begin() + static_cast<std::ptrdiff_t>(i * frame.width), frame.width,

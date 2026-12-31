@@ -46,10 +46,10 @@ class CallCoder {
   std::uint32_t chooseReference(const Target& target) const;
   std::uint32_t codeReference(std::uint32_t reference, Manner manner);
   /// One of several functions, by its place in a list. The candidates must have been described.
-  Id codeChoice(FieldModel& model, CandidateScorer& scorer, const std::vector<Id>& ids, Id id,
-                std::uint64_t kind, std::uint32_t& last);
-  void describeStarts(const std::vector<Id>& ids, FunctionTable::Use use, std::uint32_t position);
-  void describeUnreferenced(const std::vector<Id>& ids, Manner manner);
+  Id codeChoice(FieldModel& model, CandidateScorer& scorer, const Array<Id>& ids, Id id, std::uint64_t kind,
+                std::uint32_t& last);
+  void describeStarts(const Array<Id>& ids, FunctionTable::Use use, std::uint32_t position);
+  void describeUnreferenced(const Array<Id>& ids, Manner manner);
   /// Calls `describe` with the places of the latest functions in a list and those around the last
   /// choice, and how many steps they are from that.
   template <typename Describe>
@@ -59,10 +59,10 @@ class CallCoder {
   X86InstructionState& state_;
   CallMemory memory_;
   CandidateScorer candidates_;
-  std::vector<std::uint32_t> numbers_;
+  Array<std::uint32_t> numbers_;
   CandidateScorer unreferencedCandidates_;
   CandidateScorer startCandidates_;
-  std::vector<std::uint64_t> features_;
+  Array<std::uint64_t> features_;
   FieldModel reference_;
   FieldModel unreferenced_;
   FieldModel address_;

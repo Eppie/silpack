@@ -3,8 +3,8 @@
 #include <cstdint>
 #include <unordered_map>
 #include <unordered_set>
-#include <vector>
 
+#include "core/array.h"
 #include "core/x86/instruction.h"
 
 namespace silpack::ooffice {
@@ -18,7 +18,7 @@ struct CodeListing {
     bool startsFunction = false;
   };
 
-  std::vector<Item> items;
+  Array<Item> items;
   std::unordered_set<std::uint32_t> functions;  // where they start
 
   struct Table {

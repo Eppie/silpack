@@ -3,11 +3,12 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack {
 
-using Bytes = std::vector<std::uint8_t>;
+using Bytes = Array<std::uint8_t>;
 using ByteView = std::span<const std::uint8_t>;
 
 // Borrow all bytes, including embedded NULs. The input must outlive the view.

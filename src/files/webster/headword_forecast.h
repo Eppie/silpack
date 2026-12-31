@@ -9,8 +9,8 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
-#include <vector>
 
+#include "core/array.h"
 #include "core/hash.h"
 #include "files/webster/entry_state.h"
 
@@ -40,7 +40,7 @@ class HeadwordForecast {
     std::uint32_t count = 0;
   };
   struct Changes {
-    std::vector<Replacement> options;
+    Array<Replacement> options;
     std::uint32_t total = 0;
   };
   struct Candidate {
@@ -117,7 +117,7 @@ class HeadwordForecast {
   }
   std::string previous_;
   std::unordered_map<std::uint64_t, Changes> changes_;
-  std::vector<Candidate> candidates_;
+  Array<Candidate> candidates_;
   std::array<float, 256> probabilities_{};
 };
 }  // namespace silpack::webster

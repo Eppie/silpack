@@ -93,7 +93,7 @@ std::size_t SambaTextModel::setting() const {
 
 int SambaTextModel::tableBits() const { return state_.size() < kLongText ? 20 : 22; }
 
-std::vector<Context> SambaTextModel::contexts() const {
+Array<Context> SambaTextModel::contexts() const {
   auto contexts = text::structuredTextContexts(state_);
   if (!names_) return contexts;
   const auto& c = state_.code();
@@ -136,7 +136,7 @@ std::vector<Context> SambaTextModel::contexts() const {
   return contexts;
 }
 
-std::vector<MixerContext> SambaTextModel::firstLayerMixerContexts() const {
+Array<MixerContext> SambaTextModel::firstLayerMixerContexts() const {
   using Detail = MixerContext::Detail;
   const text::SourceCodeState& code = state_.code();
   return {
@@ -166,7 +166,7 @@ std::vector<MixerContext> SambaTextModel::firstLayerMixerContexts() const {
   };
 }
 
-std::vector<MixerContext> SambaTextModel::secondLayerMixerContexts() const {
+Array<MixerContext> SambaTextModel::secondLayerMixerContexts() const {
   const text::SourceCodeState& code = state_.code();
   return {
       {"setting", kSettings, [&] { return setting(); }, MixerContext::Detail::kBitsSoFar},

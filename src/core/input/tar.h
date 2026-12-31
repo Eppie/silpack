@@ -6,8 +6,8 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 // Splitting a tar into its files, and putting it back together.
@@ -38,7 +38,7 @@ struct TarMember {
 };
 
 struct TarArchive {
-  std::vector<TarMember> members;
+  Array<TarMember> members;
   ByteView rest;  // the end-of-archive area, verbatim
 };
 

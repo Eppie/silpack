@@ -33,8 +33,8 @@ ScreenshotSolver::ScreenshotSolver(const Bytes& picture, size_t width, size_t he
     : picture_(picture), width_(width), height_(height), wrongCosts_(picture.size(), kWrongPixel) {}
 
 ScreenshotSolver::Plan ScreenshotSolver::planFor(const Screenshot& screenshot) const {
-  const auto endsOf = [](const std::vector<int>& samples, size_t count) {
-    std::vector<End> ends(count);
+  const auto endsOf = [](const Array<int>& samples, size_t count) {
+    Array<End> ends(count);
     for (size_t i = 0; i < samples.size(); i += kSamples) {
       const int last = samples[i + kSamples - 1];
       if (samples[i] < 0 || last < 0) continue;
@@ -105,12 +105,12 @@ void ScreenshotSolver::solveRows(Screenshot& screenshot, const Plan& plan, int r
       std::min(columns.end + (screenshot.across.step > Screenshot::Axis::kUnit / 3 ? 1 : 0), width - 1);
   const auto colorCount = static_cast<int>(shades.size());
   beams_.resize(screenshot.width);
-  std::vector<BeamEntry> found;
+  Array<BeamEntry> found;
   for (int column = first; column <= last; ++column) {
     const auto x = static_cast<size_t>(column);
     const End end = plan.columns[x];
     const std::uint8_t colorAbove = above ? above[x] : 0;
-    const std::vector<BeamEntry>* const before = column > first ? &beams_[x - 1] : nullptr;
+    const Array<BeamEntry>* const before = column > first ? &beams_[x - 1] : nullptr;
     float best = std::numeric_limits<float>::max() / 2;
     found.clear();
 
@@ -182,7 +182,7 @@ void ScreenshotSolver::solveRows(Screenshot& screenshot, const Plan& plan, int r
       }
     }
 
-    std::vector<BeamEntry>& beam = beams_[x];
+    Array<BeamEntry>& beam = beams_[x];
     beam.clear();
     std::ranges::copy_if(found, std::back_inserter(beam),
                          [&](const BeamEntry& entry) { return entry.cost <= best + kMargin; });
@@ -206,11 +206,11 @@ void ScreenshotSolver::improve(Screenshot& screenshot, int times) {
   const auto width = static_cast<int>(screenshot.width);
   const auto height = static_cast<int>(screenshot.height);
   for (int time = 0; time < times; ++time) {
-    const std::vector<std::vector<bool>> suspects = this->suspects(screenshot, plan);
+    const Array<Array<bool>> suspects = this->suspects(screenshot, plan);
     const auto solveAround = [&](int row) {
-      std::vector<bool> isSuspect(screenshot.width);
+      Array<bool> isSuspect(screenshot.width);
       for (int r = std::max(row - 2, 0); r <= std::min(row + 3, height - 1); ++r) {
-        const std::vector<bool>& ofRow = suspects[static_cast<size_t>(r)];
+        const Array<bool>& ofRow = suspects[static_cast<size_t>(r)];
         for (size_t x = 0; x < ofRow.size(); ++x) isSuspect[x] = isSuspect[x] || ofRow[x];
       }
       for (int x = 0; x < width; ++x) {
@@ -233,9 +233,8 @@ void ScreenshotSolver::improve(Screenshot& screenshot, int times) {
   }
 }
 
-std::vector<std::vector<bool>> ScreenshotSolver::suspects(const Screenshot& screenshot,
-                                                          const Plan& plan) const {
-  std::vector<std::vector<bool>> suspects(screenshot.height);
+Array<Array<bool>> ScreenshotSolver::suspects(const Screenshot& screenshot, const Plan& plan) const {
+  Array<Array<bool>> suspects(screenshot.height);
   const Bytes rendered = render(screenshot, width_, height_);
   for (size_t i = 0; i < picture_.size(); ++i) {
     if (rendered[i] == picture_[i] || isIgnored(i)) continue;
@@ -246,7 +245,7 @@ std::vector<std::vector<bool>> ScreenshotSolver::suspects(const Screenshot& scre
     if (left < 0 || right < 0) continue;
     for (const int row : {plan.rowSamples[y], plan.rowSamples[y + kSamples - 1]}) {
       if (row < 0) continue;
-      std::vector<bool>& ofRow = suspects[static_cast<size_t>(row)];
+      Array<bool>& ofRow = suspects[static_cast<size_t>(row)];
       ofRow.resize(screenshot.width);
       ofRow[static_cast<size_t>(left)] = ofRow[static_cast<size_t>(right)] = true;
     }
@@ -262,7 +261,7 @@ double ScreenshotSolver::cost(const Screenshot& screenshot, Rows rows) const {
       cost += costOf(colors[x], colors[x - 1], row > 0 ? *(colors + x - screenshot.width) : 0);
     }
   }
-  const std::vector<int> samples = screenshot.down.samples(height_);
+  const Array<int> samples = screenshot.down.samples(height_);
   const Bytes rendered = render(screenshot, width_, height_);
   for (size_t y = 0; y < height_; ++y) {
     if (samples[y * kSamples] < rows.begin || samples[y * kSamples + kSamples - 1] >= rows.end) continue;
@@ -277,7 +276,7 @@ void ScreenshotSolver::ignoreHopeless(const Screenshot& screenshot) {
   constexpr size_t kReach = 4;
   const Bytes rendered = render(screenshot, width_, height_);
   // How many are wrong above and to the left of a place.
-  std::vector<std::uint32_t> wrong((width_ + 1) * (height_ + 1));
+  Array<std::uint32_t> wrong((width_ + 1) * (height_ + 1));
   const auto wrongBefore = [&](size_t x, size_t y) -> std::uint32_t& { return wrong[y * (width_ + 1) + x]; };
   for (size_t y = 0; y < height_; ++y) {
     std::uint32_t ofRow = 0;

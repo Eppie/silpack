@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cstddef>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack::samba {
@@ -17,7 +17,7 @@ struct PdfStream {
 // can be seen from the file: there is an = where such a number was as expected.
 struct Pdf {
   Bytes frame;
-  std::vector<PdfStream> streams;
+  Array<PdfStream> streams;
 };
 
 /// Streams that cannot be unpacked stay in the frame.

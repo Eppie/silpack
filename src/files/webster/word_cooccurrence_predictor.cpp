@@ -18,7 +18,7 @@ void WordCooccurrencePredictor::next(std::uint8_t byte, const EntryState& state)
     if (i == 0) {
       active_.swap(byInitial_[c - 'a']);
     } else {
-      std::erase_if(active_, [&](const Candidate& candidate) {
+      eraseIf(active_, [&](const Candidate& candidate) {
         const auto& word = words_[candidate.id].spelling;
         return word.size() <= i || word[i] != static_cast<char>(c);
       });

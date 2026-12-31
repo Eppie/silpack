@@ -3,15 +3,15 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/value_history.h"
 
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
-#include "files/samba/samba_gif.h"
 #include "files/samba/pixel_neighbor_index.h"
+#include "files/samba/samba_gif.h"
 
 namespace silpack::samba {
 
@@ -41,7 +41,7 @@ class ScreenshotPixelCoder {
 
    private:
     static constexpr int kBits = 22;
-    std::vector<std::uint16_t> shades_ = std::vector<std::uint16_t>(std::size_t{1} << kBits);  // 0 is none
+    Array<std::uint16_t> shades_ = Array<std::uint16_t>(std::size_t{1} << kBits);  // 0 is none
   };
 
   void codePacking(GifPicture& picture);

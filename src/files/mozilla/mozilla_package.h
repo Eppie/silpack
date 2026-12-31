@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 // The Silesia file `mozilla` is a tar with the installed program: libraries, zip archives with
@@ -35,7 +35,7 @@ struct ZipMember {
   std::uint32_t hoursBehind = 0;  // of the local time, in which the zip also has the first one
   bool markedAsText = false;
   bool deflated = false;
-  std::vector<std::size_t> blockLengths;  // of the Deflate data, but the last one is left out
+  Array<std::size_t> blockLengths;  // of the Deflate data, but the last one is left out
 };
 
 // A file or a folder inside the tar.
@@ -45,16 +45,16 @@ struct TarEntry {
   std::uint32_t modified = 0;
   bool isFolder = false;
   bool isZip = false;  // then the contents are left empty
-  std::vector<ZipMember> members;
+  Array<ZipMember> members;
 };
 
 struct MozillaPackage {
-  std::vector<TarEntry> entries;
+  Array<TarEntry> entries;
   std::size_t zerosAtEnd = 0;
 
   /// All files of a kind, inside zips and outside, with similar ones next to each other.
   /// The order depends on nothing but the names.
-  std::vector<File*> filesOf(Kind kind);
+  Array<File*> filesOf(Kind kind);
 };
 
 /// Returns nothing if the input is anything but a tar with exactly the kind of headers that

@@ -42,8 +42,8 @@ int serialOf(const std::string& number) {
 
 // Some records list several disconnected parts in succession. Each has its
 // own trailing hydrogens and its own consecutive group of bonds.
-std::vector<Molecule> splitFragments(const Molecule& whole) {
-  std::vector<Molecule> pieces;
+Array<Molecule> splitFragments(const Molecule& whole) {
+  Array<Molecule> pieces;
   std::size_t nextBond = 0;
   const int size = static_cast<int>(whole.atoms.size());
   for (int start = 0; start < size;) {
@@ -71,9 +71,9 @@ std::vector<Molecule> splitFragments(const Molecule& whole) {
 
 // The charge field on an atom usually tells us its entry in the property
 // lines as well. Charge code 4 denotes a doublet radical.
-std::vector<PropertyLine> propertiesOf(const Molecule& molecule) {
+Array<PropertyLine> propertiesOf(const Molecule& molecule) {
   using Kind = PropertyLine::Kind;
-  std::vector<PropertyLine> lines;
+  Array<PropertyLine> lines;
   for (const auto kind : {Kind::kCharge, Kind::kRadical}) {
     for (std::size_t i = 0; i < molecule.atoms.size(); ++i) {
       const int code = molecule.atoms[i].charge;
@@ -139,7 +139,8 @@ void MoleculeCoder::codeCatalogNumbers(Molecule& molecule) {
   const int serial = serialOf(molecule.casNumber);
   const int kind = molecule.casNumber.empty() ? 0 : serial ? 1 : 2;
   const auto gap = std::int64_t{molecule.serial} - previous_.serial;
-  const int form = codeSmall(catalog_, kind, {0, static_cast<std::uint64_t>(gap), previous_.casNumber.empty()});
+  const int form =
+      codeSmall(catalog_, kind, {0, static_cast<std::uint64_t>(gap), previous_.casNumber.empty()});
   if (form == 1) {
     molecule.casNumber = registryNumber(registry_.code(coder_, serial));
   } else if (form == 0) {
@@ -161,8 +162,8 @@ HeavyAtomGraph MoleculeCoder::codeHeavyAtomGraph(Molecule& molecule) {
   HeavyAtomGraph whole;
   const int heavyAtoms = countHeavyAtoms(molecule);
   for (int i = 0; i < heavyAtoms; ++i) whole.addAtom(molecule.atoms[static_cast<std::size_t>(i)]);
-  std::vector<Bond> bonds;
-  std::vector<int> hydrogenParents;
+  Array<Bond> bonds;
+  Array<int> hydrogenParents;
   for (const Bond& bond : molecule.bonds) {
     if (bond.to >= heavyAtoms) {
       hydrogenParents.push_back(bond.from);
@@ -195,7 +196,7 @@ HeavyAtomGraph MoleculeCoder::codeHeavyAtomGraph(Molecule& molecule) {
 
 /// Adds atom `i` to `skeleton`, with its bonds to earlier atoms.
 void MoleculeCoder::codeAtom(HeavyAtomGraph& heavyGraph, const HeavyAtomGraph& whole, int i, int left) {
-  std::vector<HeavyAtomGraph::Neighbor> links;
+  Array<HeavyAtomGraph::Neighbor> links;
   if (i < whole.size()) {
     for (const auto& neighbor : whole.neighbors(i)) {
       if (neighbor.atom < i) links.push_back(neighbor);
@@ -313,7 +314,8 @@ void MoleculeCoder::codeAtom(HeavyAtomGraph& heavyGraph, const HeavyAtomGraph& w
              hashOf({back, full, u(left)}), hashOf({back, shortChain, remaining}),
              hashOf({remaining, kind(parent), back}), hashOf({u(left), kind(parent), kind(other)}),
              hashOf({elementOf(parent), kind(i - 1), kind(i - 2), remaining})});
-  if (atom.element <= kHydrogen || atom.element >= kElements) throw std::runtime_error("invalid NCI heavy atom");
+  if (atom.element <= kHydrogen || atom.element >= kElements)
+    throw std::runtime_error("invalid NCI heavy atom");
   heavyGraph.addAtom(atom);
   for (auto& link : links) {
     const std::uint64_t ends = hashOf({kind(link.atom), kind(i)});
@@ -338,8 +340,8 @@ void MoleculeCoder::codeAtom(HeavyAtomGraph& heavyGraph, const HeavyAtomGraph& w
 
 /// The skeleton says which bonds there are. This adds the order they are listed in, and
 /// which of its two atoms each one names first.
-void MoleculeCoder::codeBondList(const HeavyAtomGraph& heavyGraph, std::vector<Bond>& bonds) {
-  std::vector<Bond> left;  // in the usual order
+void MoleculeCoder::codeBondList(const HeavyAtomGraph& heavyGraph, Array<Bond>& bonds) {
+  Array<Bond> left;  // in the usual order
   for (int i = 0; i < heavyGraph.size(); ++i) {
     for (const auto& neighbor : heavyGraph.neighbors(i)) {
       if (neighbor.atom < i) left.push_back({neighbor.atom, i, neighbor.order});
@@ -368,9 +370,9 @@ void MoleculeCoder::codeBondList(const HeavyAtomGraph& heavyGraph, std::vector<B
 }
 
 /// `parents` has the atom that each hydrogen belongs to.
-void MoleculeCoder::codeHydrogens(const HeavyAtomGraph& heavyGraph, const std::vector<int>& parents,
+void MoleculeCoder::codeHydrogens(const HeavyAtomGraph& heavyGraph, const Array<int>& parents,
                                   Molecule& molecule) {
-  std::vector<int> counts(static_cast<std::size_t>(heavyGraph.size()));
+  Array<int> counts(static_cast<std::size_t>(heavyGraph.size()));
   for (const int parent : parents) ++counts[static_cast<std::size_t>(parent)];
 
   int total = 0;
@@ -438,7 +440,8 @@ void MoleculeCoder::codeAtoms(Molecule& molecule) {
 }
 
 void MoleculeCoder::codeBonds(Molecule& molecule) {
-  molecule.bonds.resize(count_.codeBounded(coder_, molecule.bonds.size(), kMaxCount, 2, molecule.atoms.size()));
+  molecule.bonds.resize(
+      count_.codeBounded(coder_, molecule.bonds.size(), kMaxCount, 2, molecule.atoms.size()));
   const int atoms = static_cast<int>(molecule.atoms.size());
   const auto element = [&](int i) { return u(molecule.atoms[static_cast<std::size_t>(i)].element); };
   Bond one;
@@ -488,12 +491,14 @@ void MoleculeCoder::codeProperties(Molecule& molecule) {
   // four-column numbers for each entry.
   constexpr std::size_t kLineBytes = 10;
   constexpr std::size_t kEntryBytes = 8;
-  molecule.properties.resize(property_.codeBounded(coder_, molecule.properties.size(), remaining_ / kLineBytes));
+  molecule.properties.resize(
+      property_.codeBounded(coder_, molecule.properties.size(), remaining_ / kLineBytes));
   remaining_ -= molecule.properties.size() * kLineBytes;
   for (PropertyLine& line : molecule.properties) {
     line.kind = static_cast<PropertyLine::Kind>(codeInt(static_cast<int>(line.kind), 1, 0));
     const auto limit = std::min(kMaxCount, remaining_ / kEntryBytes);
-    line.entries.resize(property_.codeBounded(coder_, line.entries.size(), limit, 2, u(static_cast<int>(line.kind))));
+    line.entries.resize(
+        property_.codeBounded(coder_, line.entries.size(), limit, 2, u(static_cast<int>(line.kind))));
     remaining_ -= line.entries.size() * kEntryBytes;
     int before = 0;
     for (auto& entry : line.entries) {

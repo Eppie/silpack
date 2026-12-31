@@ -4,7 +4,6 @@
 #include <bit>
 #include <new>
 #include <stdexcept>
-#include <vector>
 
 #if defined(__SSE2__)
 #include <emmintrin.h>
@@ -12,6 +11,7 @@
 #include <arm_neon.h>
 #endif
 
+#include "core/array.h"
 #include "core/model/stretch_squash.h"
 
 namespace silpack {
@@ -37,8 +37,8 @@ struct BitHistories {
     bool operator==(const State&) const = default;
   };
 
-  std::vector<State> states = {State{}};
-  std::vector<std::array<std::uint8_t, 2>> next;
+  Array<State> states = {State{}};
+  Array<std::array<std::uint8_t, 2>> next;
 
   BitHistories() {
     for (std::size_t i = 0; i < states.size(); ++i) {
@@ -86,8 +86,8 @@ constexpr auto kConfidenceOffset = [] {
 }();
 
 /// The nearest of kLogOddsLevels levels, by the top 12 bits of a counter's probability.
-const std::vector<std::uint8_t> kLogOddsLevelOf = [] {
-  std::vector<std::uint8_t> levels(1 << 12);
+const Array<std::uint8_t> kLogOddsLevelOf = [] {
+  Array<std::uint8_t> levels(1 << 12);
   constexpr float kCenter = kLogOddsLevels / 2;
   for (std::size_t i = 0; i < levels.size(); ++i) {
     const float x = stretch((static_cast<float>(i) + 0.5f) / 4096.0f) / kLogOddsSpacing;
@@ -236,8 +236,8 @@ struct ContextPredictor::SharedTable {
   std::size_t ways;
   ZeroedArray<Record> table;
   std::array<Slot, 18> singletons{};
-  std::vector<std::unique_ptr<Slot[]>> pages;
-  std::vector<std::uint32_t> vacant;
+  Array<std::unique_ptr<Slot[]>> pages;
+  Array<std::uint32_t> vacant;
   std::uint32_t used = 0;
   ZeroedArray<Slot> prefix_;  // what the predictor that made this one shared had learned before
 };

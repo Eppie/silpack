@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <span>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::xray {
 
@@ -78,8 +79,8 @@ class PixelHistory {
   std::ptrdiff_t stride_;
   std::ptrdiff_t x_ = 0;
   std::ptrdiff_t y_ = 0;
-  std::vector<float> pixels_;
-  std::vector<double> sums_;  // of the pixel and all to its left
+  Array<float> pixels_;
+  Array<double> sums_;  // of the pixel and all to its left
 };
 
 }  // namespace silpack::xray

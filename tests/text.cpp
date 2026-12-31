@@ -339,12 +339,11 @@ void roundTripText(Suite& suite) {
   const std::string book = paragraph + paragraph;
   suite.roundTrip("repeated paragraph", Bytes(book.begin(), book.end()));
   std::string books = "Project Gutenberg\r\n*END*\r\n";
-  for (int i = 0; i < 24; ++i)
-    books += "'Please don't stop--continue.'  Why?  Just a minute.  Yes.\r\n";
+  for (int i = 0; i < 24; ++i) books += "'Please don't stop--continue.'  Why?  Just a minute.  Yes.\r\n";
   books += "\r\nProject Gutenberg\r\n*END*\r\n";
   for (int i = 0; i < 36; ++i) books += "`Hello, friend!' I said. Hello - again.\r\n";
   const Bytes input(books.begin(), books.end());
-  std::vector<unsigned> styles;
+  silpack::Array<unsigned> styles;
   silpack::dickens::book::transform(input, false, [&](silpack::ByteView body) {
     styles.push_back(silpack::dickens::book::style(body));
     return styles.back();

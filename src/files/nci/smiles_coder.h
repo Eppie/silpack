@@ -6,8 +6,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
 #include "files/nci/heavy_atom_graph.h"
@@ -25,7 +25,7 @@ class SmilesCoder {
 
   /// Compressing: returns whether the walk could be coded. If not, the text is still to be
   /// coded in another way. Decompressing: fills in `smiles` or returns false.
-  bool code(const HeavyAtomGraph& heavyGraph, const std::vector<int>& hydrogens, std::string& smiles);
+  bool code(const HeavyAtomGraph& heavyGraph, const Array<int>& hydrogens, std::string& smiles);
 
  private:
   static constexpr std::size_t kStartContexts = 6;
@@ -42,19 +42,18 @@ class SmilesCoder {
 
   // How the atoms look: a hash of each and of everything up to some distance from it.
   static constexpr std::size_t kDistances = 4;
-  using Looks = std::vector<std::array<std::uint64_t, kDistances>>;
+  using Looks = Array<std::array<std::uint64_t, kDistances>>;
 
   /// Where the walk can start, or continue from `from`. Sorted, so that similar choices look
   /// the same, and with interchangeable atoms next to each other.
-  std::vector<Option> options(const HeavyAtomGraph& heavyGraph, int from,
-                              const std::vector<bool>& visited) const;
+  Array<Option> options(const HeavyAtomGraph& heavyGraph, int from, const Array<bool>& visited) const;
   /// The walk that gives `smiles`: atoms in the order of their first visit.
-  std::optional<std::vector<int>> findWalk(const HeavyAtomGraph& heavyGraph, std::string_view smiles) const;
-  std::string write(const HeavyAtomGraph& heavyGraph, const std::vector<int>& walk) const;
+  std::optional<Array<int>> findWalk(const HeavyAtomGraph& heavyGraph, std::string_view smiles) const;
+  std::string write(const HeavyAtomGraph& heavyGraph, const Array<int>& walk) const;
 
   /// Codes which option is taken. `next` is the atom, which only the compressor knows.
-  int codeStart(const std::vector<Option>& options, int next);
-  int codeTurn(const HeavyAtomGraph& heavyGraph, const std::vector<Option>& options, int from, int cameFrom,
+  int codeStart(const Array<Option>& options, int next);
+  int codeTurn(const HeavyAtomGraph& heavyGraph, const Array<Option>& options, int from, int cameFrom,
                int next);
 
   SymbolCoder& coder_;
@@ -63,7 +62,7 @@ class SmilesCoder {
   SymbolModel turn_{{.bits = 1, .contexts = kTurnContexts, .tableBits = 18}};
 
   // Of the molecule at hand:
-  std::vector<std::string> names_;  // each atom as SMILES writes it
+  Array<std::string> names_;  // each atom as SMILES writes it
   Looks looks_;
 };
 

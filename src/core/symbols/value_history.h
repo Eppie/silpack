@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/memory.h"
 #include "core/model/prefix_probability_tree.h"
 
@@ -44,11 +44,11 @@ class ValueHistory {
   std::uint32_t time_ = 0;
   std::array<std::uint32_t, 256> last_{};
   AlignedVector<Entry> memory_;
-  std::vector<Entry*> current_;
-  std::vector<Weight> weights_;
-  std::vector<Term> terms_;
+  Array<Entry*> current_;
+  Array<Weight> weights_;
+  Array<Term> terms_;
   std::size_t active_ = 0;
-  std::vector<float> probabilities_;
+  Array<float> probabilities_;
   PrefixProbabilityTree tree_;  // of them
 };
 

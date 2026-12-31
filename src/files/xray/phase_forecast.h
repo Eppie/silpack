@@ -2,7 +2,8 @@
 
 #include <array>
 #include <cstddef>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::xray {
 
@@ -13,22 +14,22 @@ class PhaseForecast {
   explicit PhaseForecast(std::size_t phases);
 
   /// Takes the likelihoods for one more row.
-  void add(std::vector<float> row);
+  void add(Array<float> row);
 
   /// For each phase, the logarithm of how many times as likely it now is in the next row.
-  const std::vector<float>& next() const { return next_; }
+  const Array<float>& next() const { return next_; }
 
  private:
   struct Lag {
     std::size_t rows;
-    std::vector<float> moves;  // how often the phase moved this far in as many rows
+    Array<float> moves;  // how often the phase moved this far in as many rows
   };
 
   void learnPhaseShifts(Lag& lag) const;
 
-  std::vector<std::vector<float>> rows_;
+  Array<Array<float>> rows_;
   std::array<Lag, 2> lags_;
-  std::vector<float> next_;
+  Array<float> next_;
 };
 
 }  // namespace silpack::xray

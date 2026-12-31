@@ -7,8 +7,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack::samba {
@@ -129,8 +129,8 @@ class Manuals {
       View name;
       std::size_t count;
     };
-    std::vector<List> lists;
-    std::vector<int> items;
+    Array<List> lists;
+    Array<int> items;
     View url;
     bool text = false, startLine = true, raw = false, closing = false, afterLink = false;
     bool heading = false, subsection = false, synopsis = false, optional = false, afterList = false;

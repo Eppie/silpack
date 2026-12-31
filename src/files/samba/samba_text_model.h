@@ -6,8 +6,8 @@
 #include <optional>
 #include <string_view>
 #include <utility>
-#include <vector>
 
+#include "core/array.h"
 #include "core/file_model.h"
 #include "core/text/text_state.h"
 #include "files/samba/name_forecast.h"
@@ -17,7 +17,7 @@ namespace silpack::samba {
 // What the shared model gets to know about the text in `samba`.
 class SambaTextModel final : public FileModel {
  public:
-  SambaTextModel(const History& history, std::vector<text::Section> sections)
+  SambaTextModel(const History& history, Array<text::Section> sections)
       : FileModel(history), state_(history, std::move(sections), text::TextState::IdentifierMatch::kEnabled) {
     // Only the main stream contains source files. Skip the lists of
     // filenames, code pages and the short chunks of metadata.
@@ -57,9 +57,9 @@ class SambaTextModel final : public FileModel {
     if (name.starts_with("letters, no case")) return 21;
     return tableBits();
   }
-  std::vector<Context> contexts() const override;
-  std::vector<MixerContext> firstLayerMixerContexts() const override;
-  std::vector<MixerContext> secondLayerMixerContexts() const override;
+  Array<Context> contexts() const override;
+  Array<MixerContext> firstLayerMixerContexts() const override;
+  Array<MixerContext> secondLayerMixerContexts() const override;
   std::uint64_t currentUnit() const override { return state_.code().current(); }
 
  private:

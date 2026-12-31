@@ -7,8 +7,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <iterator>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/adagrad.h"
 #include "core/model/stretch_squash.h"
 #include "core/symbols/field_coder.h"
@@ -424,8 +424,8 @@ class InstructionMatchModel {
   Number correct_ = 0, wrong_ = 0, changed_ = 0;
   bool compatible_ = true;
   Line current_;
-  std::vector<Line> history_ = std::vector<Line>(kHistory);
-  std::vector<Matches> table_ = std::vector<Matches>(1 << 19);
+  Array<Line> history_ = Array<Line>(kHistory);
+  Array<Matches> table_ = Array<Matches>(1 << 19);
   std::array<int, 8> reg_{};
   std::array<int, kFields> delta_{};
   static constexpr Number kHints = 24;

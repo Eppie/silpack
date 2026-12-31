@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <span>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "files/mozilla/field_scores.h"
 
@@ -63,7 +63,7 @@ class GotReferenceModel {
   std::span<const GotEntry> gotEntries_;
   std::unordered_map<std::uint32_t, std::uint32_t> slotOf_;  // by identity
   using Prefixes = std::array<bool, 512>;
-  std::vector<Prefixes> possible_;
+  Array<Prefixes> possible_;
   std::array<std::uint64_t, 4> situations_{};
   static constexpr std::size_t kCandidates = 96;
   struct SlotUse {
@@ -71,14 +71,14 @@ class GotReferenceModel {
     std::size_t latest = 0, count = 0;
     bool included = false;
   };
-  std::vector<SlotUse> slotUse_;
-  std::vector<std::size_t> recentSlots_;
-  std::vector<std::size_t> candidates_;
+  Array<SlotUse> slotUse_;
+  Array<std::size_t> recentSlots_;
+  Array<std::size_t> candidates_;
   FieldScores<kCandidates, 24> slotScores_;
   std::span<const float> slotProbabilities_;
   std::array<float, 256> slotForecast_{};
   std::array<std::uint32_t, 3> lastSlots_{};
-  std::vector<char> isUsed_;       // for each slot: whether the code has used it
+  Array<char> isUsed_;             // for each slot: whether the code has used it
   std::size_t lastFirstUse_ = 0;   // the slot that was used for the first time most recently
   std::size_t lastLocalSlot_ = 0;  // the same for those without a name
   std::uint32_t firstUses_ = 0;    // whether the latest ones were next to each other

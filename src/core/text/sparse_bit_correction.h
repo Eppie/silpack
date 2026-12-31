@@ -4,8 +4,8 @@
 #include <array>
 #include <cassert>
 #include <cmath>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/bit_predictor.h"
 #include "core/model/adagrad.h"
 #include "core/model/stretch_squash.h"
@@ -59,7 +59,7 @@ class SparseBitCorrection {
     unsigned slot;
     float scale;
   };
-  std::vector<AdaGradWeight<>> weights_;
+  Array<AdaGradWeight<>> weights_;
   std::array<Term, MaxTerms> terms_{};
   unsigned active_ = 0;
   float logOdds_ = 0, adjustment_ = 0, prediction_ = 0;

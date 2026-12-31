@@ -3,7 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::xray {
 
@@ -25,8 +26,8 @@ class Network {
   // How large the changes to a weight tend to be. Each weight changes by about the same amount.
   struct Weights {
     explicit Weights(std::size_t count, float startSquare) : values(count), squares(count, startSquare) {}
-    std::vector<float> values;
-    std::vector<float> squares;
+    Array<float> values;
+    Array<float> squares;
   };
 
   static void change(Weights& weights, std::size_t first, std::span<const float> gradient, float factor,
@@ -37,8 +38,8 @@ class Network {
   Weights direct_;    // from each input to the output
   Weights toHidden_;  // from each input to each hidden unit
   Weights toOutput_;  // from each hidden unit to the output
-  std::vector<float> units_;
-  std::vector<float> slopes_;  // how much each unit reacts to its sum
+  Array<float> units_;
+  Array<float> slopes_;  // how much each unit reacts to its sum
 };
 
 }  // namespace silpack::xray

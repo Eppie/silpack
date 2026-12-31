@@ -8,8 +8,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/stretch_squash.h"
 
 namespace silpack {
@@ -171,9 +171,9 @@ class ForecastCalibration {
     std::size_t index;
     float factor;
   };
-  std::vector<Opinion> opinions_;
-  std::vector<Weight> extra_;
-  std::vector<Term> terms_;
+  Array<Opinion> opinions_;
+  Array<Weight> extra_;
+  Array<Term> terms_;
   std::size_t role_ = 0, prefix_ = 0, last_ = 0, active_ = 0;
   float beforeRole_ = 0;
   void add(std::size_t index, float scale = 1.0f) {
@@ -183,8 +183,8 @@ class ForecastCalibration {
     correction_ += scale * weights_[key].value;
   }
 
-  std::vector<Weight> weights_;
-  std::vector<std::size_t> keys_;
+  Array<Weight> weights_;
+  Array<std::size_t> keys_;
   std::size_t used_ = 0, confidence_ = 0;
   float mass_ = 1, previous_ = 1;
   float original_ = 0.5f, sign_ = 1, strength_ = 0, correction_ = 0;

@@ -7,8 +7,8 @@
 #include <cstdint>
 #include <span>
 #include <string>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/hash.h"
 #include "files/webster/entry_state.h"
@@ -102,7 +102,7 @@ class Lexicon {
     if (terminal.role == kForms || terminal.end[category] > terminal.end[terminal.role])
       terminal.role = category;
   }
-  std::vector<Node> nodes_{1};
+  Array<Node> nodes_{1};
 };
 
 // Follow each word through the lexicon, starting with its first letter.
@@ -175,7 +175,7 @@ class LexiconForecast {
     }
   };
   Counts base_;
-  std::vector<Counts> hist_{65536};
+  Array<Counts> hist_{65536};
   Lexicon::Weights prior_{};
   std::array<std::size_t, 4> keys_{};
   std::size_t roles_ = 0;

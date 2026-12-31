@@ -118,8 +118,8 @@ std::optional<ZipMember> readMember(ByteView& input) {
 
 }  // namespace
 
-std::optional<std::vector<ZipMember>> unzip(ByteView input) {
-  std::vector<ZipMember> members;
+std::optional<Array<ZipMember>> unzip(ByteView input) {
+  Array<ZipMember> members;
   ByteView rest = input;
   const auto startsWith = [&](std::uint32_t magic) {
     return rest.size() >= kLocalHeaderSize && readLe32(rest, 0) == magic;
@@ -140,7 +140,7 @@ std::optional<std::vector<ZipMember>> unzip(ByteView input) {
   return members;
 }
 
-Bytes zip(const std::vector<ZipMember>& members) {
+Bytes zip(const Array<ZipMember>& members) {
   Bytes output;
   Bytes directory;
   for (const ZipMember& member : members) {

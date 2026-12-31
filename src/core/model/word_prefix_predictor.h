@@ -6,8 +6,8 @@
 #include <cstdint>
 #include <span>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/gru_predictor.h"
 
 namespace silpack {
@@ -92,7 +92,7 @@ class WordPrefixPredictor {
     std::uint32_t item;
   };
   struct Prefix {
-    std::vector<Continuation> known;
+    Array<Continuation> known;
     std::uint32_t other = 0;
   };
   static constexpr std::uint32_t kMaxItems = 1 << 20;
@@ -169,7 +169,7 @@ class WordPrefixPredictor {
   std::size_t outputHead_ = network_.addOutputHead(256);
   std::array<float, 256> probabilities_{};
   std::unordered_map<std::uint64_t, Prefix> prefixes_;
-  std::vector<std::uint32_t> items_;
+  Array<std::uint32_t> items_;
   Prefix* prefix_ = nullptr;
   std::uint32_t nextItem_ = 1;
   bool start_ = true;
@@ -177,7 +177,7 @@ class WordPrefixPredictor {
     std::uint64_t hash;
     std::uint8_t byte;
   };
-  std::vector<Addition> additions_;
+  Array<Addition> additions_;
   std::uint64_t hash_ = 0;
   std::size_t choices_ = 0;
   bool sharing_ = false;

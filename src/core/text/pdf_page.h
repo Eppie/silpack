@@ -6,8 +6,8 @@
 #include <map>
 #include <string>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack::text {
@@ -61,7 +61,7 @@ class PdfPage {
 
   struct Font {
     std::size_t first = 0;
-    std::vector<double> widths;
+    Array<double> widths;
   };
 
   std::string compactMove(std::string_view line) const;

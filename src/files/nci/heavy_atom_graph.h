@@ -1,8 +1,8 @@
 #pragma once
 
-#include <vector>
-
 #include "files/nci/molecule.h"
+
+#include "core/array.h"
 
 namespace silpack::nci {
 
@@ -29,7 +29,7 @@ class HeavyAtomGraph {
 
   int size() const { return static_cast<int>(atoms_.size()); }
   const Atom& atom(int i) const { return atoms_[static_cast<std::size_t>(i)]; }
-  const std::vector<Neighbor>& neighbors(int i) const { return neighbors_[static_cast<std::size_t>(i)]; }
+  const Array<Neighbor>& neighbors(int i) const { return neighbors_[static_cast<std::size_t>(i)]; }
   int degree(int i) const { return static_cast<int>(neighbors(i).size()); }
   /// The sum of the orders of an atom's bonds.
   int bondSum(int i) const;
@@ -38,8 +38,8 @@ class HeavyAtomGraph {
   int boundedBondDistance(int from, int to, int limit) const;
 
  private:
-  std::vector<Atom> atoms_;
-  std::vector<std::vector<Neighbor>> neighbors_;
+  Array<Atom> atoms_;
+  Array<Array<Neighbor>> neighbors_;
 };
 
 // Most molecules list their atoms and bonds in a regular way: hydrogens after all other
@@ -59,6 +59,6 @@ inline constexpr int kMaxHydrogens = 7;  // of an atom
 int countHeavyAtoms(const Molecule& molecule);
 
 /// The number of hydrogens on each of the other atoms of a regular molecule.
-std::vector<int> countHydrogens(const HeavyAtomGraph& heavyGraph, const Molecule& molecule);
+Array<int> countHydrogens(const HeavyAtomGraph& heavyGraph, const Molecule& molecule);
 
 }  // namespace silpack::nci

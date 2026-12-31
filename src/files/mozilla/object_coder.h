@@ -5,8 +5,8 @@
 #include <functional>
 #include <future>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/library.h"
@@ -24,7 +24,7 @@ bool isObject(ByteView contents);
 class ObjectCoder {
  public:
   /// Keeps a copy of the contents.
-  explicit ObjectCoder(const std::vector<File*>& files);
+  explicit ObjectCoder(const Array<File*>& files);
 
   /// Reads everything that is known from complete files. Only to compress, before any stage.
   void readLibraries();
@@ -52,7 +52,7 @@ class ObjectCoder {
   Bytes takeRest() const;
   void putRest(ByteView rest);
 
-  void moveTo(const std::vector<File*>& files);
+  void moveTo(const Array<File*>& files);
 
  private:
   struct Object {
@@ -62,9 +62,9 @@ class ObjectCoder {
 
   Bytes takeSections(const char* name) const;
   /// Returns the relocations of each file, in the order that they had before they were sorted.
-  std::vector<LinkOrder> findOrders() const;
+  Array<LinkOrder> findOrders() const;
 
-  std::vector<Object> objects_;
+  Array<Object> objects_;
 };
 
 }  // namespace silpack::mozilla

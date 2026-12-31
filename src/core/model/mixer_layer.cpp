@@ -37,7 +37,7 @@ std::size_t detailValue(Detail detail, const BitPosition& at) {
 
 }  // namespace
 
-MixerLayer::MixerLayer(std::vector<MixerContext> mixerContexts, std::size_t inputs, float initialWeight)
+MixerLayer::MixerLayer(Array<MixerContext> mixerContexts, std::size_t inputs, float initialWeight)
     : mixerContexts_(std::move(mixerContexts)),
       values_(mixerContexts_.size()),
       results_((mixerContexts_.size() + Mixer::kLanes - 1) / Mixer::kLanes * Mixer::kLanes) {
@@ -56,7 +56,7 @@ void MixerLayer::share(std::span<MixerLayer*> layers) {
 
 void MixerLayer::publish(std::size_t worker, std::size_t workers) {
   if (peers_.empty() || mixers_.empty()) return;
-  std::vector<float> mean(mixers_.front().inputs_);
+  Array<float> mean(mixers_.front().inputs_);
   for (std::size_t i = 0; i < mixers_.size(); ++i) {
     // Each worker owns a disjoint range of sets. Average only layers that have
     // trained that set since the last block: most words occur in just one section.
@@ -110,7 +110,8 @@ void MixerLayer::update(std::span<const float> inputs, int bit, float learningRa
                         MixerTraining training, Range some) {
   for (Mixer& mixer : std::span(mixers_).subspan(some.begin, some.end - some.begin)) {
     const auto trained = static_cast<float>(mixer.timesTrained());
-    const float slower = training.late + (1.0f - training.late) * training.halfway / (training.halfway + trained);
+    const float slower =
+        training.late + (1.0f - training.late) * training.halfway / (training.halfway + trained);
     const float rate = learningRate * slower * (1.0f + newSetBoost / (1.0f + trained / kNewSetFade));
     mixer.update(inputs, bit, rate, training.feedbackFraction, training.combined);
   }

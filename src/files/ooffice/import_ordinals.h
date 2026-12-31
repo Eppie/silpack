@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
 
@@ -55,7 +55,7 @@ class ImportOrdinals {
   std::uint32_t recent_ = 0;
   bool first_ = true;
   std::uint32_t last_ = 0, largest_ = 0;
-  std::vector<double> sums_, trend_;
-  std::vector<bool> used_;
+  Array<double> sums_, trend_;
+  Array<bool> used_;
 };
 }  // namespace silpack::ooffice

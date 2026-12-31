@@ -10,8 +10,8 @@
 #include <mutex>
 #include <thread>
 #include <utility>
-#include <vector>
 
+#include "core/array.h"
 #include "core/memory.h"
 #include "core/team.h"
 
@@ -57,7 +57,7 @@ class WorkerPool {
   std::mutex mutex_;  // for the failure
   std::size_t failedPart_ = 0;
   std::exception_ptr failure_;
-  std::vector<std::thread> threads_;
+  Array<std::thread> threads_;
 };
 
 // Independent parts can share a bounded set of threads. Nested loops own
@@ -88,8 +88,8 @@ template <typename Task>
 // waking the consumer. Index zero gives the producer's error precedence.
 template <typename Produce, typename Consume>
 void pipeline(std::size_t count, Produce produce, Consume consume) {
-  std::vector<std::promise<void>> signals(count);
-  std::vector<std::future<void>> ready;
+  Array<std::promise<void>> signals(count);
+  Array<std::future<void>> ready;
   ready.reserve(count);
   for (auto& signal : signals) ready.push_back(signal.get_future());
   runTogether(2, [&](std::size_t i) {

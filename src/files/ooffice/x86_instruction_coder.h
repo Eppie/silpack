@@ -5,22 +5,22 @@
 #include <memory>
 #include <span>
 #include <unordered_set>
-#include <vector>
 
+#include "core/array.h"
 #include "core/progress.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/ooffice/call_coder.h"
 #include "files/ooffice/code_forecaster.h"
 #include "files/ooffice/code_listing.h"
-#include "files/ooffice/x86_instruction_state.h"
 #include "files/ooffice/forward_branches.h"
 #include "files/ooffice/jump_coder.h"
+#include "files/ooffice/jump_table_coder.h"
 #include "files/ooffice/opcode_coder.h"
 #include "files/ooffice/operand_coder.h"
 #include "files/ooffice/pe_image.h"
 #include "files/ooffice/stack_analysis.h"
-#include "files/ooffice/jump_table_coder.h"
+#include "files/ooffice/x86_instruction_state.h"
 
 namespace silpack::ooffice {
 
@@ -48,7 +48,7 @@ class X86InstructionCoder {
   /// All addresses outside the code that it mentions.
   const std::unordered_set<std::uint32_t>& mentioned() const { return operands_.addressBook().mentioned(); }
   /// Where the code holds absolute addresses, in order.
-  const std::vector<std::uint32_t>& addresses() const { return addresses_; }
+  const Array<std::uint32_t>& addresses() const { return addresses_; }
 
  private:
   // A table that an instruction refers to.
@@ -128,12 +128,12 @@ class X86InstructionCoder {
   bool startsFunction_ = false;
   bool isWaitingForTable_ = false;         // whether the current instruction refers to one
   std::map<std::uint32_t, Table> tables_;  // ahead
-  std::vector<Table> tablesSomewhere_;     // ahead, but it is not known where
+  Array<Table> tablesSomewhere_;           // ahead, but it is not known where
   int lastCompared_ = -1;
   std::uint32_t lastCondition_ = 0;  // where the last conditional jump went
 
   CodeListing listing_;
-  std::vector<std::uint32_t> addresses_;
+  Array<std::uint32_t> addresses_;
 };
 
 }  // namespace silpack::ooffice

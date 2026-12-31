@@ -9,8 +9,8 @@
 #include <stdexcept>
 #include <string_view>
 #include <type_traits>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/context_mixing_predictor.h"
 #include "core/parallel.h"
 #include "core/progress.h"
@@ -60,7 +60,7 @@ struct Headings {
   };
   CommonWords common;
   Bytes spelling;
-  std::vector<Cursor> starts;
+  Array<Cursor> starts;
 };
 
 Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input, const CommonWords& common) {
@@ -124,7 +124,7 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input, cons
 template <bool encode>
 class Sections {
  public:
-  Sections(Bytes& text, std::vector<Bytes>& coded, const Headings& headings, progress::Stream& progress)
+  Sections(Bytes& text, Array<Bytes>& coded, const Headings& headings, progress::Stream& progress)
       : text_(text),
         coded_(coded),
         headings_(headings),
@@ -223,7 +223,8 @@ class Sections {
 
   void create(std::size_t i) {
     const auto origin = i == 0 ? 0 : prefix_ + (text_.size() - prefix_) * i / count_;
-    sections_[i] = std::make_unique<Section>(coded_[i], lexicon_, headings_.common, headings_.starts[i], origin);
+    sections_[i] =
+        std::make_unique<Section>(coded_[i], lexicon_, headings_.common, headings_.starts[i], origin);
     predictors_[i] = &sections_[i]->predictor;
     spelling_[i] = &sections_[i]->dictionary.spelling();
     lexical_[i] = &sections_[i]->dictionary.lexical();
@@ -274,16 +275,16 @@ class Sections {
   }
 
   Bytes& text_;
-  std::vector<Bytes>& coded_;
+  Array<Bytes>& coded_;
   const Headings& headings_;
   const Lexicon lexicon_;
   const std::size_t count_;
   const std::size_t prefix_;
   std::barrier<> gate_;
   std::atomic<bool> failed_ = false;
-  std::vector<std::unique_ptr<Section>> sections_;
-  std::vector<ContextMixingPredictor*> predictors_;
-  std::vector<GruPredictor*> spelling_, lexical_;
+  Array<std::unique_ptr<Section>> sections_;
+  Array<ContextMixingPredictor*> predictors_;
+  Array<GruPredictor*> spelling_, lexical_;
   progress::Stream& progress_;
 };
 
@@ -304,7 +305,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   SymbolEncoder coder(encoder);
   coder.codeEvenly(static_cast<std::uint32_t>(text.size()), kSizeBits);
   common.code(coder);
-  std::vector<Bytes> sections(partsFor(text.size()));
+  Array<Bytes> sections(partsFor(text.size()));
   progress::Stream progress(leaderWork(text.size()), text.size());
   const auto headings = codeHeadings(coder, text.size(), text, common);
   Sections<true>(text, sections, headings, progress).run();
@@ -322,7 +323,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   CommonWords common;
   common.code(coder);
   Bytes text(length);
-  std::vector<Bytes> sections(partsFor(text.size()));
+  Array<Bytes> sections(partsFor(text.size()));
   progress::Stream progress(leaderWork(text.size()), text.size());
   const auto headings = codeHeadings(coder, text.size(), {}, common);
   for (auto& section : sections) section = coder.readStream();

@@ -200,8 +200,8 @@ std::optional<Bytes> decodeLzw(ByteView packed, const Image& image, LzwTrace* tr
   struct Place {
     std::size_t start, length;
   };
-  std::vector<Place> places;
-  std::vector<std::uint32_t> lengths;
+  Array<Place> places;
+  Array<std::uint32_t> lengths;
   Bytes pixels;
   std::size_t phrases = 0, position = 0;
   std::uint32_t buffer = 0;

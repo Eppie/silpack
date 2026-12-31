@@ -1,0 +1,50 @@
+#include "suite.h"
+
+#include <cstdint>
+#include <memory>
+#include <stdexcept>
+
+#include "core/array.h"
+#include "core/memory.h"
+
+namespace tests {
+namespace {
+
+using silpack::Array;
+
+bool inserts() {
+  for (const bool reserve : {false, true}) {
+    Array<int> items{1, 2, 3, 4};
+    if (reserve) items.reserve(16);
+    items.insert(items.begin() + 2, items.begin() + 1, items.end());
+    if (items != Array<int>{1, 2, 2, 3, 4, 3, 4}) return false;
+    items.assign(items.begin() + 2, items.begin() + 5);
+    if (items != Array<int>{2, 3, 4}) return false;
+  }
+  return true;
+}
+
+bool owners() {
+  Array<Array<std::unique_ptr<int>>> rows;
+  for (int i = 0; i < 40; ++i) rows.emplace_back().push_back(std::make_unique<int>(i));
+  rows.erase(rows.begin() + 1, rows.begin() + 39);
+  if (rows.size() != 2 || *rows.front().front() != 0 || *rows.back().front() != 39) return false;
+  silpack::AlignedVector<float> floats(16);
+  floats.resize(1024);
+  if (reinterpret_cast<std::uintptr_t>(floats.data()) % silpack::kCacheLine) return false;
+  try {
+    floats.reserve(floats.max_size() + 1);
+  } catch (const std::length_error&) {
+    return floats.size() == 1024 && floats.back() == 0;
+  }
+  return false;
+}
+
+}  // namespace
+
+void testContainers(Suite& suite) {
+  suite.check(inserts(), "overlapping array inserts and assignment");
+  suite.check(owners(), "array ownership, alignment and size limits");
+}
+
+}  // namespace tests

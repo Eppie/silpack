@@ -4,8 +4,8 @@
 #include <cstdint>
 #include <optional>
 #include <string>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack::mozilla {
@@ -23,7 +23,7 @@ struct TypeLibrary {
   struct Method {
     std::uint8_t flags = 0;
     std::string name;
-    std::vector<Parameter> parameters;  // the last one is the result
+    Array<Parameter> parameters;  // the last one is the result
   };
   struct Constant {
     std::string name;
@@ -35,12 +35,12 @@ struct TypeLibrary {
     std::string name;
     bool isDescribed = false;  // if not, it is only mentioned, and the following is left empty
     std::uint16_t parent = 0;
-    std::vector<Method> methods;
-    std::vector<Constant> constants;
+    Array<Method> methods;
+    Array<Constant> constants;
     std::uint8_t flags = 0;
   };
 
-  std::vector<Interface> interfaces;
+  Array<Interface> interfaces;
 };
 
 // Flags of methods and parameters.

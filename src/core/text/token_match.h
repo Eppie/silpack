@@ -5,8 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/hash.h"
 
@@ -122,8 +122,8 @@ class TokenMatch {
     }
   }
 
-  std::vector<std::array<std::uint32_t, kChoices>> slots_;
-  std::vector<Token> tokens_;
+  Array<std::array<std::uint32_t, kChoices>> slots_;
+  Array<Token> tokens_;
   std::uint64_t shape_ = 0;
   std::uint64_t name_ = 0;
   std::size_t start_ = 0;

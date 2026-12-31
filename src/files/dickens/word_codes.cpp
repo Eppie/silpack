@@ -7,8 +7,8 @@
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "files/dickens/word_classes.h"
 
 namespace silpack::dickens {
@@ -69,12 +69,12 @@ std::uint32_t boundary(std::uint8_t c, std::uint32_t pending) {
 Bytes encodeWords(ByteView text) {
   // The words, as numbers.
   std::unordered_map<std::string, std::uint32_t> numbers;
-  std::vector<std::string> keys;
+  Array<std::string> keys;
   // Reserve the low numbers for boundaries. A run of punctuation marks
   // contributes a single boundary, leaving adjacent words in a phrase together.
   constexpr std::uint32_t kBoundaries = 7;
-  std::vector<std::uint32_t> words;
-  std::vector<std::uint32_t> series;
+  Array<std::uint32_t> words;
+  Array<std::uint32_t> series;
   std::uint32_t pending = 0;
   for (std::size_t i = 0; i < text.size(); ++i) {
     if (!startsWord(text, i)) {
@@ -83,7 +83,8 @@ Bytes encodeWords(ByteView text) {
     }
     std::size_t end = i;
     while (end < text.size() && isLetter(text[end])) ++end;
-    std::string word(text.begin() + static_cast<std::ptrdiff_t>(i), text.begin() + static_cast<std::ptrdiff_t>(end));
+    std::string word(text.begin() + static_cast<std::ptrdiff_t>(i),
+                     text.begin() + static_cast<std::ptrdiff_t>(end));
     if (hasCapital(word)) word[0] = static_cast<char>(word[0] | 0x20);
     const auto [found, isNew] = numbers.try_emplace(word, static_cast<std::uint32_t>(keys.size()));
     if (isNew) keys.push_back(word);
@@ -93,14 +94,14 @@ Bytes encodeWords(ByteView text) {
     words.push_back(found->second);
     i = end - 1;
   }
-  const std::vector<std::uint8_t> classOf =
+  const Array<std::uint8_t> classOf =
       clusterWordsByExchange(series, keys.size() + kBoundaries, kClasses, kSingles);
 
   Bytes out;
   out.reserve(text.size());
   std::array<std::size_t, kClasses + kSingles> counts{};
-  std::vector<std::size_t> place(keys.size(), SIZE_MAX);  // in its class
-  std::size_t next = 0;                                   // in `words`
+  Array<std::size_t> place(keys.size(), SIZE_MAX);  // in its class
+  std::size_t next = 0;                             // in `words`
   for (std::size_t i = 0; i < text.size(); ++i) {
     const std::uint8_t c = text[i];
     if (!startsWord(text, i)) {
@@ -114,7 +115,8 @@ Bytes encodeWords(ByteView text) {
     const std::string& key = keys[number];
     const std::size_t cls = classOf[number + kBoundaries];
     if (place[number] == SIZE_MAX && cls != kLiteralClass && counts[cls] == kMaxMembers) {
-      out.insert(out.end(), text.begin() + static_cast<std::ptrdiff_t>(i), text.begin() + static_cast<std::ptrdiff_t>(end));
+      out.insert(out.end(), text.begin() + static_cast<std::ptrdiff_t>(i),
+                 text.begin() + static_cast<std::ptrdiff_t>(end));
     } else {
       if (key[0] != static_cast<char>(text[i])) out.push_back(kCapital);
       out.push_back(static_cast<std::uint8_t>(kCodeStart + cls));
@@ -135,7 +137,7 @@ Bytes decodeWords(ByteView coded, std::size_t maxSize) {
   Bytes out;
   out.reserve(std::min(coded.size(), maxSize));
   // Keep spellings in the input so references need no temporary copies.
-  std::array<std::vector<ByteView>, kClasses + kSingles> lexicon;
+  std::array<Array<ByteView>, kClasses + kSingles> lexicon;
   const auto take = [&] {
     if (coded.empty()) throw std::runtime_error("truncated Dickens word code");
     const auto byte = coded.front();

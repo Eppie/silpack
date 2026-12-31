@@ -68,7 +68,7 @@ std::optional<SambaGif> readGifFrame(ByteView input) { return read(input, true);
 Bytes packGif(const SambaGif& gif) {
   Bytes file;
   auto next = gif.frame.begin();
-  const auto addFrameUpTo = [&](std::vector<std::uint8_t>::const_iterator end) {
+  const auto addFrameUpTo = [&](Array<std::uint8_t>::const_iterator end) {
     file.insert(file.end(), next, end);
     next = end;
   };

@@ -6,8 +6,8 @@
 #include <memory>
 #include <stdexcept>
 #include <type_traits>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/context_mixing_predictor.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
@@ -80,7 +80,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   if (!matches(input)) return false;
   const Bytes text = withoutCarriageReturns(input);
   const Bytes unwrapped = unwrap(text);
-  std::vector<unsigned> styles;
+  Array<unsigned> styles;
   Bytes normalized = book::transform(unwrapped, false, [&](ByteView body) {
     styles.push_back(book::style(body));
     return styles.back();

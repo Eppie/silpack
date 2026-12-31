@@ -6,8 +6,8 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack::samba {
@@ -186,8 +186,8 @@ class Configure {
     return 0;
   }
 
-  std::vector<Line> lines_;
-  std::vector<Hunk> hunks_;
+  Array<Line> lines_;
+  Array<Hunk> hunks_;
 };
 
 }  // namespace silpack::samba

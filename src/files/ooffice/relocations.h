@@ -2,8 +2,8 @@
 
 #include <cstdint>
 #include <optional>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack::ooffice {
@@ -13,9 +13,9 @@ namespace silpack::ooffice {
 // the page. As the addresses can be told from other numbers, the table hardly needs to be stored.
 
 /// The places in the table, if writing them again gives the same table.
-std::optional<std::vector<std::uint32_t>> readRelocations(ByteView table);
+std::optional<Array<std::uint32_t>> readRelocations(ByteView table);
 
 /// `relocationRvas` must be sorted.
-Bytes writeRelocations(const std::vector<std::uint32_t>& relocationRvas);
+Bytes writeRelocations(const Array<std::uint32_t>& relocationRvas);
 
 }  // namespace silpack::ooffice

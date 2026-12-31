@@ -4,12 +4,12 @@
 #include <cstdint>
 #include <span>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/gru_predictor.h"
 #include "core/symbols/field_coder.h"
-#include "files/ooffice/x86_instruction_state.h"
 #include "files/ooffice/instruction_match_model.h"
+#include "files/ooffice/x86_instruction_state.h"
 
 namespace silpack::ooffice {
 
@@ -48,7 +48,7 @@ class CodeForecaster final : public SymbolForecaster {
                          .recurrentLearningRate = 0.0025f,
                          .outputLearningRate = 0.027f}};
   std::unordered_map<const FieldModel*, Field> fields_;
-  std::vector<std::uint32_t> tokens_;  // that the network has not seen yet
+  Array<std::uint32_t> tokens_;  // that the network has not seen yet
 };
 
 }  // namespace silpack::ooffice

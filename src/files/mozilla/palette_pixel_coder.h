@@ -6,8 +6,8 @@
 #include <map>
 #include <unordered_map>
 #include <utility>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/field_compatibility_model.h"
@@ -27,7 +27,7 @@ class PalettePixelCoder {
  private:
   void codePixels(GifFrame& frame);
 
-  using Colors = std::vector<std::uint32_t>;  // of a whole picture
+  using Colors = Array<std::uint32_t>;  // of a whole picture
 
   SymbolCoder& coder_;
   ContextMixingSymbolModel model_;

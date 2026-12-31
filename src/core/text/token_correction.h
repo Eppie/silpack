@@ -6,8 +6,8 @@
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/coding/bit_predictor.h"
 #include "core/model/stretch_squash.h"
@@ -78,8 +78,14 @@ class TokenCorrection {
         length = characters = 0;
         compound = false;
       }
-      const Key kind = lower(c) ? 1u : upper(c) ? 2u : digit(c) ? 3u : c == '_' ? 4u :
-                       c == ' ' ? 5u : c == '\t' ? 6u : c == '\n' ? 7u : 8u + c % 8u;
+      const Key kind = lower(c)    ? 1u
+                       : upper(c)  ? 2u
+                       : digit(c)  ? 3u
+                       : c == '_'  ? 4u
+                       : c == ' '  ? 5u
+                       : c == '\t' ? 6u
+                       : c == '\n' ? 7u
+                                   : 8u + c % 8u;
       if (kind != (runs & 15u)) runs = (runs << 4) | kind;
       style = (style << 4) | kind;
       last = c;
@@ -150,12 +156,20 @@ class TokenCorrection {
       vote = (yes - no) / (yes + no + 0.4f);
       sign = odds >= 0 ? 1.0f : -1.0f;
       const Key agree = vote * sign > 0 ? 1u : 0u;
-      keys = {0, 1 + confidence, 10 + role, 32 + depth, 48 + shift, 64 + prefix,
-              320 + role * 8 + confidence, 408 + role * 8 + shift, 500 + depth * 8 + confidence,
-              600 + role * 2 + agree, 640 + confidence * 2 + agree, 700 + prefix};
+      keys = {0,
+              1 + confidence,
+              10 + role,
+              32 + depth,
+              48 + shift,
+              64 + prefix,
+              320 + role * 8 + confidence,
+              408 + role * 8 + shift,
+              500 + depth * 8 + confidence,
+              600 + role * 2 + agree,
+              640 + confidence * 2 + agree,
+              700 + prefix};
       float amount = 0;
-      for (std::size_t i = 0; i < kFactors; ++i)
-        amount += weights[keys[i]].value * (i < 9 ? vote : sign);
+      for (std::size_t i = 0; i < kFactors; ++i) amount += weights[keys[i]].value * (i < 9 ? vote : sign);
       return amount;
     }
 
@@ -216,8 +230,7 @@ class TokenCorrection {
           const auto& then = tokens_[(at - j) % kTokens];
           const auto& now = tokens_[(next_ - j) % kTokens];
           if (then.shape > 4 || now.shape > 4 || then.spelling != source.spelling) continue;
-          if (then.spelling != now.spelling)
-            offers_[1][sizes_[1]++] = {now.start, now.length, weight, stop};
+          if (then.spelling != now.spelling) offers_[1][sizes_[1]++] = {now.start, now.length, weight, stop};
           break;
         }
       }
@@ -246,10 +259,12 @@ class TokenCorrection {
       }
     }
     const auto& s = state_;
-    const std::array<Key, kLists> ids = {
-        key(2, s.part, 0), key(33, s.separators, s.runs), key(46, s.style & 255, s.part),
-        key(47, s.style & 255, s.word), key(14, s.word, append(recent_, older_)),
-        key(39, s.part, s.file)};
+    const std::array<Key, kLists> ids = {key(2, s.part, 0),
+                                         key(33, s.separators, s.runs),
+                                         key(46, s.style & 255, s.part),
+                                         key(47, s.style & 255, s.word),
+                                         key(14, s.word, append(recent_, older_)),
+                                         key(39, s.part, s.file)};
     for (std::size_t j = 0; j < kLists; ++j) {
       auto& list = tables_[j * kSlots + (ids[j] >> 16)];
       if (list.id != ids[j]) {
@@ -315,9 +330,9 @@ class TokenCorrection {
   State state_;
   Key recent_ = 0, older_ = 0;
   std::size_t next_ = 0, fileStart_ = 0;
-  std::vector<List<Byte>> tables_;
-  std::vector<Token> tokens_;
-  std::vector<List<std::size_t>> patterns_;
+  Array<List<Byte>> tables_;
+  Array<Token> tokens_;
+  Array<List<std::size_t>> patterns_;
   std::array<List<Byte>*, kLists> lists_{};
   std::array<Signal, kLists + 2> signals_{};
   std::array<std::array<Offer, kOffers>, 2> offers_{};

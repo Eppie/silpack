@@ -3,8 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/field_model.h"
 #include "files/ooffice/machine.h"
 
@@ -45,15 +45,15 @@ class CodeHistory {
   struct Match {
     std::size_t minLength = 0;
     std::uint64_t CodeInstruction::* key = nullptr;  // what has to be the same
-    std::vector<std::uint32_t> lastSeen;  // by hash of minLength instructions: the position after them
-    std::size_t position = 0;             // of the expected instruction; 0 means no match
+    Array<std::uint32_t> lastSeen;  // by hash of minLength instructions: the position after them
+    std::size_t position = 0;       // of the expected instruction; 0 means no match
     int length = 0;
     int misses = 0;
   };
   void update(Match& match);
   std::size_t lengthLevel(std::size_t firstMatch) const;
 
-  std::vector<CodeInstruction> instructions_;
+  Array<CodeInstruction> instructions_;
   std::array<Match, kMatches> matches_;
 };
 

@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/gif/gif.h"
 #include "files/samba/screenshot.h"
@@ -35,13 +35,13 @@ struct GifPicture {
 
   std::uint32_t spareBytes = 0;   // zeros at the end of the packed pixels
   std::uint32_t blockSize = 255;  // of all blocks but the odd ones and the last
-  std::vector<OddBlock> oddBlocks;
-  std::vector<LzwException> exceptions;
+  Array<OddBlock> oddBlocks;
+  Array<LzwException> exceptions;
 };
 
 struct SambaGif {
   Bytes frame;  // the file without the packed pixels
-  std::vector<GifPicture> pictures;
+  Array<GifPicture> pictures;
 };
 
 /// Returns nothing if packGif() would not give the same file.

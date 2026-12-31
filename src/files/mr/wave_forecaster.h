@@ -2,8 +2,8 @@
 
 #include <array>
 #include <cstddef>
-#include <vector>
 
+#include "core/array.h"
 #include "files/mr/scanner.h"
 #include "files/mr/slice.h"
 
@@ -35,12 +35,12 @@ class WaveForecaster {
 
   void findWeights(std::size_t entry, float* weights, bool directional) const;
 
-  std::vector<Place> places_;  // of the neighbors, then the pixel itself
-  std::vector<std::ptrdiff_t> offsets_;
-  std::vector<float> weights_;
+  Array<Place> places_;  // of the neighbors, then the pixel itself
+  Array<std::ptrdiff_t> offsets_;
+  Array<float> weights_;
   std::ptrdiff_t stride_;
   // The coding thread builds these only for interpolation bins used in bright areas.
-  std::vector<std::vector<float>> directional_;
+  Array<Array<float>> directional_;
 };
 
 }  // namespace silpack::mr

@@ -3,8 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/file_model.h"
 #include "core/hash.h"
 #include "core/model/byte_network.h"
@@ -28,8 +28,8 @@ class BinaryModel final : public FileModel {
     return network_.probabilities();
   }
 
-  std::vector<Context> contexts() const override {
-    std::vector<Context> result;
+  Array<Context> contexts() const override {
+    Array<Context> result;
     for (const unsigned stride : {2u, 4u, 8u, 16u}) {
       const auto previous = [this, stride](unsigned count) -> std::uint64_t {
         const auto& bytes = history_.bytes();

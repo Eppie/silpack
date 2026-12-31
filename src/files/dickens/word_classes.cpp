@@ -22,15 +22,15 @@ double xlogx(double x) { return x > 0 ? x * std::log(x) : 0.0; }
 // Assign common prefixes to classes that follow the same words. One round
 // pairs leaves, the next pairs those pairs, and so on. Only the encoder
 // needs this order. The decoder learns the resulting codes on first use.
-void orderClasses(std::vector<std::uint8_t>& classes, const std::vector<double>& pairs,
-                  const std::vector<double>& counts, std::size_t first, std::size_t limit) {
+void orderClasses(Array<std::uint8_t>& classes, const Array<double>& pairs, const Array<double>& counts,
+                  std::size_t first, std::size_t limit) {
   if (limit - first < 2) return;
   struct Block {
-    std::vector<std::size_t> members;
-    std::vector<double> incoming;
+    Array<std::size_t> members;
+    Array<double> incoming;
     double total;
   };
-  std::vector<Block> blocks;
+  Array<Block> blocks;
   for (std::size_t i = first; i < limit; ++i) {
     Block b{{i}, {}, counts[i]};
     for (std::size_t j = 0; j < counts.size(); ++j) b.incoming.push_back(pairs[j * counts.size() + i]);
@@ -39,7 +39,7 @@ void orderClasses(std::vector<std::uint8_t>& classes, const std::vector<double>&
   const auto mergeCost = [](double a, double b) { return xlogx(a + b) - xlogx(a) - xlogx(b); };
   while (blocks.size() > 1) {
     // Price each merge by the increase in log loss per occurrence.
-    std::vector<std::tuple<double, std::size_t, std::size_t>> costs;
+    Array<std::tuple<double, std::size_t, std::size_t>> costs;
     for (std::size_t i = 0; i < blocks.size(); ++i) {
       for (std::size_t j = i + 1; j < blocks.size(); ++j) {
         const auto &x = blocks[i], &y = blocks[j];
@@ -49,8 +49,8 @@ void orderClasses(std::vector<std::uint8_t>& classes, const std::vector<double>&
       }
     }
     std::sort(costs.begin(), costs.end());
-    std::vector<Block> next;
-    std::vector<bool> paired(blocks.size());
+    Array<Block> next;
+    Array<bool> paired(blocks.size());
     for (const auto& [cost, i, j] : costs) {
       if (paired[i] || paired[j]) continue;
       paired[i] = paired[j] = true;
@@ -66,7 +66,7 @@ void orderClasses(std::vector<std::uint8_t>& classes, const std::vector<double>&
       if (!paired[i]) next.push_back(std::move(blocks[i]));
     blocks = std::move(next);
   }
-  std::vector<std::uint8_t> number(limit);
+  Array<std::uint8_t> number(limit);
   std::size_t position = first;
   for (auto i : blocks.front().members) number[i] = static_cast<std::uint8_t>(position++);
   for (auto& c : classes) {
@@ -79,19 +79,19 @@ void orderClasses(std::vector<std::uint8_t>& classes, const std::vector<double>&
 // This is the exchange algorithm: each word in turn moves to the class that makes the text
 // most likely, given how often each class follows each other class. Only the compressor runs
 // it, so it may use the math library.
-std::vector<std::uint8_t> clusterWordsByExchange(const std::vector<std::uint32_t>& words,
-                                                 std::size_t vocabulary, std::size_t classes,
-                                                 std::size_t singles) {
-  std::vector<double> counts(vocabulary);
+Array<std::uint8_t> clusterWordsByExchange(const Array<std::uint32_t>& words, std::size_t vocabulary,
+                                           std::size_t classes, std::size_t singles) {
+  Array<double> counts(vocabulary);
   for (const std::uint32_t w : words) ++counts[w];
-  std::vector<std::uint32_t> byCount(vocabulary);
+  Array<std::uint32_t> byCount(vocabulary);
   std::iota(byCount.begin(), byCount.end(), 0);
-  std::stable_sort(byCount.begin(), byCount.end(), [&](std::uint32_t a, std::uint32_t b) { return counts[a] > counts[b]; });
+  std::stable_sort(byCount.begin(), byCount.end(),
+                   [&](std::uint32_t a, std::uint32_t b) { return counts[a] > counts[b]; });
 
   const std::size_t all = classes + singles;
   const std::size_t fixed = std::min(kRare, classes - 1);
   const std::size_t learned = classes - fixed;
-  std::vector<std::uint8_t> classOf(vocabulary);
+  Array<std::uint8_t> classOf(vocabulary);
   for (std::size_t rank = 0; rank < vocabulary; ++rank) {
     const auto word = byCount[rank];
     const auto count = static_cast<std::size_t>(counts[word]);
@@ -105,11 +105,12 @@ std::vector<std::uint8_t> clusterWordsByExchange(const std::vector<std::uint32_t
   }
 
   // The neighbors of each word, with how often they follow or precede it.
-  std::vector<std::vector<std::pair<std::uint32_t, std::uint32_t>>> after(vocabulary), before(vocabulary);
+  Array<Array<std::pair<std::uint32_t, std::uint32_t>>> after(vocabulary), before(vocabulary);
   {
-    std::vector<std::pair<std::uint64_t, std::uint32_t>> pairs;
+    Array<std::pair<std::uint64_t, std::uint32_t>> pairs;
     pairs.reserve(words.size());
-    for (std::size_t i = 0; i + 1 < words.size(); ++i) pairs.push_back({std::uint64_t{words[i]} << 32 | words[i + 1], 0});
+    for (std::size_t i = 0; i + 1 < words.size(); ++i)
+      pairs.push_back({std::uint64_t{words[i]} << 32 | words[i + 1], 0});
     std::sort(pairs.begin(), pairs.end());
     for (std::size_t i = 0; i < pairs.size();) {
       std::size_t j = i;
@@ -123,22 +124,23 @@ std::vector<std::uint8_t> clusterWordsByExchange(const std::vector<std::uint32_t
     }
   }
 
-  std::vector<double> pairCounts(all * all), classCounts(all);
-  for (std::size_t i = 0; i + 1 < words.size(); ++i) ++pairCounts[classOf[words[i]] * all + classOf[words[i + 1]]];
+  Array<double> pairCounts(all * all), classCounts(all);
+  for (std::size_t i = 0; i + 1 < words.size(); ++i)
+    ++pairCounts[classOf[words[i]] * all + classOf[words[i + 1]]];
   for (std::size_t w = 0; w < vocabulary; ++w) classCounts[classOf[w]] += counts[w];
 
   // The exchange loop repeatedly asks for x log(x) at the same integer
   // counts. Keep a bounded table and evaluate larger counts directly.
-  std::vector<double> costs(std::min<std::size_t>(words.size(), 262144) + 1);
+  Array<double> costs(std::min<std::size_t>(words.size(), 262144) + 1);
   for (std::size_t i = 1; i < costs.size(); ++i) costs[i] = xlogx(static_cast<double>(i));
   const auto cost = [&](double count) {
     const auto index = static_cast<std::size_t>(count);
     return index < costs.size() ? costs[index] : xlogx(count);
   };
-  std::vector<std::size_t> neighbors;
-  std::vector<double> members(all);
+  Array<std::size_t> neighbors;
+  Array<double> members(all);
   for (auto group : classOf) ++members[group];
-  std::vector<double> toAfter(all), toBefore(all);
+  Array<double> toAfter(all), toBefore(all);
   for (int round = 0; round < kRounds; ++round) {
     for (std::size_t rank = singles; rank < vocabulary; ++rank) {
       const std::uint32_t w = byCount[rank];
@@ -170,8 +172,10 @@ std::vector<std::uint8_t> clusterWordsByExchange(const std::vector<std::uint32_t
         double gain = 0.0;
         for (const auto d : neighbors) {
           if (d == c) continue;
-          if (toAfter[d] > 0) gain += cost(pairCounts[c * all + d] + toAfter[d]) - cost(pairCounts[c * all + d]);
-          if (toBefore[d] > 0) gain += cost(pairCounts[d * all + c] + toBefore[d]) - cost(pairCounts[d * all + c]);
+          if (toAfter[d] > 0)
+            gain += cost(pairCounts[c * all + d] + toAfter[d]) - cost(pairCounts[c * all + d]);
+          if (toBefore[d] > 0)
+            gain += cost(pairCounts[d * all + c] + toBefore[d]) - cost(pairCounts[d * all + c]);
         }
         const double within = toAfter[c] + toBefore[c] + self;
         gain += cost(pairCounts[c * all + c] + within) - cost(pairCounts[c * all + c]);

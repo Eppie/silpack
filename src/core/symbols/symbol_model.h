@@ -3,12 +3,12 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/bit_predictor.h"
+#include "core/model/adaptive_probability_map.h"
 #include "core/model/context_predictor.h"
 #include "core/model/mixer.h"
-#include "core/model/adaptive_probability_map.h"
 
 namespace silpack {
 
@@ -42,20 +42,20 @@ class SymbolModel {
   void end();
 
   int bits_;
-  std::vector<ContextPredictor> contexts_;
-  std::vector<float> trust_;
-  std::vector<float> inputs_;
-  std::vector<Mixer> mixers_;
-  std::vector<float> results_;
+  Array<ContextPredictor> contexts_;
+  Array<float> trust_;
+  Array<float> inputs_;
+  Array<Mixer> mixers_;
+  Array<float> results_;
   Mixer lastMixer_;
   AdaptiveProbabilityMap apm_;
   float blend_ = 0.0f;
   float p_ = 0.5f;
 
   float learningRate_;
-  std::vector<std::size_t> guides_;  // reduced to small numbers
-  std::size_t known_ = 0;         // how many contexts have occurred before
-  std::uint32_t partial_ = 1;     // the bits of the symbol so far, after a leading 1
+  Array<std::size_t> guides_;  // reduced to small numbers
+  std::size_t known_ = 0;      // how many contexts have occurred before
+  std::uint32_t partial_ = 1;  // the bits of the symbol so far, after a leading 1
   int bitsSeen_ = 0;
 };
 

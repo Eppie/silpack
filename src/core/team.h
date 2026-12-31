@@ -5,7 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <thread>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack {
 
@@ -83,8 +84,8 @@ class Team {
   const void* work_ = nullptr;
   alignas(128) std::atomic<std::uint32_t> sleepers_{0};
   std::atomic<std::uint32_t> wakeups_{0};
-  std::vector<Member> members_;
-  std::vector<std::thread> threads_;
+  Array<Member> members_;
+  Array<std::thread> threads_;
 };
 
 /// How many threads can run at full speed. Processors that share a core count once, and those that

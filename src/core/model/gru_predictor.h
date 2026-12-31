@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/assistant.h"
 #include "core/memory.h"
 #include "core/team.h"
@@ -96,7 +96,7 @@ class GruPredictor {
 
   // Saved activations and output contributions for a single backward step.
   struct Step {
-    std::vector<std::uint32_t> tokens;
+    Array<std::uint32_t> tokens;
     AlignedVector<float> previousState;       // hidden state at the start of the step
     AlignedVector<float> updateGate;          // fraction assigned to the candidate
     AlignedVector<float> resetGate;           // fraction of the previous state used to form the candidate
@@ -121,27 +121,27 @@ class GruPredictor {
   void backpropagateStep(const Step& step, AlignedVector<float>& hiddenDelta, float* preactivationGradient);
   void updateAdamParameters(Parameters& parameters, std::size_t start, std::size_t count);
 
-  std::vector<std::uint8_t> sharedTokens_;
-  std::vector<std::uint8_t> sharedItems_;
+  Array<std::uint8_t> sharedTokens_;
+  Array<std::uint8_t> sharedItems_;
   std::size_t hiddenSize_;
   float recurrentLearningRate_;
   float outputLearningRate_;
   float tokenBeta1_;
-  std::vector<OutputHead> outputHeads_;
+  Array<OutputHead> outputHeads_;
   OutputHead candidateHead_;  // a row for each item number
-  std::vector<std::uint32_t> candidateIds_;
+  Array<std::uint32_t> candidateIds_;
   AlignedVector<float> candidateProbabilities_;
 
   // Each row packs the update gate, reset gate and candidate in that order.
   Parameters tokenWeights_;
   Parameters recurrentWeights_;
   Parameters biases_;
-  std::vector<std::uint32_t> activeTokenIds_;
+  Array<std::uint32_t> activeTokenIds_;
 
   AlignedVector<float> hiddenState_;  // persists across training windows
-  std::vector<Step> steps_;
+  Array<Step> steps_;
   std::size_t stepsMade_ = 0;  // since it last learned from them
-  std::vector<Step> finishedSteps_;
+  Array<Step> finishedSteps_;
   bool gradientsPending_ = false;  // or will have them once the assistant is done
   AlignedVector<float> preactivations_;
   AlignedVector<float> probabilities_;

@@ -3,8 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/candidate_scorer.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/field_model.h"
@@ -43,8 +43,8 @@ class JumpCoder {
   std::array<std::uint32_t, kNearest> nearest_{};
   static constexpr std::uint32_t kNowhere = 0x7777777;
   std::unordered_map<std::uint64_t, std::uint32_t> lastDistances_;
-  std::vector<std::uint32_t> candidates_;
-  std::vector<std::uint64_t> features_;
+  Array<std::uint32_t> candidates_;
+  Array<std::uint64_t> features_;
 };
 
 }  // namespace silpack::ooffice

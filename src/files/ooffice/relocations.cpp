@@ -15,8 +15,8 @@ std::uint32_t pageRvaOf(std::uint32_t place) { return place / kPageSize * kPageS
 
 }  // namespace
 
-std::optional<std::vector<std::uint32_t>> readRelocations(ByteView table) {
-  std::vector<std::uint32_t> relocationRvas;
+std::optional<Array<std::uint32_t>> readRelocations(ByteView table) {
+  Array<std::uint32_t> relocationRvas;
   for (std::size_t at = 0; at + kBlockHeaderSize <= table.size();) {
     const std::uint32_t pageRva = readLe32(table, at), size = readLe32(table, at + 4);
     if (size < kBlockHeaderSize || size > table.size() - at) return std::nullopt;
@@ -32,7 +32,7 @@ std::optional<std::vector<std::uint32_t>> readRelocations(ByteView table) {
   return relocationRvas;
 }
 
-Bytes writeRelocations(const std::vector<std::uint32_t>& relocationRvas) {
+Bytes writeRelocations(const Array<std::uint32_t>& relocationRvas) {
   Bytes table;
   for (auto first = relocationRvas.begin(); first != relocationRvas.end();) {
     const std::uint32_t pageRva = pageRvaOf(*first);

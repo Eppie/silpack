@@ -2,7 +2,8 @@
 
 #include <algorithm>
 #include <cstddef>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::mr {
 
@@ -19,7 +20,7 @@ class Slice {
 
  private:
   std::size_t stride_;
-  std::vector<float> values_;
+  Array<float> values_;
 };
 
 /// A pixel near another one.
@@ -29,9 +30,9 @@ struct Place {
 };
 
 /// The nearest `count` pixels that come before a pixel, nearest first.
-inline std::vector<Place> nearestPlaces(std::size_t count) {
+inline Array<Place> nearestPlaces(std::size_t count) {
   constexpr int kReach = static_cast<int>(Slice::kBorder);
-  std::vector<Place> places;
+  Array<Place> places;
   for (int up = 0; up <= kReach; ++up) {
     for (int right = -kReach; right <= (up == 0 ? -1 : kReach); ++right) places.push_back({up, right});
   }
@@ -43,9 +44,9 @@ inline std::vector<Place> nearestPlaces(std::size_t count) {
 }
 
 /// The same as offsets in memory, for an image that is `width` pixels wide.
-inline std::vector<std::ptrdiff_t> nearestBefore(std::size_t count, std::size_t width) {
+inline Array<std::ptrdiff_t> nearestBefore(std::size_t count, std::size_t width) {
   const auto stride = static_cast<std::ptrdiff_t>(width + 2 * Slice::kBorder);
-  std::vector<std::ptrdiff_t> offsets;
+  Array<std::ptrdiff_t> offsets;
   for (const auto [up, right] : nearestPlaces(count)) offsets.push_back(right - up * stride);
   return offsets;
 }

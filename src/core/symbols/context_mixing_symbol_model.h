@@ -5,15 +5,15 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/bit_predictor.h"
-#include "core/model/prefix_probability_tree.h"
-#include "core/model/context_predictor.h"
 #include "core/model/adaptive_bit_probability.h"
+#include "core/model/adaptive_probability_map.h"
+#include "core/model/context_predictor.h"
 #include "core/model/log_odds_correction.h"
 #include "core/model/mixer.h"
-#include "core/model/adaptive_probability_map.h"
+#include "core/model/prefix_probability_tree.h"
 
 namespace silpack {
 
@@ -35,12 +35,12 @@ class ContextMixingSymbolModel {
     std::size_t contexts = 1;  // how many come with every symbol
     std::size_t hints = 0;     // the same for hints
     /// For each mixer context, how many values it can have. The first ones should be the most telling.
-    std::vector<std::size_t> mixerContextSizes;
-    int tableBits = 20;            // room for the statistics of each context
-    std::size_t forecasts = 0;     // additional distributions over the possible values
-    bool correctForecast = false;  // add a learned correction based on the prefix and extra contexts
+    Array<std::size_t> mixerContextSizes;
+    int tableBits = 20;             // room for the statistics of each context
+    std::size_t forecasts = 0;      // additional distributions over the possible values
+    bool correctForecast = false;   // add a learned correction based on the prefix and extra contexts
     float feedbackFraction = 0.0f;  // fraction of the second layer's error for each first mixer
-    bool normalize = false;        // limit the step when several inputs are strong
+    bool normalize = false;         // limit the step when several inputs are strong
   };
 
   explicit ContextMixingSymbolModel(const Options& options);
@@ -84,23 +84,23 @@ class ContextMixingSymbolModel {
   std::size_t correctionTime() const;
 
   std::optional<LogOddsCorrection> correction_;
-  std::vector<std::uint64_t> clues_;
+  Array<std::uint64_t> clues_;
   float corrected_ = 0.5f;
 
   int bits_;
-  std::vector<ContextPredictor> contexts_;
-  std::vector<HintState> hints_;
-  std::vector<AdaptiveBitProbability> hintProbabilities_;  // by hint, group, and position
+  Array<ContextPredictor> contexts_;
+  Array<HintState> hints_;
+  Array<AdaptiveBitProbability> hintProbabilities_;  // by hint, group, and position
   AlignedVector<float> inputs_;
   AlignedVector<float> nextInputs_;  // those from the contexts are ready early
   std::span<const std::span<const float>> forecasts_;
-  std::vector<PrefixProbabilityTree> forecastTrees_;
+  Array<PrefixProbabilityTree> forecastTrees_;
 
-  std::vector<Mixer> mixers_;
-  std::vector<std::size_t> mixerContextIds_;
-  std::vector<float> results_;
-  std::vector<Mixer> mainMixers_;
-  std::vector<AdaptiveProbabilityMap> apms_;
+  Array<Mixer> mixers_;
+  Array<std::size_t> mixerContextIds_;
+  Array<float> results_;
+  Array<Mixer> mainMixers_;
+  Array<AdaptiveProbabilityMap> apms_;
   std::array<std::size_t, kApmCount> apmContexts_{};
   std::array<float, Mixer::kLanes> opinions_{};
   Mixer lastMixer_;

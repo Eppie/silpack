@@ -5,8 +5,8 @@
 #include <cmath>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/hash.h"
 #include "core/model/activation.h"
 #include "core/model/float32x4.h"
@@ -135,7 +135,7 @@ class FieldScores {
     }
   }
 
-  std::vector<Weight> weights_ = std::vector<Weight>(kGroups << kTableBits);
+  Array<Weight> weights_ = Array<Weight>(kGroups << kTableBits);
   // The last group can have places without a feature. All candidates have the same weight there.
   std::array<std::array<std::uint32_t, kGroups * kGroup>, count> indices_{};
   std::array<std::array<float, count>, kGroups> sums_{};

@@ -372,7 +372,7 @@ void SourceGrid::learn(Coordinate coordinate, int digit) {
   for (float& x : curve) x += kForgetCorrection;
 
   if (coordinate == Coordinate::kRightAscension) {
-    std::vector<float>& entry = zone_->entryRa;
+    Array<float>& entry = zone_->entryRa;
     for (std::size_t i = 0; i < kEntries; ++i) entry[i] *= fitOfEntry[shiftOfEntry_[i]];
     normalize(entry);
     drift(entry, kEntryDrift, false);

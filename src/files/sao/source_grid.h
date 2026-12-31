@@ -2,8 +2,8 @@
 
 #include <array>
 #include <cstddef>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/cdf_symbol_model.h"
 #include "files/sao/star.h"
 
@@ -49,7 +49,7 @@ class SourceGrid {
   static constexpr std::size_t kEntries = 1001;                 // for right ascension, in steps of 0.1
 
   using Offsets = std::array<float, kOffsets>;
-  using Years = std::vector<float>;
+  using Years = Array<float>;
 
   class DigitDistribution final : public DiscreteDistribution {
    public:
@@ -65,7 +65,7 @@ class SourceGrid {
   // The corrections within 10 degrees of declination.
   struct Zone {
     int hour = -1;  // the hour that the entries are for
-    std::vector<float> entryRa;
+    Array<float> entryRa;
     Offsets entryDec;
   };
 
@@ -76,11 +76,11 @@ class SourceGrid {
   };
 
   Offsets prior_{};
-  std::vector<Zone> zones_;
-  std::array<std::vector<Offsets>, 2> curves_;  // by coordinate, then half degree of declination
-  std::vector<Years> wideYears_;                // by 5 degrees of declination
-  std::vector<Years> years_;                    // by degree
-  std::array<std::vector<Spread>, 2> spreads_;  // by coordinate, then 10 degrees and kind
+  Array<Zone> zones_;
+  std::array<Array<Offsets>, 2> curves_;  // by coordinate, then half degree of declination
+  Array<Years> wideYears_;                // by 5 degrees of declination
+  Array<Years> years_;                    // by degree
+  std::array<Array<Spread>, 2> spreads_;  // by coordinate, then 10 degrees and kind
 
   // Of the star at hand:
   std::size_t kind_ = 0;

@@ -71,16 +71,15 @@ void quicksort(std::span<T> items, Key key) {
 /// How relocations move when they are sorted only depends on their symbols. So for any guess at the
 /// order before that, its symbols tell where each relocation came from. Guesses and results are
 /// numbers of relocations in `sorted`.
-std::vector<std::uint32_t> undoSort(std::span<const Relocation> sorted,
-                                    std::span<const std::uint32_t> guess) {
+Array<std::uint32_t> undoSort(std::span<const Relocation> sorted, std::span<const std::uint32_t> guess) {
   struct Item {
     std::uint32_t symbolIndex;
     std::uint32_t origin;
   };
-  std::vector<Item> items(guess.size());
+  Array<Item> items(guess.size());
   for (std::uint32_t i = 0; i < items.size(); ++i) items[i] = {sorted[guess[i]].symbolIndex, i};
   quicksort(std::span(items), [](const Item& item) { return item.symbolIndex; });
-  std::vector<std::uint32_t> order(items.size());
+  Array<std::uint32_t> order(items.size());
   for (std::uint32_t i = 0; i < items.size(); ++i) order[items[i].origin] = i;
   return order;
 }
@@ -105,7 +104,7 @@ class LinkOrderSearch {
   explicit LinkOrderSearch(std::span<const Relocation> sorted);
 
   /// Returns the numbers of the relocations in `sorted`, in the best order found.
-  std::vector<std::uint32_t> run(std::vector<std::uint32_t>& guess, LinkSections sections);
+  Array<std::uint32_t> run(Array<std::uint32_t>& guess, LinkSections sections);
 
  private:
   struct Item {
@@ -126,7 +125,7 @@ class LinkOrderSearch {
 
   void guessPositions();
   void findBorders();
-  std::vector<std::uint32_t> order() const;
+  Array<std::uint32_t> order() const;
   void arrange();
   /// How many relocations are in the right place after sorting.
   std::size_t score();
@@ -139,7 +138,7 @@ class LinkOrderSearch {
   std::uint32_t sectionOf(std::size_t other) const { return sorted_[others_[other].number].sectionNumber; }
   std::pair<std::size_t, std::size_t> layerScore(unsigned depth, bool keepRoot);
   void placeSmallData(std::uint32_t smallData);
-  void refine(std::vector<std::uint32_t>& guess, std::vector<std::uint32_t>& result, std::size_t descents,
+  void refine(Array<std::uint32_t>& guess, Array<std::uint32_t>& result, std::size_t descents,
               LinkSections sections);
   static constexpr std::size_t kStartupPlaces = 4;
   bool preferBoundaries_ = false;
@@ -147,20 +146,20 @@ class LinkOrderSearch {
   std::size_t random(std::size_t limit) { return random_() % limit; }
 
   std::span<const Relocation> sorted_;
-  std::vector<std::uint32_t> main_;
-  std::vector<Other> others_;  // by section and place
+  Array<std::uint32_t> main_;
+  Array<Other> others_;  // by section and place
   static constexpr std::size_t kNoRank = ~std::size_t{0};
-  std::vector<std::size_t> rank_;     // of each relocation in the main section, or kNoRank
-  std::vector<std::size_t> borders_;  // positions where an input file may begin
-  std::vector<char> startsChunk_;     // for each of the others: whether a file may begin with it
-  std::vector<Item> items_;
+  Array<std::size_t> rank_;     // of each relocation in the main section, or kNoRank
+  Array<std::size_t> borders_;  // positions where an input file may begin
+  Array<char> startsChunk_;     // for each of the others: whether a file may begin with it
+  Array<Item> items_;
   bool usesNeighbors_ = false;  // whether moves may go by the neighbors in `sorted`
   std::mt19937 random_{1};
 };
 
 LinkOrderSearch::LinkOrderSearch(std::span<const Relocation> sorted)
     : sorted_(sorted), items_(sorted.size()) {
-  std::vector<std::uint32_t> numbers(sorted.size());
+  Array<std::uint32_t> numbers(sorted.size());
   std::iota(numbers.begin(), numbers.end(), 0);
   std::ranges::stable_sort(numbers, {}, [&](std::uint32_t i) {
     return std::pair(sorted[i].sectionNumber, sorted[i].relocationAddress);
@@ -186,13 +185,13 @@ void LinkOrderSearch::guessPositions() {
     std::size_t position;
   };
   const auto part = [&](std::uint32_t number) { return sorted_[number].symbolIndex; };
-  std::map<std::uint32_t, std::vector<Pointer>> ascending;
+  std::map<std::uint32_t, Array<Pointer>> ascending;
   for (std::size_t i = 0; i < main_.size(); ++i)
     ascending[part(main_[i])].push_back({sorted_[main_[i]].value, i});
   for (auto& [symbolIndex, pointers] : ascending) {
     // Keeps the longest series that ascends.
-    std::vector<std::size_t> ends;
-    std::vector<std::size_t> previous(pointers.size());
+    Array<std::size_t> ends;
+    Array<std::size_t> previous(pointers.size());
     for (std::size_t i = 0; i < pointers.size(); ++i) {
       const auto end = std::ranges::upper_bound(ends, pointers[i].value, {},
                                                 [&](std::size_t e) { return pointers[e].value; });
@@ -203,7 +202,7 @@ void LinkOrderSearch::guessPositions() {
         *end = i;
       }
     }
-    std::vector<Pointer> kept;
+    Array<Pointer> kept;
     for (std::size_t i = ends.back();; i = previous[i]) {
       kept.push_back(pointers[i]);
       if (previous[i] == i) break;
@@ -244,11 +243,11 @@ void LinkOrderSearch::findBorders() {
   }
 }
 
-std::vector<std::uint32_t> LinkOrderSearch::order() const {
-  std::vector<std::size_t> numbers(others_.size());
+Array<std::uint32_t> LinkOrderSearch::order() const {
+  Array<std::size_t> numbers(others_.size());
   std::iota(numbers.begin(), numbers.end(), 0);
   std::ranges::stable_sort(numbers, {}, [&](std::size_t i) { return others_[i].position; });
-  std::vector<std::uint32_t> result;
+  Array<std::uint32_t> result;
   result.reserve(sorted_.size());
   std::size_t next = 0;
   for (const std::size_t i : numbers) {
@@ -391,12 +390,12 @@ void LinkOrderSearch::placeSmallData(std::uint32_t smallData) {
   }
 }
 
-void LinkOrderSearch::refine(std::vector<std::uint32_t>& guess, std::vector<std::uint32_t>& result,
-                             std::size_t descents, LinkSections sections) {
+void LinkOrderSearch::refine(Array<std::uint32_t>& guess, Array<std::uint32_t>& result, std::size_t descents,
+                             LinkSections sections) {
   // Start from the best previous order. Put the empty relocation first
   // and the startup routine's unwind pointers after the opening records.
   // The final permutation still corrects every exception to these guesses.
-  std::vector<std::size_t> before(sorted_.size());
+  Array<std::size_t> before(sorted_.size());
   std::size_t position = 0;
   for (const auto number : guess) {
     before[number] = position;
@@ -444,7 +443,7 @@ void LinkOrderSearch::refine(std::vector<std::uint32_t>& guess, std::vector<std:
   }
 }
 
-std::vector<std::uint32_t> LinkOrderSearch::run(std::vector<std::uint32_t>& guess, LinkSections sections) {
+Array<std::uint32_t> LinkOrderSearch::run(Array<std::uint32_t>& guess, LinkSections sections) {
   // Limits of the effort. The first one is in relocations to sort.
   constexpr std::size_t kMaxWork = 4'000'000'000;
   constexpr std::size_t kMaxFailures = 150'000;  // attempts since the best result
@@ -452,12 +451,12 @@ std::vector<std::uint32_t> LinkOrderSearch::run(std::vector<std::uint32_t>& gues
 
   findBorders();
   guessPositions();
-  std::vector<Other> start = others_;
-  std::vector<Other> best = others_;
+  Array<Other> start = others_;
+  Array<Other> best = others_;
   std::size_t bestScore = score();
   // Guesses need not be entirely right, as long as undoing the sort makes them so.
   guess = order();
-  std::vector<std::uint32_t> result = undoSort(sorted_, guess);
+  Array<std::uint32_t> result = undoSort(sorted_, guess);
   std::size_t descents = countDescents(sorted_, result);
   std::size_t attempts = 0;
   std::size_t lastSuccess = 0;
@@ -491,7 +490,7 @@ std::vector<std::uint32_t> LinkOrderSearch::run(std::vector<std::uint32_t>& gues
     bestScore = current;
     lastSuccess = attempts;
     best = others_;
-    std::vector<std::uint32_t> candidate = undoSort(sorted_, order());
+    Array<std::uint32_t> candidate = undoSort(sorted_, order());
     if (const std::size_t count = countDescents(sorted_, candidate); count < descents) {
       guess = order();
       descents = count;
@@ -513,10 +512,10 @@ void sortLikeLinker(std::span<Relocation> relocations) {
 
 LinkOrder findLinkOrder(std::span<const Relocation> sorted, LinkSections sections) {
   if (sorted.empty()) return {};
-  std::vector<std::uint32_t> guess;
+  Array<std::uint32_t> guess;
   const auto exact = LinkOrderSearch(sorted).run(guess, sections);
   LinkOrder result;
-  std::vector<std::uint32_t> index(sorted.size());
+  Array<std::uint32_t> index(sorted.size());
   result.records.reserve(sorted.size());
   for (const auto entry : guess) {
     index[entry] = static_cast<std::uint32_t>(result.records.size());

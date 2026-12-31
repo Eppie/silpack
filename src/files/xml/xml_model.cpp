@@ -4,8 +4,8 @@
 #include <optional>
 
 #include "core/contexts/english_contexts.h"
-#include "core/contexts/tar_contexts.h"
 #include "core/contexts/plain_text_contexts.h"
+#include "core/contexts/tar_contexts.h"
 #include "core/hash.h"
 #include "files/xml/contexts.h"
 
@@ -20,8 +20,8 @@ std::size_t toBits(std::uint64_t hash, int bits) { return hashOf({hash}) >> (64 
 
 }  // namespace
 
-std::vector<Context> XmlModel::contexts() const {
-  std::vector<Context> contexts;
+Array<Context> XmlModel::contexts() const {
+  Array<Context> contexts;
   bindContexts(xmlContexts(), document_, contexts);
   bindContexts(plainTextContexts(), document_.words(), contexts);
   bindContexts(wordContexts(), document_, contexts);
@@ -52,7 +52,7 @@ std::vector<Context> XmlModel::contexts() const {
   return contexts;
 }
 
-std::vector<MixerContext> XmlModel::firstLayerMixerContexts() const {
+Array<MixerContext> XmlModel::firstLayerMixerContexts() const {
   using Detail = MixerContext::Detail;
   return {
       {"matching letters", 64,
@@ -76,7 +76,7 @@ std::vector<MixerContext> XmlModel::firstLayerMixerContexts() const {
   };
 }
 
-std::vector<MixerContext> XmlModel::secondLayerMixerContexts() const {
+Array<MixerContext> XmlModel::secondLayerMixerContexts() const {
   return {
       {"text, tag or attribute", kParts, [this] { return part(); }, MixerContext::Detail::kBitsSoFar},
       {"open element", 256, [this] { return elementClass(); }},
@@ -179,7 +179,7 @@ void XmlModel::readWord(std::uint8_t byte) {
   }
 }
 
-std::vector<Context> XmlModel::apmContexts() const {
+Array<Context> XmlModel::apmContexts() const {
   const WordState& words = document_.words();
   return {
       {"word so far, word before", [&words] { return hashOf({words.current(), words.previous(1)}); }},

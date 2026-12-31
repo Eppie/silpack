@@ -8,8 +8,8 @@
 #include <cstddef>
 #include <future>
 #include <thread>
-#include <vector>
 
+#include "core/array.h"
 #include "core/assistant.h"
 #include "core/parallel.h"
 #include "core/team.h"
@@ -114,7 +114,7 @@ bool backgroundTask() {
 bool smallPieces() {
   for (std::size_t size = 1; size <= 5; ++size) {
     silpack::Team team(size);
-    std::vector<unsigned> seen(1000);
+    silpack::Array<unsigned> seen(1000);
     for (unsigned round = 1; round <= 3000; ++round) {
       if (round % 1000 == 0) std::this_thread::sleep_for(std::chrono::milliseconds(5));
       // As if it took longer and longer, so that more and more members take

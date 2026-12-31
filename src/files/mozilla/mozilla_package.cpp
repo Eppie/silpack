@@ -16,13 +16,7 @@ namespace silpack::mozilla {
 namespace {
 
 // The offsets of the fields in a tar header.
-enum Offset : std::size_t {
-  kMode = 100,
-  kUser = 108,
-  kSize = 124,
-  kModified = 136,
-  kType = 156
-};
+enum Offset : std::size_t { kMode = 100, kUser = 108, kSize = 124, kModified = 136, kType = 156 };
 constexpr std::string_view kUserFields = std::string_view("  2600 \0     0 \0", 16);
 constexpr std::size_t kMagicOffset = 257;
 constexpr std::string_view kMagicFields = std::string_view("ustar  \0pcs\0", 12);
@@ -88,8 +82,8 @@ void File::setContents(ByteView bytes) {
   contents.assign(bytes.begin(), bytes.end());
 }
 
-std::vector<File*> MozillaPackage::filesOf(Kind kind) {
-  std::vector<File*> files;
+Array<File*> MozillaPackage::filesOf(Kind kind) {
+  Array<File*> files;
   const auto add = [&](File& file) {
     if (file.kind == kind) files.push_back(&file);
   };

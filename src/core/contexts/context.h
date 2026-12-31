@@ -5,7 +5,8 @@
 #include <optional>
 #include <span>
 #include <string_view>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack {
 
@@ -31,8 +32,7 @@ struct ContextOf {
 
 /// Ties contexts to `input`, which must outlive them, and adds them to `contexts`.
 template <typename Input>
-void bindContexts(std::span<const ContextOf<Input>> unbound, const Input& input,
-                  std::vector<Context>& contexts) {
+void bindContexts(std::span<const ContextOf<Input>> unbound, const Input& input, Array<Context>& contexts) {
   for (const auto& context : unbound) {
     contexts.push_back(
         {context.name, [&input, value = context.value] { return value(input); }, context.ignoresCase});

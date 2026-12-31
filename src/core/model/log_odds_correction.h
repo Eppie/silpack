@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/memory.h"
 #include "core/model/float32x16.h"
 #include "core/team.h"
@@ -55,7 +55,7 @@ class LogOddsCorrection {
   int tableBits_;
   float rate_;
   std::size_t groups_ = 0;
-  std::vector<Group> all_;
+  Array<Group> all_;
 };
 
 }  // namespace silpack

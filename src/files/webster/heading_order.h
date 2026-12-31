@@ -3,8 +3,8 @@
 #include <array>
 #include <cmath>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/bit_predictor.h"
 #include "core/model/adagrad.h"
 #include "core/model/stretch_squash.h"
@@ -21,7 +21,7 @@ class HeadingOrder {
     unsigned id = 0, total = 0, unique = 0;
     std::array<std::uint16_t, 27> freq{};
   };
-  std::vector<Counts> counts_{1u << 18};
+  Array<Counts> counts_{1u << 18};
   std::array<Counts*, 7> recent_{};
   struct Dist {
     float all = 0, sorted = 0, move = 0, hazard = 0, copy = 0, permitted = 0;

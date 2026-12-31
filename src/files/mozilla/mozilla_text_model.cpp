@@ -22,8 +22,8 @@ TextKind kindOf(std::string_view extension) {
 
 }  // namespace
 
-std::vector<text::Section> MozillaTextModel::sections(const std::vector<File*>& files) {
-  std::vector<text::Section> result;
+Array<text::Section> MozillaTextModel::sections(const Array<File*>& files) {
+  Array<text::Section> result;
   std::size_t end = 0;
   for (const File* file : files) {
     end += file->contents.size();
@@ -32,7 +32,7 @@ std::vector<text::Section> MozillaTextModel::sections(const std::vector<File*>& 
   return result;
 }
 
-MozillaTextModel::MozillaTextModel(const History& history, const std::vector<File*>& files)
+MozillaTextModel::MozillaTextModel(const History& history, const Array<File*>& files)
     : FileModel(history), state_(history, sections(files), text::TextState::IdentifierMatch::kEnabled) {}
 
 std::size_t MozillaTextModel::setting() const {
@@ -87,7 +87,7 @@ void MozillaTextModel::next(std::uint8_t byte) {
   spelling_.begin(clues, bytes_.probabilities());
 }
 
-std::vector<Context> MozillaTextModel::contexts() const {
+Array<Context> MozillaTextModel::contexts() const {
   auto contexts = text::structuredTextContexts(state_);
   bindContexts(plainTextContexts().subspan(8), state_.words(), contexts);
   const auto& code = state_.code();
@@ -103,7 +103,7 @@ std::vector<Context> MozillaTextModel::contexts() const {
   return contexts;
 }
 
-std::vector<Context> MozillaTextModel::apmContexts() const {
+Array<Context> MozillaTextModel::apmContexts() const {
   const auto& code = state_.code();
   return {
       {"token, setting", [&] { return hashOf({code.current(), setting()}); }},
@@ -112,7 +112,7 @@ std::vector<Context> MozillaTextModel::apmContexts() const {
   };
 }
 
-std::vector<MixerContext> MozillaTextModel::firstLayerMixerContexts() const {
+Array<MixerContext> MozillaTextModel::firstLayerMixerContexts() const {
   const auto& code = state_.code();
   return {
       {"setting, length of token", 9 * 16,
@@ -129,7 +129,7 @@ std::vector<MixerContext> MozillaTextModel::firstLayerMixerContexts() const {
   };
 }
 
-std::vector<MixerContext> MozillaTextModel::secondLayerMixerContexts() const {
+Array<MixerContext> MozillaTextModel::secondLayerMixerContexts() const {
   const auto& code = state_.code();
   return {
       {"setting", 9, [&] { return setting(); }, MixerContext::Detail::kBitsSoFar},

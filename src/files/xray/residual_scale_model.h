@@ -2,8 +2,8 @@
 
 #include <array>
 #include <cstddef>
-#include <vector>
 
+#include "core/array.h"
 #include "files/xray/local_average.h"
 
 namespace silpack::xray {
@@ -37,7 +37,7 @@ class ResidualScaleModel {
 
   std::array<LocalAverage, 4> squares_;    // of the errors
   std::array<LocalAverage, 4> surprises_;  // of the errors relative to the spread, squared
-  std::vector<Level> levels_;              // squares by brightness
+  Array<Level> levels_;                    // squares by brightness
 
   Features weights_{};
   std::array<Features, kFeatures> products_{};  // of the features so far

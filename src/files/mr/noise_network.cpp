@@ -36,7 +36,7 @@ constexpr std::size_t kTiles = 9;  // for each lesson
 constexpr std::size_t kTileSide = 16;
 constexpr std::size_t kTilePixels = kTileSide * kTileSide;
 constexpr std::size_t kPartPixels = kTileSide;  // that a thread does at once
-constexpr std::size_t kScans = 6;  // to pick tiles from
+constexpr std::size_t kScans = 6;               // to pick tiles from
 constexpr std::size_t kLessonsPerScan = 32;
 constexpr float kRate = 0.0015f;
 constexpr float kLastRate = 0.000001f;
@@ -128,10 +128,10 @@ struct NoiseNetwork::Tile {
   std::size_t top = 0, left = 0;
 
   AlignedVector<float> pixels = AlignedVector<float>(kTilePixels * kInputs);
-  std::vector<Grid> states;  // after each step
+  Array<Grid> states;  // after each step
   AlignedVector<float> summaries = AlignedVector<float>(kTilePixels * kState);
   // By layer: the slopes of the activations, and how the cost changes with what goes into them.
-  std::vector<AlignedVector<float>> bends, slopes;
+  Array<AlignedVector<float>> bends, slopes;
   AlignedVector<float> stateSlopes = AlignedVector<float>(kTilePixels * kState);
 };
 
@@ -161,10 +161,10 @@ NoiseNetwork::NoiseNetwork(const Placement& placement, std::size_t width, std::s
 
 void NoiseNetwork::practice(const Placement& placement, std::size_t slices, std::size_t lessons) {
   const Scanner scanner(placement, SimulatedScan::kSide, SimulatedScan::kSide, slices);
-  const std::vector<std::ptrdiff_t> offsets = nearestBefore(kPixels, SimulatedScan::kSide);
+  const Array<std::ptrdiff_t> offsets = nearestBefore(kPixels, SimulatedScan::kSide);
   WorkerPool workers(fastProcessors());  // any number gives the same result
-  std::vector<SimulatedScan> scans(kScans);
-  std::vector<Tile> tiles(kTiles, Tile(layers_));
+  Array<SimulatedScan> scans(kScans);
+  Array<Tile> tiles(kTiles, Tile(layers_));
   AdamWTrainer::Gradients gradients = AdamWTrainer::makeGradients(layers_);
   AdamWTrainer trainer;
   progress::Stream stage(lessons, "training a noise model");
@@ -226,7 +226,7 @@ void NoiseNetwork::study(std::span<Tile> tiles, std::span<const std::ptrdiff_t> 
     std::size_t layer, neighbor;
     Range blocks;
   };
-  std::vector<Piece> pieces;
+  Array<Piece> pieces;
   for (std::size_t layer = 0; layer < layers_.size(); ++layer) {
     const std::size_t neighbors = layer > 0 && layer < kSummary ? kNeighbors.size() : 1;
     const std::size_t blocks = layers_[layer].blocks();

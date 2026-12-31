@@ -5,8 +5,8 @@
 #include <span>
 #include <string>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "files/reymont/roman_font.h"
 #include "files/reymont/text_line.h"
 
@@ -53,7 +53,7 @@ struct LineSource {
     bool followsSpace;
     bool followsCapital;  // before the space, if there is one
   };
-  std::vector<Item> items;
+  Array<Item> items;
 
   /// From text with real spaces. A word that is split gets a hyphen.
   LineSource(std::string_view text, bool isHyphenated);

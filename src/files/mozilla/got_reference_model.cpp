@@ -170,7 +170,7 @@ std::size_t GotReferenceModel::remember(const Load& load, uint32_t id) {
     use.reg = load.reg;
     ++use.count;
     use.latest = load.index;
-    if (use.count > 1) std::erase(recentSlots_, slot);
+    if (use.count > 1) eraseIf(recentSlots_, [slot](auto item) { return item == slot; });
     recentSlots_.insert(recentSlots_.begin(), slot);
     if (recentSlots_.size() > kCandidates) recentSlots_.pop_back();
   }

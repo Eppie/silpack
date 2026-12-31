@@ -10,7 +10,7 @@ bool isLetter(std::uint8_t byte) { return (byte | 0x20) >= 'a' && (byte | 0x20) 
 
 }  // namespace
 
-TextState::TextState(const History& history, std::vector<Section> sections, IdentifierMatch match)
+TextState::TextState(const History& history, Array<Section> sections, IdentifierMatch match)
     : history_(history), sections_(std::move(sections)), identifierMatch_(match) {
   if (!sections_.empty()) kind_ = sections_[0].kind;
 }
@@ -18,14 +18,16 @@ TextState::TextState(const History& history, std::vector<Section> sections, Iden
 void TextState::next(std::uint8_t byte) {
   const bool wasText = isText();
   code_.next(history_.bytes());
-  if (identifierMatch_ == IdentifierMatch::kEnabled && (kind_ == TextKind::kCode || kind_ == TextKind::kScript))
+  if (identifierMatch_ == IdentifierMatch::kEnabled &&
+      (kind_ == TextKind::kCode || kind_ == TextKind::kScript))
     tokenMatch_.next(history_.bytes());
   if (kind_ == TextKind::kMarkup) markup_.next(byte);
   if (kind_ == TextKind::kPdfPage) page_.next(byte);
   words_.next(isText(), byte);
   feedLetters(byte, wasText);
   linesBefore_ += byte == '\n';
-  while (section_ + 1 < sections_.size() && history_.bytes().size() >= sections_[section_].end) enterSection();
+  while (section_ + 1 < sections_.size() && history_.bytes().size() >= sections_[section_].end)
+    enterSection();
 }
 
 void TextState::enterSection() {

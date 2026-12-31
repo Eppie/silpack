@@ -5,7 +5,8 @@
 #include <cstdint>
 #include <optional>
 #include <unordered_map>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::ooffice {
 
@@ -38,13 +39,13 @@ class FunctionTable {
     bool isPlaced = false;      // whether the address is known
     bool isReferenced = false;  // whether anything has called it
     Use use = Use::kCall;
-    std::uint32_t number = 0;        // to name it by; below 2^16
-    int popped = kUnknown;           // see Machine::execute()
-    bool usesObject = false;         // whether it seems to expect an object in ecx
-    std::uint32_t references = 0;    // how many calls there were
-    std::uint32_t firstCaller = 0;   // where the function starts that called it first
-    bool isGivenObject = false;      // whether that call had something in ecx
-    std::vector<Reference> waiting;  // to be filled in once the address is known
+    std::uint32_t number = 0;       // to name it by; below 2^16
+    int popped = kUnknown;          // see Machine::execute()
+    bool usesObject = false;        // whether it seems to expect an object in ecx
+    std::uint32_t references = 0;   // how many calls there were
+    std::uint32_t firstCaller = 0;  // where the function starts that called it first
+    bool isGivenObject = false;     // whether that call had something in ecx
+    Array<Reference> waiting;       // to be filled in once the address is known
   };
 
   Function& operator[](Id id) { return functions_[id]; }
@@ -75,20 +76,20 @@ class FunctionTable {
   void reference(Id id);
 
   /// Waited for, latest last.
-  const std::vector<Id>& ahead(Use use) const { return ahead_[static_cast<std::size_t>(use)]; }
+  const Array<Id>& ahead(Use use) const { return ahead_[static_cast<std::size_t>(use)]; }
   /// Reached but never referenced, latest last.
-  const std::vector<Id>& unreferenced() const { return unreferenced_; }
+  const Array<Id>& unreferenced() const { return unreferenced_; }
 
  private:
   static constexpr std::size_t kMostNames = kFirstImport - kFirstNumber;
 
   Id append(Function function);
 
-  std::vector<Function> functions_;
-  std::array<std::vector<Id>, 2> names_;  // by number: imports are apart
+  Array<Function> functions_;
+  std::array<Array<Id>, 2> names_;  // by number: imports are apart
   std::unordered_map<std::uint32_t, Id> ids_;
-  std::array<std::vector<Id>, kUses> ahead_;
-  std::vector<Id> unreferenced_;
+  std::array<Array<Id>, kUses> ahead_;
+  Array<Id> unreferenced_;
 };
 
 }  // namespace silpack::ooffice

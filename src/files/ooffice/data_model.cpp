@@ -95,8 +95,8 @@ class DataModel final : public FileModel {
     network_.next(byte, hints);
   }
 
-  std::vector<Context> contexts() const override {
-    std::vector<Context> contexts;
+  Array<Context> contexts() const override {
+    Array<Context> contexts;
     bindContexts<DataWordState>(kWordContexts, words_, contexts);
     // Test a repeated byte within adjacent array entries of several widths.
     for (const std::size_t stride : {2u, 4u, 8u, 12u, 16u, 20u}) {
@@ -111,7 +111,7 @@ class DataModel final : public FileModel {
     }
     return contexts;
   }
-  std::vector<MixerContext> firstLayerMixerContexts() const override {
+  Array<MixerContext> firstLayerMixerContexts() const override {
     return {{"pattern of words", 1024,
              [this] { return static_cast<std::size_t>((words_.pattern() >> 4) << 2 | words_.position()); }}};
   }

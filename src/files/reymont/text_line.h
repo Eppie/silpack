@@ -4,7 +4,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::reymont {
 
@@ -15,7 +16,7 @@ namespace silpack::reymont {
 // There are no spaces, only wide skips.
 struct TextLine {
   std::string letters;
-  std::vector<int> skips;  // before each letter, to the right, in thousandths of the font size
+  Array<int> skips;  // before each letter, to the right, in thousandths of the font size
 
   bool operator==(const TextLine&) const = default;
 };

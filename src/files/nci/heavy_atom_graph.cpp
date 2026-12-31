@@ -12,11 +12,11 @@ int HeavyAtomGraph::bondSum(int i) const {
 }
 
 int HeavyAtomGraph::boundedBondDistance(int from, int to, int limit) const {
-  std::vector<bool> reached(atoms_.size());
-  std::vector<int> frontier = {from};
+  Array<bool> reached(atoms_.size());
+  Array<int> frontier = {from};
   reached[static_cast<std::size_t>(from)] = true;
   for (int steps = 0; steps < limit && !frontier.empty(); ++steps) {
-    std::vector<int> next;
+    Array<int> next;
     for (const int atom : frontier) {
       if (atom == to) return steps;
       for (const Neighbor& neighbor : neighbors(atom)) {
@@ -35,8 +35,8 @@ int countHeavyAtoms(const Molecule& molecule) {
       std::ranges::count_if(molecule.atoms, [](const Atom& a) { return a.element != kHydrogen; }));
 }
 
-std::vector<int> countHydrogens(const HeavyAtomGraph& heavyGraph, const Molecule& molecule) {
-  std::vector<int> counts(static_cast<std::size_t>(heavyGraph.size()));
+Array<int> countHydrogens(const HeavyAtomGraph& heavyGraph, const Molecule& molecule) {
+  Array<int> counts(static_cast<std::size_t>(heavyGraph.size()));
   for (const Bond& bond : molecule.bonds) {
     if (bond.to >= heavyGraph.size()) ++counts[static_cast<std::size_t>(bond.from)];
   }
@@ -55,9 +55,9 @@ bool isRegular(const Molecule& molecule) {
     if ((atom.element == kHydrogen) != (i >= heavyAtoms)) return false;
     if (i >= heavyAtoms && (atom.charge != 0 || atom.parity != 0)) return false;
   }
-  std::vector<int> links(static_cast<std::size_t>(heavyAtoms));
-  std::vector<int> hydrogens(static_cast<std::size_t>(heavyAtoms));
-  std::vector<std::pair<int, int>> pairs;
+  Array<int> links(static_cast<std::size_t>(heavyAtoms));
+  Array<int> hydrogens(static_cast<std::size_t>(heavyAtoms));
+  Array<std::pair<int, int>> pairs;
   int parent = 0;
   for (int i = 0; i < static_cast<int>(molecule.bonds.size()); ++i) {
     const Bond& bond = molecule.bonds[static_cast<std::size_t>(i)];

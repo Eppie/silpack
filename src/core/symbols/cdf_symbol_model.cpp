@@ -33,7 +33,7 @@ CdfSymbolModel::CdfSymbolModel(const Options& options)
   for (std::size_t i = 0; i < options.contexts; ++i) predictors_.emplace_back(false, options.tableBits);
 
   // To begin with, trust the distributions.
-  std::vector<float> start(inputs_.size());
+  Array<float> start(inputs_.size());
   const std::size_t fromContexts = options.contexts * ContextPredictor::kInputs;
   std::fill_n(start.begin(), fromContexts, kContextWeight);
   std::fill_n(start.begin() + static_cast<std::ptrdiff_t>(fromContexts), options.distributions,

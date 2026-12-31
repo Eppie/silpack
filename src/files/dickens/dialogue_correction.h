@@ -4,8 +4,8 @@
 #include <array>
 #include <bit>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/bit_predictor.h"
 #include "core/text/sparse_bit_correction.h"
 #include "files/dickens/word_codes.h"
@@ -188,7 +188,7 @@ class DialogueCorrection {
   static constexpr unsigned kSize = 1u << 21;
   static constexpr unsigned kCues = 25;
   text::SparseBitCorrection<kCues * 6> correction_{kSize};
-  std::vector<Counts> counts_{kSize};
+  Array<Counts> counts_{kSize};
   std::array<Counts*, kCues> seen_{};
   std::array<unsigned, kCues> keys_{};
   unsigned rows_ = 0, partial_ = 1, time_ = 0, role_ = 0;

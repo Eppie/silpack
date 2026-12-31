@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <random>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/dense_network.h"
 #include "core/symbols/cdf_symbol_model.h"
 #include "files/sao/star.h"
@@ -79,7 +79,7 @@ class ProperMotionModel {
   DenseNetwork::BatchShard next_;
   DenseNetwork::BatchShard batch_;
   std::mt19937 generator_;
-  std::vector<Case> history_;
+  Array<Case> history_;
   std::size_t count_ = 0;
   std::size_t kind_ = 0;
   std::size_t surprise_ = 0;

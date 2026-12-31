@@ -3,14 +3,14 @@
 #include <algorithm>
 #include <cstddef>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/assistant.h"
 #include "core/file_model.h"
 #include "files/webster/common_words.h"
 #include "files/webster/derivative_forecast.h"
-#include "files/webster/entry_state.h"
 #include "files/webster/dictionary_forecast.h"
+#include "files/webster/entry_state.h"
 #include "files/webster/grammar_forecast.h"
 #include "files/webster/lexical_forecast.h"
 #include "files/webster/lexicon.h"
@@ -49,8 +49,7 @@ class DictionaryModel final : public FileModel {
   // Separate ordinary word beginnings and continuations from tagged text.
   std::size_t predictionRole() const override {
     if (state_.element() == Element::kHeadword) return 8;
-    if (state_.inlineElement() != Element::kNone)
-      return state_.inlineElement() == Element::kItalic ? 6 : 7;
+    if (state_.inlineElement() != Element::kNone) return state_.inlineElement() == Element::kItalic ? 6 : 7;
     if (state_.insideBrackets()) return 5;
     return 1 + std::min<std::size_t>(state_.words().length(), 3);
   }
@@ -79,10 +78,10 @@ class DictionaryModel final : public FileModel {
             .feedbackFraction = 0.75f,
             .normalize = true};
   }
-  std::vector<Context> contexts() const override;
-  std::vector<Context> apmContexts() const override;
-  std::vector<MixerContext> firstLayerMixerContexts() const override;
-  std::vector<MixerContext> secondLayerMixerContexts() const override;
+  Array<Context> contexts() const override;
+  Array<Context> apmContexts() const override;
+  Array<MixerContext> firstLayerMixerContexts() const override;
+  Array<MixerContext> secondLayerMixerContexts() const override;
   std::uint64_t currentUnit() const override { return state_.words().current(); }
   const Bytes* plainText() const override { return &state_.plainText(); }
   bool insidePlainText() const override { return true; }

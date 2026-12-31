@@ -9,8 +9,8 @@
 #include <string_view>
 #include <unordered_map>
 #include <utility>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/webster/markup_codes.h"
@@ -48,7 +48,7 @@ class CommonWords {
     visit(text, [&](auto word) {
       if (counts.size() < (1u << 20) || counts.contains(word)) ++counts[word];
     });
-    std::vector<std::pair<std::string_view, std::size_t>> ranked(counts.begin(), counts.end());
+    Array<std::pair<std::string_view, std::size_t>> ranked(counts.begin(), counts.end());
     const auto byFrequency = [](const auto& a, const auto& b) {
       return a.second == b.second ? a.first < b.first : a.second > b.second;
     };

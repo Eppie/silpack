@@ -7,8 +7,8 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/hash.h"
 #include "core/model/gru_predictor.h"
 #include "core/progress.h"
@@ -31,8 +31,8 @@ struct CodeFunction {
   std::uint64_t address = 0;
   std::uint64_t parameterTypesHash = 0;  // hash of the parameter types
   std::uint64_t methodPrefixHash = 0;    // first few letters, e.g. Get or Set
-  std::uint64_t arity = 0;      // estimated number of arguments
-  bool isPlaced = false;        // whether the code told where it is
+  std::uint64_t arity = 0;               // estimated number of arguments
+  bool isPlaced = false;                 // whether the code told where it is
 };
 
 // The machine code of one library, and what is known about its surroundings.
@@ -42,11 +42,11 @@ struct CodeSection {
   std::uint64_t address = 0;
   std::uint64_t globalPointer = 0;
   std::uint64_t gotAddress = 0;
-  std::vector<GotEntry> gotEntries;
+  Array<GotEntry> gotEntries;
   // The addresses in the following come out together with the code.
-  std::vector<CodeFunction> functions;
-  std::vector<std::uint64_t> procedures;  // where they start, in order
-  std::vector<std::uint32_t> words;
+  Array<CodeFunction> functions;
+  Array<std::uint64_t> procedures;  // where they start, in order
+  Array<std::uint32_t> words;
 };
 
 // Codes Alpha machine code, in either direction. Every instruction is a word of 4 bytes, and
@@ -97,8 +97,8 @@ class AlphaInstructionCoder {
     std::array<std::uint8_t, kMaxUnits> units{};
     std::size_t count = 0;
     std::uint8_t opcodeToken = 0;
-    std::uint8_t isLabel = 0;     // whether an earlier branch leads here
-    std::uint8_t resolved = 0;    // the first of these branches
+    std::uint8_t isLabel = 0;         // whether an earlier branch leads here
+    std::uint8_t resolved = 0;        // the first of these branches
     std::uint64_t operationHash = 0;  // hash of what it does, without its registers and constants
     std::uint64_t registers = 0;
     std::uint64_t skeleton = 0;  // omits registers and addresses
@@ -110,7 +110,7 @@ class AlphaInstructionCoder {
   struct Match {
     std::size_t minLength = 0;
     bool ignoresRegisters = false;
-    std::vector<std::uint32_t> lastSeen;
+    Array<std::uint32_t> lastSeen;
     std::size_t position = 0;  // 0 for none
     std::size_t length = 0;
     std::size_t misses = 0;
@@ -191,7 +191,7 @@ class AlphaInstructionCoder {
                          .recurrentLearningRate = 0.002f,
                          .outputLearningRate = 0.018f}};
   std::array<std::size_t, kUnits> outputs_{};
-  std::vector<std::uint32_t> tokens_;
+  Array<std::uint32_t> tokens_;
 
   // This network sees entire instructions, so the same number of steps covers
   // several times as much code.
@@ -231,7 +231,7 @@ class AlphaInstructionCoder {
   CodeSection* section_ = nullptr;
   std::uint64_t address_ = 0;  // of the current instruction
 
-  std::vector<Past> history_;
+  Array<Past> history_;
   Past current_;
   std::array<Match, kMatches> matches_;
   static constexpr std::size_t kLongest = 7;
@@ -256,7 +256,7 @@ class AlphaInstructionCoder {
   bool isCalled_ = false;         // whether there were calls to the current procedure before it
   std::size_t libraryStart_ = 0;  // where the current library starts in history_
 
-  std::vector<std::size_t> pending_;  // branches to places that have not come up yet
+  Array<std::size_t> pending_;  // branches to places that have not come up yet
 
   std::array<std::uint64_t, kRegisters> values_{};        // hash of how the contents came about
   std::array<std::uint32_t, kRegisters> lastConstant_{};  // the last one used with the register

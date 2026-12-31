@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <future>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/dense_network.h"
 #include "core/parallel.h"
 #include "files/mr/logistic_mixture.h"
@@ -77,10 +77,10 @@ class PixelNetwork {
   std::size_t width_;
   std::size_t height_;
   std::size_t forecastCount_;
-  std::vector<std::ptrdiff_t> offsets_;
-  std::vector<SliceData> slices_;
-  std::vector<Example> examples_;
-  std::vector<PixelForecast> forecasts_;  // of all examples
+  Array<std::ptrdiff_t> offsets_;
+  Array<SliceData> slices_;
+  Array<Example> examples_;
+  Array<PixelForecast> forecasts_;  // of all examples
 
   DenseNetwork net_;
   WorkerPool workers_;
@@ -88,7 +88,7 @@ class PixelNetwork {
   View view_;
   float* target_ = nullptr;
   float* targetError_ = nullptr;
-  std::vector<DenseNetwork::BatchShard> shards_;
+  Array<DenseNetwork::BatchShard> shards_;
   std::uint64_t random_ = 0;
   std::future<void> practice_;  // comes last, so that it ends before anything it uses is gone
 };

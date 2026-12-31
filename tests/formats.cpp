@@ -70,8 +70,8 @@ bool symbolSequences() {
     void update(int) {}
   } predictor;
   Bytes original;
-  for (const auto* name : {"a__3Cat", "b__3Dog", "__vtbl_3Cat", "__vtbl_3Dog", "__T_3Cat",
-                           "__T_3Fox", "__T_3Dog", ".rconst", "__vtbl_1X", "__T_9999"}) {
+  for (const auto* name : {"a__3Cat", "b__3Dog", "__vtbl_3Cat", "__vtbl_3Dog", "__T_3Cat", "__T_3Fox",
+                           "__T_3Dog", ".rconst", "__vtbl_1X", "__T_9999"}) {
     for (; *name; ++name) original.push_back(static_cast<std::uint8_t>(*name));
     original.push_back(0);
   }
@@ -168,7 +168,7 @@ bool structureHashes() {
     int hydrogens;
     int charge = 0;  // the file's code
   };
-  const auto hashOf = [](std::initializer_list<Atom> atoms, std::vector<Bond> bonds) {
+  const auto hashOf = [](std::initializer_list<Atom> atoms, silpack::Array<Bond> bonds) {
     Molecule molecule;
     molecule.bonds = std::move(bonds);
     for (const Atom& atom : atoms) molecule.atoms.push_back({.element = atom.element, .charge = atom.charge});
@@ -429,10 +429,8 @@ void testFormats(Suite& suite) {
 
 void roundTripFormats(Suite& suite) {
   // DICOM rows, columns, bits per pixel, then a partial row with an odd byte.
-  const Bytes scan{40, 0, 16, 0, 2, 0, 0, 0, 32, 0,
-                   40, 0, 17, 0, 2, 0, 0, 0, 32, 0,
-                   40, 0, 0, 1, 2, 0, 0, 0, 16, 0,
-                   224, 127, 16, 0, 5, 0, 0, 0, 0, 0, 255, 255, 13};
+  const Bytes scan{40, 0, 16, 0, 2, 0, 0,  0, 32,  0,   40, 0, 17, 0, 2, 0, 0, 0, 32,  0,   40, 0,
+                   0,  1, 2,  0, 0, 0, 16, 0, 224, 127, 16, 0, 5,  0, 0, 0, 0, 0, 255, 255, 13};
   suite.roundTrip("partial MR row with a trailing byte", scan);
 
   Bytes records = molecules(3, "CO");

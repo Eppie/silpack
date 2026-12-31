@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <limits>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 // Most pictures of the book are screenshots, all made in the same way. The sharp screenshot
@@ -21,8 +21,8 @@ struct Screenshot {
   struct Axis {
     static constexpr std::uint32_t kUnit = 1000000;  // one pixel of the screenshot
 
-    std::uint32_t offset = 0;  // of the first sample
-    std::uint32_t step = 0;    // from one sample to the next
+    std::uint32_t offset = 0;    // of the first sample
+    std::uint32_t step = 0;      // from one sample to the next
     std::uint32_t boxStart = 0;  // the first sample in each of the two lines of the box
     std::uint32_t boxEnd = 0;
 
@@ -31,7 +31,7 @@ struct Screenshot {
     static constexpr int kPage = -2;
     /// The row or column of the screenshot that each sample shows. The picture has `pictureSize`
     /// pixels in this direction.
-    std::vector<int> samples(std::size_t pictureSize) const;
+    Array<int> samples(std::size_t pictureSize) const;
   };
   Axis across;
   Axis down;
@@ -42,7 +42,8 @@ struct Screenshot {
   Bytes pixels;  // positions in the palette, row by row
 
   /// Sets the size to what the samples of a picture of this size show.
-  void resizeFor(std::size_t pictureWidth, std::size_t pictureHeight, std::size_t limit = std::numeric_limits<std::size_t>::max());
+  void resizeFor(std::size_t pictureWidth, std::size_t pictureHeight,
+                 std::size_t limit = std::numeric_limits<std::size_t>::max());
   bool hasSizeFor(std::size_t pictureWidth, std::size_t pictureHeight) const;
 
   std::uint8_t shadeAt(int row, int column) const {

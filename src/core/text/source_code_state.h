@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack::text {
@@ -31,7 +31,9 @@ class SourceCodeState {
   static constexpr std::size_t kMaxAge = 8;
   /// The two tokens that followed the last `count` tokens when those occurred before, as one
   /// number. `count` is 1 or 2.
-  std::uint64_t followers(std::size_t count) const { return followers_[count - 1][followerSlots_[count - 1]]; }
+  std::uint64_t followers(std::size_t count) const {
+    return followers_[count - 1][followerSlots_[count - 1]];
+  }
   /// The latest tokens reduced to one byte each: the operator itself, or whether it was a
   /// name or a number. The latest is lowest.
   std::uint64_t shape() const { return shape_; }
@@ -86,7 +88,7 @@ class SourceCodeState {
     std::size_t start = 0;
     std::size_t end = 0;
   };
-  using Line = std::vector<Token>;
+  using Line = Array<Token>;
 
   void finishToken();
   void follow(char c);
@@ -95,9 +97,9 @@ class SourceCodeState {
   Expected expectedLike(const Line& line, const Bytes& bytes) const;
 
   Part part_ = Part::kCode;
-  char quote_ = 0;            // of the string that we are in
-  bool isEscaped_ = false;    // by a backslash
-  bool isBlock_ = false;      // whether the comment lasts beyond this line
+  char quote_ = 0;          // of the string that we are in
+  bool isEscaped_ = false;  // by a backslash
+  bool isBlock_ = false;    // whether the comment lasts beyond this line
   char last_ = 0;
 
   std::uint64_t token_ = 0;
@@ -106,13 +108,13 @@ class SourceCodeState {
   std::uint64_t space_ = 1;
   std::array<std::uint64_t, kMaxAge> tokens_{};
   static constexpr int kFollowerBits = 20;
-  std::array<std::vector<std::uint64_t>, 2> followers_ = {std::vector<std::uint64_t>(std::size_t{1} << kFollowerBits),
-                                                          std::vector<std::uint64_t>(std::size_t{1} << kFollowerBits)};
+  std::array<Array<std::uint64_t>, 2> followers_ = {Array<std::uint64_t>(std::size_t{1} << kFollowerBits),
+                                                    Array<std::uint64_t>(std::size_t{1} << kFollowerBits)};
   std::array<std::size_t, 2> followerSlots_{};
   std::uint64_t shape_ = 0;
   std::uint64_t latestName_ = 0;
 
-  std::vector<Bracket> brackets_;
+  Array<Bracket> brackets_;
 
   std::uint64_t line_ = 0;
   std::uint64_t previousLine_ = 0;

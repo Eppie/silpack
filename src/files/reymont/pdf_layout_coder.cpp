@@ -28,7 +28,7 @@ std::uint64_t kindOfLetter(std::uint8_t c) {
 
 }  // namespace
 
-void PdfLayoutCoder::code(std::vector<TextBlock>& blocks) {
+void PdfLayoutCoder::code(Array<TextBlock>& blocks) {
   std::size_t count = blocks.size();
   count = coder_.codeEvenly(static_cast<std::uint32_t>(count), 32);
   // Each block has at least one line, and each line contributes text.
@@ -39,8 +39,8 @@ void PdfLayoutCoder::code(std::vector<TextBlock>& blocks) {
   std::size_t position = 0;
   for (TextBlock& block : blocks) {
     if (!block.lines.empty()) position = block.lines[0].begin;
-    const auto lineCount = numbers_.codeBounded(coder_, block.lines.size(), linesLeft,
-                                                 hashOf({lastLineCount_, 1}), 1);
+    const auto lineCount =
+        numbers_.codeBounded(coder_, block.lines.size(), linesLeft, hashOf({lastLineCount_, 1}), 1);
     if (!lineCount) throw std::runtime_error("empty Reymont text block");
     linesLeft -= lineCount;
     lastLineCount_ = lineCount;
@@ -85,10 +85,10 @@ void PdfLayoutCoder::codeBlock(TextBlock& block) {
 }
 
 /// The paragraph's end comes last, unless the line would be much too wide long before.
-std::vector<PdfLayoutCoder::Candidate> PdfLayoutCoder::findEnds(std::size_t begin, Length width) const {
+Array<PdfLayoutCoder::Candidate> PdfLayoutCoder::findEnds(std::size_t begin, Length width) const {
   constexpr double kLoosest = 10.0;
   constexpr double kTightest = -1.5;
-  std::vector<Candidate> candidates;
+  Array<Candidate> candidates;
   const auto add = [&](std::size_t end, bool isHyphen, const Measure& measure) {
     const double stretch = stretchOf(measure, width);
     if (stretch <= kLoosest || isParagraphEnd(end)) candidates.push_back({end, isHyphen, stretch});
@@ -124,7 +124,7 @@ std::vector<PdfLayoutCoder::Candidate> PdfLayoutCoder::findEnds(std::size_t begi
 }
 
 void PdfLayoutCoder::codeEnd(TextBlock::Line& line, Length width) {
-  const std::vector<Candidate> candidates = findEnds(line.begin, width);
+  const Array<Candidate> candidates = findEnds(line.begin, width);
   const auto isActual = [&, end = line.end, isHyphen = line.isHyphenated](const Candidate& candidate) {
     return candidate.end == end && candidate.isHyphen == isHyphen;
   };
@@ -194,7 +194,7 @@ void PdfLayoutCoder::codeSkips(TextBlock::Line& line, Length width, Length lead)
     }
   };
 
-  std::vector<int> expected(items.size());
+  Array<int> expected(items.size());
   Pen pen(lead);
   for (std::size_t i = 0; i < items.size(); ++i) {
     if (i > 0) advance(pen, i);

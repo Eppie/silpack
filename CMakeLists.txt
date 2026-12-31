@@ -24,6 +24,7 @@ endif()
 
 # What every file shares.
 add_library(silpack_core
+  src/core/array.cpp
   src/core/assistant.cpp
   src/core/codec.cpp
   src/core/coding/arithmetic_coder.cpp
@@ -238,6 +239,7 @@ endif()
 enable_testing()
 add_executable(silpack_tests
   tests/tests.cpp
+  tests/containers.cpp
   tests/models.cpp
   tests/executables.cpp
   tests/text.cpp

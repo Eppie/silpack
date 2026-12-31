@@ -573,7 +573,7 @@ void AlphaInstructionCoder::codeProcedureSymbols() {
 std::size_t AlphaInstructionCoder::codeOtherFunction(std::size_t number, bool wasSkipped) {
   constexpr uint32_t kFar = 255;
   const auto& functions = section_->functions;
-  std::vector<std::size_t> candidates;
+  Array<std::size_t> candidates;
   std::size_t likely = 0;  // how many of them are methods of the current class
   if (wasSkipped) {
     const uint64_t classNameHash =

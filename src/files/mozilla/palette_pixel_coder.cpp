@@ -104,7 +104,7 @@ void PalettePixelCoder::codePixels(GifFrame& frame) {
   // The states can share outlines even where their colors differ.
   const std::size_t stride = width % 4 == 0 && width >= 16 ? width / 4 : width;
   using Counts = std::array<uint32_t, 256>;
-  std::vector<Counts> transitions(6 * 256);
+  Array<Counts> transitions(6 * 256);
   std::array<std::size_t, 256> last{};
   Colors colors(width * frame.height);
   const Colors& before = latest_[{width, frame.height}];

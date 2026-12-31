@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <optional>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack::gif {
@@ -74,7 +74,7 @@ struct LzwException {
 
 struct LzwTrace {
   std::uint32_t spareBytes = 0;
-  std::vector<LzwException> exceptions;
+  Array<LzwException> exceptions;
 };
 
 /// Returns pixels in file order. Recording exceptions requires an initial clear.

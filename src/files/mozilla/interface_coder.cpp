@@ -308,7 +308,7 @@ void InterfaceIdCoder::codeId(TypeLibrary::Interface& interface) {
   for (std::size_t i = 0; i < kIdOrder.size(); ++i) {
     const std::size_t place = kIdOrder[i];
     // How often each byte comes next among the ids in the constants.
-    std::vector<float> forecast;
+    Array<float> forecast;
     std::size_t candidates = 0;
     if (const auto found = idsAfter_.find(soFar); found != idsAfter_.end()) {
       candidates = found->second.size();

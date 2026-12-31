@@ -6,8 +6,8 @@
 #include <memory>
 #include <span>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/contexts/context.h"
 #include "core/input/history.h"
@@ -41,8 +41,8 @@ class FileModel {
   /// How many neighboring slots each half byte of a context may go in, a power of 2. More
   /// keep more of what is used often, but take longer to look through.
   virtual std::size_t tableWays() const { return 2; }
-  /// How fast the mixers and adaptive probability maps learn. The first layer of mixers slows down from `first`
-  /// toward `firstLate`, and is halfway there after `firstHalfway` bytes.
+  /// How fast the mixers and adaptive probability maps learn. The first layer of mixers slows down from
+  /// `first` toward `firstLate`, and is halfway there after `firstHalfway` bytes.
   struct LearningRates {
     float first = 0.0015f;
     float firstLate = 0.0015f;
@@ -66,13 +66,13 @@ class FileModel {
   // What these return may refer to this object, and is evaluated again for every byte.
 
   /// These come on top of the contexts that every file gets.
-  virtual std::vector<Context> contexts() const { return {}; }
+  virtual Array<Context> contexts() const { return {}; }
   /// Each of these gets an adaptive probability map of its own, on top of the shared ones. At most 11.
-  virtual std::vector<Context> apmContexts() const { return {}; }
+  virtual Array<Context> apmContexts() const { return {}; }
   /// Each mixer context gets its own mixer in the first layer.
-  virtual std::vector<MixerContext> firstLayerMixerContexts() const { return {}; }
+  virtual Array<MixerContext> firstLayerMixerContexts() const { return {}; }
   /// The same for the second layer, which blends the results of the first.
-  virtual std::vector<MixerContext> secondLayerMixerContexts() const { return {}; }
+  virtual Array<MixerContext> secondLayerMixerContexts() const { return {}; }
 
   // Asked for every byte.
 

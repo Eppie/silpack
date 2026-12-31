@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/memory.h"
 #include "core/model/adaptive_bit_probability.h"
 
@@ -20,8 +20,8 @@ namespace silpack {
 class CandidateScorer {
  public:
   struct Options {
-    std::size_t features = 1;       // how many describe each candidate, at most kMaxFeatures
-    std::size_t situations = 1;     // in how many the chance is tracked that no candidate is right
+    std::size_t features = 1;              // how many describe each candidate, at most kMaxFeatures
+    std::size_t situations = 1;            // in how many the chance is tracked that no candidate is right
     float initialProbability = 1.0f / 16;  // of a candidate with a feature that was never seen before
     int tableBits = 18;
   };
@@ -61,10 +61,10 @@ class CandidateScorer {
     float value;
     float squares;
   };
-  std::vector<Weight*> used_;
-  std::vector<float> sums_;  // of the weights in each group of features, for each candidate
-  std::vector<float> probabilities_;
-  std::vector<float> errors_;
+  Array<Weight*> used_;
+  Array<float> sums_;  // of the weights in each group of features, for each candidate
+  Array<float> probabilities_;
+  Array<float> errors_;
 
   std::size_t groups() const;
   std::size_t placeOf(std::size_t feature, std::uint64_t hash) const;
@@ -74,18 +74,18 @@ class CandidateScorer {
 
   Options options_;
   ZeroedArray<Weight> coefficients_;
-  std::vector<Score> table_;
-  std::vector<AdaptiveBitProbability> missProbabilities_;
-  std::vector<AdaptiveBitProbability> reliability_;
+  Array<Score> table_;
+  Array<AdaptiveBitProbability> missProbabilities_;
+  Array<AdaptiveBitProbability> reliability_;
 
-  std::vector<std::uint32_t> candidates_;
-  std::vector<std::uint64_t> features_;
-  std::vector<std::uint64_t> hashes_;
+  Array<std::uint32_t> candidates_;
+  Array<std::uint64_t> features_;
+  Array<std::uint64_t> hashes_;
   std::size_t situation_ = 0;
-  std::vector<Score*> scores_;
-  std::vector<float> weights_;
-  std::vector<float> missWeights_;
-  std::vector<AdaptiveBitProbability*> usedReliability_;
+  Array<Score*> scores_;
+  Array<float> weights_;
+  Array<float> missWeights_;
+  Array<AdaptiveBitProbability*> usedReliability_;
   std::uint32_t soFar_ = 0;
   int bits_ = 0;
   int bitsLeft_ = 0;

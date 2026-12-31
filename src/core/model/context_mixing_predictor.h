@@ -6,20 +6,20 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/bit_predictor.h"
 #include "core/contexts/context.h"
 #include "core/file_model.h"
 #include "core/input/history.h"
 #include "core/memory.h"
-#include "core/model/mixer_context.h"
+#include "core/model/adaptive_probability_map.h"
 #include "core/model/context_predictor.h"
 #include "core/model/forecast_calibration.h"
 #include "core/model/match_model.h"
 #include "core/model/mixer.h"
+#include "core/model/mixer_context.h"
 #include "core/model/mixer_layer.h"
-#include "core/model/adaptive_probability_map.h"
 
 namespace silpack {
 
@@ -53,10 +53,10 @@ class ContextMixingPredictor final : public BitPredictor {
  private:
   static constexpr std::size_t kApmCount = 4;
 
-  std::vector<Context> allContexts() const;
-  std::vector<Context> matchContexts() const;
-  std::vector<MixerContext> firstLayerMixerContexts() const;
-  std::vector<MixerContext> secondLayerMixerContexts() const;
+  Array<Context> allContexts() const;
+  Array<Context> matchContexts() const;
+  Array<MixerContext> firstLayerMixerContexts() const;
+  Array<MixerContext> secondLayerMixerContexts() const;
 
   void beginByte();
   void endByte();
@@ -96,21 +96,21 @@ class ContextMixingPredictor final : public BitPredictor {
   std::unique_ptr<FileModel> model_;
   FileModel::LearningRates rates_;
 
-  std::vector<Context> contexts_;
-  std::vector<ContextPredictor> contextPredictors_;  // one for each context
-  std::vector<MatchModel> matches_;                  // over all bytes, from short to long
-  std::vector<MatchModel> plainTextMatches_;         // over FileModel::plainText(), from long to short
+  Array<Context> contexts_;
+  Array<ContextPredictor> contextPredictors_;  // one for each context
+  Array<MatchModel> matches_;                  // over all bytes, from short to long
+  Array<MatchModel> plainTextMatches_;         // over FileModel::plainText(), from long to short
 
-  std::vector<Forecast> forecasts_;
+  Array<Forecast> forecasts_;
 
-  std::vector<std::optional<std::uint64_t>> contextValues_;  // for the current byte
+  Array<std::optional<std::uint64_t>> contextValues_;  // for the current byte
   AlignedVector<float> inputs_;
   AlignedVector<float> nextInputs_;  // those from the contexts are ready early
   MixerLayer firstLayer_;
   MixerLayer secondLayer_;
-  std::vector<Context> apmContexts_;             // of the FileModel
-  std::vector<std::uint64_t> apmContextValues_;  // for the current byte
-  std::vector<AdaptiveProbabilityMap> apms_;
+  Array<Context> apmContexts_;             // of the FileModel
+  Array<std::uint64_t> apmContextValues_;  // for the current byte
+  Array<AdaptiveProbabilityMap> apms_;
   std::array<float, Mixer::kLanes> opinions_{};
   Mixer lastMixer_;
   float p_ = 0.5f;

@@ -2,7 +2,8 @@
 
 #include <array>
 #include <cstddef>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::xray {
 
@@ -36,8 +37,8 @@ class NormalEquations {
   std::size_t terms_;
   std::size_t width_;
   std::size_t size_ = 0;
-  std::vector<std::size_t> rows_;  // where each row would have its column 0
-  std::vector<float> scratch_;
+  Array<std::size_t> rows_;  // where each row would have its column 0
+  Array<float> scratch_;
 };
 
 }  // namespace silpack::xray

@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/symbols/candidate_scorer.h"
 #include "core/symbols/field_coder.h"
 #include "core/symbols/field_model.h"
@@ -44,9 +44,9 @@ class JumpTableCoder {
   std::uint32_t most_ = 0;
   std::uint32_t count_ = 0;
   std::uint32_t defaultCase_ = 0;
-  std::vector<std::uint32_t> uses_;  // of each place
-  std::vector<std::uint32_t> candidates_;
-  std::vector<std::uint64_t> features_;
+  Array<std::uint32_t> uses_;  // of each place
+  Array<std::uint32_t> candidates_;
+  Array<std::uint64_t> features_;
 };
 
 }  // namespace silpack::ooffice

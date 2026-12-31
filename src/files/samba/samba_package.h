@@ -2,14 +2,14 @@
 
 #include <cstddef>
 #include <optional>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/text/section.h"
 #include "files/samba/character_names.h"
 #include "files/samba/code_page.h"
-#include "files/samba/samba_gif.h"
 #include "files/samba/pdf.h"
+#include "files/samba/samba_gif.h"
 
 namespace silpack::samba {
 
@@ -17,13 +17,13 @@ namespace silpack::samba {
 // Files that have something in common are next to each other, and whatever is itself
 // compressed in there has been unpacked.
 struct SambaPackage {
-  Bytes headers;                  // of all files, in the order of the tar
-  Bytes text;                     // the contents of most files, and the PDF files unpacked
-  std::vector<std::size_t> rewrittenSizes;  // after condensing generated headers and scripts
-  std::vector<text::Section> sections;      // of the text
-  std::vector<Pdf> pdfs;          // in the order in which they are in the text
-  std::vector<CodePage> tables;   // files with tables of characters; the first one has their names
-  std::vector<SambaGif> gifs;
+  Bytes headers;                      // of all files, in the order of the tar
+  Bytes text;                         // the contents of most files, and the PDF files unpacked
+  Array<std::size_t> rewrittenSizes;  // after condensing generated headers and scripts
+  Array<text::Section> sections;      // of the text
+  Array<Pdf> pdfs;                    // in the order in which they are in the text
+  Array<CodePage> tables;             // files with tables of characters; the first one has their names
+  Array<SambaGif> gifs;
 };
 
 /// Returns nothing if `tar` is something else, or if packUp() would not give it back.

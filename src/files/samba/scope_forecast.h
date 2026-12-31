@@ -8,8 +8,8 @@
 #include <span>
 #include <string_view>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/hash.h"
 #include "core/model/adagrad.h"
@@ -44,7 +44,7 @@ class ScopeForecast {
     Id call = 0;
     Byte before = 0;
   };
-  using List = std::vector<Variable>;
+  using List = Array<Variable>;
   static constexpr std::size_t kLimit = 32;
   static constexpr std::size_t kFactors = 30;
   static constexpr std::size_t kBins = 1u << 17;
@@ -317,7 +317,7 @@ class ScopeForecast {
         ++it->times;
       ++total;
     }
-    std::vector<Count> items;
+    Array<Count> items;
     float total = 0.0f;
   };
   std::array<Id, 6> keys(const Candidate& word) const {
@@ -467,7 +467,7 @@ class ScopeForecast {
   }
 
  private:
-  std::vector<Weight> weights_{kBins};
+  Array<Weight> weights_{kBins};
   std::unordered_map<Id, List> fields_;
   std::unordered_map<Id, std::size_t> hits_;
   List locals_;

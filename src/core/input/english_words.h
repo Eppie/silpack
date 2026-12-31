@@ -4,7 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack {
 
@@ -71,14 +72,14 @@ class EnglishWords {
   std::uint64_t separators_ = 0;
   std::array<Word, kMaxAge> previous_{};
   std::uint32_t wordsCounted_ = 0;
-  std::vector<std::uint64_t> afterOne_ = std::vector<std::uint64_t>(std::size_t{1} << kSlotBits);
-  std::vector<std::uint64_t> afterTwo_ = std::vector<std::uint64_t>(std::size_t{1} << kSlotBits);
+  Array<std::uint64_t> afterOne_ = Array<std::uint64_t>(std::size_t{1} << kSlotBits);
+  Array<std::uint64_t> afterTwo_ = Array<std::uint64_t>(std::size_t{1} << kSlotBits);
   // For each start of a word: the letter that came next last time, and in which word that was.
   struct Start {
     std::uint32_t word = 0;
     std::uint8_t next = 0;
   };
-  std::vector<Start> starts_ = std::vector<Start>(std::size_t{1} << 22);
+  Array<Start> starts_ = Array<Start>(std::size_t{1} << 22);
   std::uint8_t recentLetter_ = 0;
   std::size_t recentDistance_ = 0;
   std::uint8_t punctuation_ = 0;

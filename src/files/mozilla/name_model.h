@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <vector>
 
+#include "core/array.h"
 #include "core/file_model.h"
 
 namespace silpack::mozilla {
@@ -19,8 +19,8 @@ class NameModel final : public FileModel {
   explicit NameModel(const History& history) : FileModel(history) {}
 
   void next(std::uint8_t byte) override;
-  std::vector<Context> contexts() const override;
-  std::vector<MixerContext> firstLayerMixerContexts() const override;
+  Array<Context> contexts() const override;
+  Array<MixerContext> firstLayerMixerContexts() const override;
   int tableBits() const override { return 19; }
   std::size_t tableWays() const override { return 8; }
   LearningRates learningRates() const override {

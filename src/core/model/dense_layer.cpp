@@ -390,7 +390,7 @@ void AdamWTrainer::step(std::span<DenseLayer> layers, std::span<const Gradients*
     std::size_t layer;
     std::size_t begin;
   };
-  std::vector<Chunk> chunks;
+  Array<Chunk> chunks;
   for (std::size_t i = 0; i < layers.size(); ++i) {
     for (std::size_t at = 0; at < layers[i].weights_.size(); at += kChunk) chunks.push_back({i, at});
   }

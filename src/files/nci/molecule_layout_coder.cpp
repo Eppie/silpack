@@ -39,7 +39,7 @@ int sideOf(double across) { return across > 0.1 * kUnit ? 1 : across < -0.1 * kU
 Point positionOf(const Atom& atom) { return {static_cast<double>(atom.x), static_cast<double>(atom.y)}; }
 
 /// Where an atom with the given neighbors has most room for another one.
-Point freeDirection(Point atom, const std::vector<Point>& neighbors) {
+Point freeDirection(Point atom, const Array<Point>& neighbors) {
   if (neighbors.empty()) return {1, 0};
   Point sum;
   for (const Point& neighbor : neighbors) sum = sum + unit(atom - neighbor);
@@ -47,7 +47,7 @@ Point freeDirection(Point atom, const std::vector<Point>& neighbors) {
   return left(unit(atom - neighbors[0]));  // they are on opposite sides
 }
 
-int howClose(Point place, const std::vector<Point>& others) {
+int howClose(Point place, const Array<Point>& others) {
   double closest = 9;
   for (const Point& other : others) {
     const Point d = (place - other) * (1 / kUnit);
@@ -59,14 +59,13 @@ int howClose(Point place, const std::vector<Point>& others) {
 
 /// The smallest ring that has a bond between the two atoms, starting with `from` and
 /// ending with `to`. Empty if there is none.
-std::vector<int> smallestRing(const HeavyAtomGraph& heavyGraph, int from, int to,
-                              const std::vector<bool>& preferred) {
+Array<int> smallestRing(const HeavyAtomGraph& heavyGraph, int from, int to, const Array<bool>& preferred) {
   constexpr int kMaxSize = 20;
-  std::vector<int> cameFrom(z(heavyGraph.size()), -1);
-  std::vector<int> frontier = {from};
+  Array<int> cameFrom(z(heavyGraph.size()), -1);
+  Array<int> frontier = {from};
   cameFrom[z(from)] = from;
   for (int size = 2; size <= kMaxSize && !frontier.empty(); ++size) {
-    std::vector<int> next;
+    Array<int> next;
     for (const bool wanted : {true, false}) {
       for (const int atom : frontier) {
         for (const auto& neighbor : heavyGraph.neighbors(atom)) {
@@ -78,7 +77,7 @@ std::vector<int> smallestRing(const HeavyAtomGraph& heavyGraph, int from, int to
       }
     }
     if (cameFrom[z(to)] >= 0) {
-      std::vector<int> ring = {to};
+      Array<int> ring = {to};
       while (ring.back() != from) ring.push_back(cameFrom[z(ring.back())]);
       std::ranges::reverse(ring);
       return ring;
@@ -100,10 +99,10 @@ void MoleculeLayoutCoder::code(const HeavyAtomGraph& heavyGraph, Molecule& molec
 }
 
 MoleculeLayoutCoder::Clues MoleculeLayoutCoder::cluesFor(const HeavyAtomGraph& heavyGraph,
-                                                         const std::vector<Placement>& placements, int atom,
+                                                         const Array<Placement>& placements, int atom,
                                                          int parent) const {
   const Point center = places_[z(parent)];
-  std::vector<int> around;  // the parent's bonds that are in place
+  Array<int> around;  // the parent's bonds that are in place
   for (const auto& neighbor : heavyGraph.neighbors(parent)) {
     if (placed_[z(neighbor.atom)]) around.push_back(neighbor.atom);
   }
@@ -121,7 +120,7 @@ MoleculeLayoutCoder::Clues MoleculeLayoutCoder::cluesFor(const HeavyAtomGraph& h
   }
 
   // The part of the ring that is in place shows its size and on which side it is.
-  const std::vector<int> ring = smallestRing(heavyGraph, parent, atom, placed_);
+  const Array<int> ring = smallestRing(heavyGraph, parent, atom, placed_);
   std::size_t run = 0;
   while (run + 1 < ring.size() && placed_[z(ring[run + 1])]) ++run;
   int ringTurn = 0;
@@ -129,7 +128,7 @@ MoleculeLayoutCoder::Clues MoleculeLayoutCoder::cluesFor(const HeavyAtomGraph& h
   if (run >= 1) {
     const Point back = places_[z(ring[1])] - center;
     ringTurn = roundToInt(length(back) / kUnit * 100);
-    std::vector<Point> neighbors;
+    Array<Point> neighbors;
     for (const int n : around) neighbors.push_back(places_[z(n)]);
     const Point direction = freeDirection(center, neighbors);
     if (run >= 2) {
@@ -179,7 +178,7 @@ MoleculeLayoutCoder::Clues MoleculeLayoutCoder::cluesFor(const HeavyAtomGraph& h
 }
 
 Point MoleculeLayoutCoder::codeShape(ShapeSet& set, Placement& placement, Clues& clues, Point direction,
-                                     Point actual, Point actualDirection, const std::vector<Point>& others) {
+                                     Point actual, Point actualDirection, const Array<Point>& others) {
   // The compressor looks for the shape that fits.
   const double actualAlong = dot(actual, actualDirection);
   const double actualAcross = cross(actualDirection, actual);
@@ -365,7 +364,7 @@ int MoleculeLayoutCoder::codeError(ShapeSet& set, double predicted, int actual, 
 void MoleculeLayoutCoder::codeHeavyAtoms(const HeavyAtomGraph& heavyGraph, Molecule& molecule) {
   const auto at = [&](int i) { return positionOf(molecule.atoms[z(i)]); };
   const auto placedNeighbors = [&](int i, auto position) {
-    std::vector<Point> result;
+    Array<Point> result;
     for (const auto& neighbor : heavyGraph.neighbors(i)) {
       if (placed_[z(neighbor.atom)]) result.push_back(position(neighbor.atom));
     }
@@ -377,9 +376,9 @@ void MoleculeLayoutCoder::codeHeavyAtoms(const HeavyAtomGraph& heavyGraph, Molec
   int done = 0;
   while (done < heavyGraph.size()) {
     // One connected part at a time. First all shapes, in relation to its first atom.
-    std::vector<Placement> placements;
-    std::vector<Point> others;
-    std::vector<Point> actualDirections;
+    Array<Placement> placements;
+    Array<Point> others;
+    Array<Point> actualDirections;
     for (;;) {
       Placement next;
       next.atom = -1;
@@ -475,7 +474,7 @@ void MoleculeLayoutCoder::codeHeavyAtoms(const HeavyAtomGraph& heavyGraph, Molec
 
 void MoleculeLayoutCoder::codeHydrogens(const HeavyAtomGraph& heavyGraph, Molecule& molecule) {
   const std::size_t hydrogens = molecule.atoms.size() - z(heavyGraph.size());
-  std::vector<Point> others(places_.begin(), places_.begin() + heavyGraph.size());
+  Array<Point> others(places_.begin(), places_.begin() + heavyGraph.size());
   Placement last;
   Placement beforeLast;
   int lastErrorX = 7;
@@ -487,8 +486,8 @@ void MoleculeLayoutCoder::codeHydrogens(const HeavyAtomGraph& heavyGraph, Molecu
     Atom& atom = molecule.atoms[z(bond.to)];
     const bool isLast = b + 1 == molecule.bonds.size() || molecule.bonds[b + 1].from != parent;
 
-    std::vector<Point> neighbors;
-    std::vector<Point> actualNeighbors;
+    Array<Point> neighbors;
+    Array<Point> actualNeighbors;
     std::uint64_t orders = 0;
     for (const auto& neighbor : heavyGraph.neighbors(parent)) {
       neighbors.push_back(places_[z(neighbor.atom)]);

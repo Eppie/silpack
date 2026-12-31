@@ -46,7 +46,7 @@ template <typename Density>
 PixelCoder::FixedShape::FixedShape(Density density) {
   constexpr int kPoints = 2 * static_cast<int>(kShapeReach) * kShapeSteps;
   double sum = 0.0;
-  std::vector<double> sums = {0.0};
+  Array<double> sums = {0.0};
   for (int i = 0; i < kPoints; ++i) {
     sum += static_cast<double>(density((static_cast<float>(i) + 0.5f) / kShapeSteps - kShapeReach));
     sums.push_back(sum);

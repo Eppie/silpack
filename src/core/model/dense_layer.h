@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/memory.h"
 #include "core/parallel.h"
 #include "core/team.h"
@@ -75,7 +75,7 @@ class DenseLayer {
 class AdamWTrainer {
  public:
   /// Parameter gradients for a batch shard, indexed by layer.
-  using Gradients = std::vector<AlignedVector<float>>;
+  using Gradients = Array<AlignedVector<float>>;
   static Gradients makeGradients(std::span<const DenseLayer> layers);
 
   static constexpr float kMaxEmaDecay = 0.9995f;

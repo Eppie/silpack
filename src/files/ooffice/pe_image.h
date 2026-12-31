@@ -5,8 +5,8 @@
 #include <optional>
 #include <span>
 #include <utility>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/little_endian.h"
 
@@ -25,7 +25,7 @@ struct PeImage {
 
   std::uint32_t imageBase = 0;    // where the program is meant to be loaded
   std::uint32_t sizeOfImage = 0;  // in memory
-  std::vector<Section> sections;  // in order
+  Array<Section> sections;        // in order
   /// The table of all places that hold an absolute address.
   std::uint32_t baseRelocFileOffset = 0;
   std::uint32_t baseRelocSize = 0;

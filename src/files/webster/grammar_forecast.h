@@ -8,8 +8,8 @@
 #include <span>
 #include <string>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/hash.h"
 #include "files/webster/entry_state.h"
 #include "files/webster/word_roles.h"
@@ -61,7 +61,7 @@ class GrammarForecast {
   };
   struct Outcome {
     std::uint8_t byte = 0;
-    std::vector<Counts> roles;
+    Array<Counts> roles;
   };
   struct Event {
     std::size_t previous = 0;
@@ -143,10 +143,10 @@ class GrammarForecast {
   // these paths only at its end, when the word role is known.
   Event start_{}, current_{};
   Distribution all_{};
-  std::vector<Distribution> previous_{kRoles}, pair_{256 * kRoles};
-  std::vector<Distribution> preceding_{65536}, setting_{4096}, punctuation_{4096};
+  Array<Distribution> previous_{kRoles}, pair_{256 * kRoles};
+  Array<Distribution> preceding_{65536}, setting_{4096}, punctuation_{4096};
   std::array<float, kRoles> ratios_{};
-  std::unordered_map<std::uint64_t, std::vector<Outcome>> nodes_;
+  std::unordered_map<std::uint64_t, Array<Outcome>> nodes_;
   std::string word_;
   std::uint64_t prefix_ = 0;
   std::array<float, 256> probabilities_{};

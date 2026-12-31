@@ -197,7 +197,7 @@ std::size_t placeInTables(const File& file) {
 }
 
 struct FileLists {
-  std::vector<File> text, tables, gifs;
+  Array<File> text, tables, gifs;
 };
 
 // Establish the complete tar layout before allocating the text or writing any member.

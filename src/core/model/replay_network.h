@@ -6,8 +6,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/lcg32.h"
 #include "core/model/gru_predictor.h"
 
@@ -99,7 +99,7 @@ class ReplayNetwork {
   std::size_t replayLimit_;
   std::span<const float> probabilities_;
   std::uint32_t random_ = 193002;
-  std::vector<Example> examples_;
+  Array<Example> examples_;
   AlignedVector<float> replayState_;
 };
 

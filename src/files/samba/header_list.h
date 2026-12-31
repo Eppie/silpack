@@ -2,8 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
@@ -19,8 +19,9 @@ struct HeaderList {
   };
 
   Bytes first;  // the whole first header; the others only differ in their names and numbers
-  Bytes names;  // a line for each file, with its name in its folder, after a < for each folder that it is not in anymore
-  std::vector<Numbers> numbers;
+  Bytes names;  // a line for each file, with its name in its folder, after a < for each folder that it is not
+                // in anymore
+  Array<Numbers> numbers;
 };
 
 HeaderList splitHeaders(ByteView headers);

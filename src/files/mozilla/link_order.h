@@ -2,7 +2,8 @@
 
 #include <cstdint>
 #include <span>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::mozilla {
 
@@ -11,9 +12,9 @@ struct Relocation {
   std::uint64_t relocationAddress = 0;
   std::uint32_t symbolIndex = 0;  // what the place refers to
   std::uint32_t type = 0;
-  std::uint32_t unused = 0;   // whatever happened to be in memory
+  std::uint32_t unused = 0;         // whatever happened to be in memory
   std::uint32_t sectionNumber = 0;  // the number of the section that the place is in
-  std::uint64_t value = 0;    // what is there now
+  std::uint64_t value = 0;          // what is there now
 };
 
 /// Sorts by symbol, exactly like the linker did. It used the quicksort of early UNIX systems,
@@ -24,9 +25,9 @@ void sortLikeLinker(std::span<Relocation> relocations);
 // addresses ascend within each section. Even an imperfect guess gives a way to
 // restore the exact input by permuting only records for the same symbol.
 struct LinkOrder {
-  std::vector<Relocation> records;
+  Array<Relocation> records;
   // The index in records of each entry before sortLikeLinker.
-  std::vector<std::uint32_t> positions;
+  Array<std::uint32_t> positions;
 };
 
 // Section numbers read from the object header. Zero means absent.

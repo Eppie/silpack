@@ -5,8 +5,8 @@
 #include <cstdint>
 #include <span>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "files/dickens/word_codes.h"
 
 namespace silpack::dickens {
@@ -60,8 +60,8 @@ class WordCache {
     float chapter = 0;
   };
   struct Group {
-    std::vector<Word> words;
-    std::vector<Neighbors> links;
+    Array<Word> words;
+    Array<Neighbors> links;
     unsigned singletons = 0;
     unsigned total = 0;
   };
@@ -74,7 +74,7 @@ class WordCache {
     unsigned item;
     unsigned count;
   };
-  using List = std::vector<Follower>;
+  using List = Array<Follower>;
   static constexpr std::size_t kSources = 7;
   static constexpr std::size_t kCommon = 32;
   static constexpr std::size_t kInputs = kCommon + 2 * kSources;
@@ -85,14 +85,14 @@ class WordCache {
   std::array<std::uint64_t, kSources> keys_{};
   std::array<std::uint64_t, 4> history_{};
   std::size_t previousGroup_ = 0, group_ = 0;
-  std::vector<float> affinity_;
+  Array<float> affinity_;
   unsigned paragraph_ = 0;
   unsigned book_ = 0;
   unsigned breaks_ = 0;
   unsigned time_ = 0;
   bool quoted_ = false, capital_ = false, sentence_ = true;
-  std::vector<Features> features_;
-  std::vector<float> wordProbabilities_;
+  Array<Features> features_;
+  Array<float> wordProbabilities_;
   std::array<float, 256> probabilities_{};
 };
 }  // namespace silpack::dickens

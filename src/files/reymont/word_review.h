@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/lcg32.h"
 #include "core/model/word_prefix_predictor.h"
 
@@ -34,8 +34,8 @@ class WordReview {
     std::uint64_t prefix;
   };
   struct Example {
-    std::vector<std::uint32_t> tokens;
-    std::vector<Letter> letters;
+    Array<std::uint32_t> tokens;
+    Array<Letter> letters;
   };
 
   void review() {
@@ -59,7 +59,7 @@ class WordReview {
   WordPrefixPredictor model_;
   std::size_t window_;
   std::uint32_t random_ = 4043;
-  std::vector<Example> examples_;
+  Array<Example> examples_;
   AlignedVector<float> state_;
 };
 

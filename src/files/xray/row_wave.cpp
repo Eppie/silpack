@@ -99,7 +99,7 @@ void RowWave::findShares() {
 
 void RowWave::findRowWave() {
   std::fill(rowWave_.begin(), rowWave_.end(), 0.0f);
-  std::vector<float> expected(circle_.steps());
+  Array<float> expected(circle_.steps());
   for (std::size_t i = 0; i < kFrequencies; ++i) {
     for (std::size_t step = 0; step < expected.size(); ++step) {
       expected[step] = dotProduct(&shares_[i * phases_], waveFrom(step), phases_);
@@ -139,7 +139,7 @@ void RowWave::drawShape() {
 
 void RowWave::expectNextRow() {
   const std::size_t column = scales_.size() * 3 / 8;
-  std::vector<float> phases(phases_);
+  Array<float> phases(phases_);
   float rows = 0.0f;
   for (std::size_t i = 0; i < kFrequencies; ++i) {
     const std::size_t passed = stepAt(i, column) / kFineSteps;

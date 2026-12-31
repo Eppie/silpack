@@ -3,8 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "files/xray/brightness_scale.h"
 #include "files/xray/circle.h"
 #include "files/xray/row_wave.h"
@@ -61,8 +61,8 @@ class Interference {
 
   std::array<RowWave, 2> waves_;
   SteadyTone tone_;
-  std::vector<Column> columns_;
-  std::vector<float> changes_;
+  Array<Column> columns_;
+  Array<float> changes_;
 
   // For the pixel at hand:
   std::size_t x_ = 0;

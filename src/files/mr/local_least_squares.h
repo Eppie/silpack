@@ -3,8 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/team.h"
 #include "files/mr/slice.h"
 #include "files/mr/wave_forecaster.h"
@@ -44,7 +44,7 @@ class LocalLeastSquares {
   // The table is symmetric, so only one half is stored, column by column. After the neighbors come
   // the forecasts, and the last row is for the products with what the pixel turned out to be. Each
   // column begins at a multiple of 4 rows.
-  using Table = std::vector<float>;
+  using Table = Array<float>;
   float* column(float* table, std::size_t j) const { return table + starts_[j]; }
 
   void gather(const float* at, const WaveForecaster::Forecasts& forecasts);
@@ -64,16 +64,16 @@ class LocalLeastSquares {
   float fade_;
   float shareOfPast_;
   std::size_t width_;
-  std::vector<std::ptrdiff_t> offsets_;
-  std::vector<std::ptrdiff_t> starts_;
+  Array<std::ptrdiff_t> offsets_;
+  Array<std::ptrdiff_t> starts_;
   std::size_t tableSize_ = 0;
 
-  Table above_;                // one table per column, of the pixels above
-  Table nearby_;               // the same, added up over the row
-  Table left_;                 // of the pixels to the left
-  Table factor_;               // scratch
-  std::vector<float> values_;  // of the inputs and of the pixel, relative to something similar
-  std::vector<float> weights_;
+  Table above_;          // one table per column, of the pixels above
+  Table nearby_;         // the same, added up over the row
+  Table left_;           // of the pixels to the left
+  Table factor_;         // scratch
+  Array<float> values_;  // of the inputs and of the pixel, relative to something similar
+  Array<float> weights_;
   float forecast_ = 0.0f;  // the one to improve
 
   // One table for each block of pixels: of the slices before, and of this slice.

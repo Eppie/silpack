@@ -114,7 +114,7 @@ void codeNumbers(SymbolCoder& coder, HeaderList& list) {
   // The time may be the same as before, a little later than the latest so far, or one that
   // occurred earlier. The last of these to be used are first.
   enum TimeKind : std::uint32_t { kSame, kLater, kEarlierOne, kNew };
-  std::vector<std::uint64_t> earlier;
+  Array<std::uint64_t> earlier;
   HeaderList::Numbers last;
   std::uint64_t latest = 0;
   std::array<std::uint32_t, 2> lastKinds{};

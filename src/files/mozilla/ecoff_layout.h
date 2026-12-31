@@ -5,8 +5,8 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack::mozilla {
@@ -35,7 +35,7 @@ class EcoffLayout {
   /// An empty section if there is none with that name.
   const Section& section(std::string_view name) const;
   /// In the order in which they are in the file.
-  const std::vector<Section>& sections() const { return sections_; }
+  const Array<Section>& sections() const { return sections_; }
 
   /// Where `size` bytes of memory are in the file. Nothing if they are not, or not in one section.
   std::optional<std::size_t> offsetOf(std::uint64_t address, std::size_t size) const;
@@ -44,7 +44,7 @@ class EcoffLayout {
   std::uint64_t globalPointer() const { return globalPointer_; }
 
  private:
-  std::vector<Section> sections_;
+  Array<Section> sections_;
   std::uint64_t globalPointer_ = 0;
 };
 

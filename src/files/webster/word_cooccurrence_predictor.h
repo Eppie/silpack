@@ -5,8 +5,8 @@
 #include <span>
 #include <string>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "files/webster/entry_state.h"
 
 namespace silpack::webster {
@@ -49,7 +49,7 @@ class WordCooccurrencePredictor {
     bool head;
     bool newEntry;
   };
-  std::vector<Addition> additions_;
+  Array<Addition> additions_;
   bool collecting_ = false;
   bool newEntry_ = true;
 
@@ -60,15 +60,15 @@ class WordCooccurrencePredictor {
   void normalize(float sum, std::size_t count);
 
   std::unordered_map<std::uint64_t, Id> byHash_;
-  std::vector<Word> words_;
+  Array<Word> words_;
   // Scoring a list uses only these two fields from each related word.
   // Keep them together instead of stepping over 192 links per lookup.
   struct Initial {
     float divisor;
     std::uint8_t letter;
   };
-  std::vector<Initial> initials_;
-  std::array<std::vector<Candidate>, 26> byInitial_;
+  Array<Initial> initials_;
+  std::array<Array<Candidate>, 26> byInitial_;
   std::uint32_t total_ = 0;
   std::array<Id, kAnchors> anchors_{};
   std::size_t count_ = 0;
@@ -76,7 +76,7 @@ class WordCooccurrencePredictor {
   bool readingHead_ = false;
   std::string current_;
   std::array<float, 256> probabilities_{};
-  std::vector<Candidate> active_;
+  Array<Candidate> active_;
   std::size_t support_ = 0;
   std::size_t favorite_ = 0;
 };

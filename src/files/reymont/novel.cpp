@@ -91,10 +91,10 @@ class BlockFinder {
  private:
   /// Reads the lines from the start of `code`, and returns how much was taken.
   std::size_t takeBlock(std::string_view code);
-  std::vector<FoundLine> findLines(std::string_view code) const;
+  Array<FoundLine> findLines(std::string_view code) const;
   /// How many of the lines come out right with the leads of the block.
-  std::size_t countRightMoves(const std::vector<FoundLine>& lines, const TextBlock& block) const;
-  void findLeads(const std::vector<FoundLine>& lines, TextBlock& block) const;
+  std::size_t countRightMoves(const Array<FoundLine>& lines, const TextBlock& block) const;
+  void findLeads(const Array<FoundLine>& lines, TextBlock& block) const;
   void addText(FoundLine line, TextBlock& block);
 
   Novel& novel_;
@@ -129,8 +129,8 @@ std::string BlockFinder::takeBlocks(std::string_view line) {
   }
 }
 
-std::vector<FoundLine> BlockFinder::findLines(std::string_view code) const {
-  std::vector<FoundLine> lines;
+Array<FoundLine> BlockFinder::findLines(std::string_view code) const {
+  Array<FoundLine> lines;
   std::int64_t x = x_;
   std::string lastMove;
   while (true) {
@@ -159,7 +159,7 @@ std::vector<FoundLine> BlockFinder::findLines(std::string_view code) const {
   }
 }
 
-std::size_t BlockFinder::countRightMoves(const std::vector<FoundLine>& lines, const TextBlock& block) const {
+std::size_t BlockFinder::countRightMoves(const Array<FoundLine>& lines, const TextBlock& block) const {
   LineMover mover(block.isIndented, block.leadX, block.leadY);
   std::size_t count = 1;
   while (count < lines.size() && mover.next(lines[count].isIndented) == lines[count].move) ++count;
@@ -168,7 +168,7 @@ std::size_t BlockFinder::countRightMoves(const std::vector<FoundLine>& lines, co
 
 /// Tries all positions that would be rounded to what the PDF file says, for the one that explains the
 /// skips in the lines best.
-void BlockFinder::findLeads(const std::vector<FoundLine>& lines, TextBlock& block) const {
+void BlockFinder::findLeads(const Array<FoundLine>& lines, TextBlock& block) const {
   constexpr int kMostLead = 33;
   std::size_t fewest = lines.size() + 1;
   for (int i = 0; i <= 2 * kMostLead; ++i) {
@@ -233,7 +233,7 @@ void BlockFinder::addText(FoundLine line, TextBlock& block) {
 }
 
 std::size_t BlockFinder::takeBlock(std::string_view code) {
-  std::vector<FoundLine> lines = findLines(code);
+  Array<FoundLine> lines = findLines(code);
   if (lines.empty()) return 0;
 
   TextBlock block;

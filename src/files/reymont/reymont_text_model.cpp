@@ -9,8 +9,8 @@
 
 namespace silpack::reymont {
 
-std::vector<Context> ReymontTextModel::contexts() const {
-  std::vector<Context> contexts;
+Array<Context> ReymontTextModel::contexts() const {
+  Array<Context> contexts;
   bindContexts(plainTextContexts(), words_, contexts);
   // The English word tracker can use any alphabet. The first few letters put
   // different inflections of a word together. The last few indicate its case or tense.
@@ -135,19 +135,18 @@ void ReymontTextModel::readWord(std::uint8_t byte) {
   }
 }
 
-std::vector<Context> ReymontTextModel::apmContexts() const {
+Array<Context> ReymontTextModel::apmContexts() const {
   const WordState& words = words_;
-  auto contexts = textApmContexts(words,
-                                  {"setting and last byte", [&] {
-                                     return hashOf({static_cast<std::uint8_t>(words.punctuation()),
-                                                    std::min<std::size_t>(words.letters().size(), 15),
-                                                    history_.lastBytes() & 255});
-                                   }});
+  auto contexts = textApmContexts(words, {"setting and last byte", [&] {
+                                            return hashOf({static_cast<std::uint8_t>(words.punctuation()),
+                                                           std::min<std::size_t>(words.letters().size(), 15),
+                                                           history_.lastBytes() & 255});
+                                          }});
   contexts.push_back({"expected spelling", [this] { return hashOf({favorite_, certainty_}); }});
   return contexts;
 }
 
-std::vector<MixerContext> ReymontTextModel::firstLayerMixerContexts() const {
+Array<MixerContext> ReymontTextModel::firstLayerMixerContexts() const {
   return {
       {"dialogue", 16, [this] { return 8u * dialogue_ + std::min<std::size_t>(sinceSpeech_, 7); },
        MixerContext::Detail::kBitsSoFar},
@@ -164,7 +163,7 @@ std::vector<MixerContext> ReymontTextModel::firstLayerMixerContexts() const {
   };
 }
 
-std::vector<MixerContext> ReymontTextModel::secondLayerMixerContexts() const {
+Array<MixerContext> ReymontTextModel::secondLayerMixerContexts() const {
   return {
       {"word so far", 4096, [&] { return words_.current() >> 52; }, MixerContext::Detail::kNone},
       {"spelling confidence", 8, [this] { return certainty_; }, MixerContext::Detail::kBitsSoFar},

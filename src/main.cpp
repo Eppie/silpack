@@ -8,8 +8,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/codec.h"
 #include "files/all_formats.h"
@@ -43,7 +43,7 @@ void printUsage() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  std::vector<std::string> arguments(argv + 1, argv + argc);
+  silpack::Array<std::string> arguments(argv + 1, argv + argc);
   const bool verbose = !arguments.empty() && arguments[0] == "-v";
   if (verbose) arguments.erase(arguments.begin());
   const std::size_t count = arguments.size();

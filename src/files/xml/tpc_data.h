@@ -5,7 +5,8 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::xml {
 
@@ -28,7 +29,7 @@ class TpcData {
   static std::uint64_t key(std::uint64_t parent, std::uint64_t element);
 
   /// How many line items each order has.
-  const std::vector<int>& lineCounts() const { return lineCounts_; }
+  const Array<int>& lineCounts() const { return lineCounts_; }
 
  private:
   void addText(std::string_view parent, std::string_view element, std::string text);
@@ -40,8 +41,8 @@ class TpcData {
   void makeRegions();
   void makeSupplier();
 
-  std::unordered_map<std::uint64_t, std::vector<Value>> values_;
-  std::vector<int> lineCounts_;
+  std::unordered_map<std::uint64_t, Array<Value>> values_;
+  Array<int> lineCounts_;
 };
 
 /// Exchange exactly reproducible orders for a dictionary of category labels.

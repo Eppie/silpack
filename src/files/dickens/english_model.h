@@ -3,8 +3,8 @@
 #include <array>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/assistant.h"
 #include "core/file_model.h"
 #include "core/input/word_state.h"
@@ -25,10 +25,10 @@ class EnglishModel final : public FileModel {
   int tableBits() const override { return 19; }
   std::size_t tableWays() const override { return 16; }
   LearningRates learningRates() const override;
-  std::vector<Context> apmContexts() const override;
-  std::vector<Context> contexts() const override;
-  std::vector<MixerContext> firstLayerMixerContexts() const override;
-  std::vector<MixerContext> secondLayerMixerContexts() const override;
+  Array<Context> apmContexts() const override;
+  Array<Context> contexts() const override;
+  Array<MixerContext> firstLayerMixerContexts() const override;
+  Array<MixerContext> secondLayerMixerContexts() const override;
   std::uint64_t currentUnit() const override { return words_.current(); }
   bool calibrate() const override { return true; }
   std::size_t predictionRole() const override { return wordForecast_.role(); }
@@ -56,7 +56,7 @@ class EnglishModel final : public FileModel {
   ValueHistory recall_;
   std::array<float, 256> none_{};
   bool active_ = false;
-  std::vector<std::uint64_t> clues_;
+  Array<std::uint64_t> clues_;
 };
 
 }  // namespace silpack::dickens

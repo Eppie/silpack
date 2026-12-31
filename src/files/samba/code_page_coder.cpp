@@ -36,7 +36,7 @@ struct Partition {
   enum Kind { kNone, kKorean, kChinese } kind = kNone;
   static constexpr unsigned kSyllables = 19 * 21 * 28;
   static constexpr unsigned kHan = 0x9fa6 - kFirstIdeograph;
-  std::array<std::vector<std::uint16_t>, 2> lists;
+  std::array<Array<std::uint16_t>, 2> lists;
   std::array<std::size_t, 2> at{};
   int group(unsigned code) const {
     const auto tail = code & 255u;
@@ -52,7 +52,7 @@ struct Partition {
   bool fits(std::span<const Entry> entries, Kind test) {
     kind = test;
     unsigned last[2]{}, counts[2]{};
-    std::vector<bool> seen(test == kKorean ? kSyllables : kHan);
+    Array<bool> seen(test == kKorean ? kSyllables : kHan);
     const unsigned first = test == kKorean ? kFirstSyllable : kFirstIdeograph;
     for (const auto [code, c] : entries) {
       const int g = group(code);
@@ -68,7 +68,7 @@ struct Partition {
     }
     return std::ranges::all_of(seen, [](bool b) { return b; }) && counts[0] >= 4096;
   }
-  void code(SymbolCoder& coder, std::span<const Entry> entries, const std::vector<int>* prior) {
+  void code(SymbolCoder& coder, std::span<const Entry> entries, const Array<int>* prior) {
     if (entries.size() < kSyllables) return;
     if (!fits(entries, kKorean) && !fits(entries, kChinese)) kind = kNone;
     if (!coder.codeEvenly(kind != kNone, 1)) {
@@ -77,7 +77,7 @@ struct Partition {
     }
     kind = coder.codeEvenly(kind == kChinese, 1) ? kChinese : kKorean;
     const unsigned start = kind == kKorean ? kFirstSyllable : kFirstIdeograph;
-    std::vector<bool> base(kind == kKorean ? kSyllables : kHan, true);
+    Array<bool> base(kind == kKorean ? kSyllables : kHan, true);
     for (const auto [c, v] : entries)
       if (group(c) == 0 && v >= start && v - start < base.size()) base[v - start] = false;
     // Each feature contributes a log-odds correction learned from earlier membership bits.
@@ -176,7 +176,7 @@ void CodePageCoder::code(CodePage& page) {
       // Discard the entire sorted extension from the ranked search in one pass.
       auto& pool = unused_[kIdeographs];
       const auto& ext = sorted.lists[0];
-      std::erase_if(pool, [&](auto c) { return std::ranges::binary_search(ext, c); });
+      eraseIf(pool, [&](auto c) { return std::ranges::binary_search(ext, c); });
     }
     for (Entry& entry : run.entries) {
       codeStep(entry);
@@ -200,7 +200,7 @@ void CodePageCoder::startPage() {
 
 void CodePageCoder::finishPage() {
   const bool isBig = entries_.size() >= kBigPage;
-  std::vector<std::uint16_t> page(256);
+  Array<std::uint16_t> page(256);
   for (std::size_t i = 0; i < entries_.size(); ++i) {
     const auto [code, character] = entries_[i];
     if (pagesWith_[character] < 15) ++pagesWith_[character];
@@ -213,7 +213,7 @@ void CodePageCoder::finishPage() {
 }
 
 void CodePageCoder::add(Entry entry) {
-  std::vector<std::uint16_t>& unused = unused_[blockOf(entry.character)];
+  Array<std::uint16_t>& unused = unused_[blockOf(entry.character)];
   const auto found = std::ranges::lower_bound(unused, entry.character);
   if (found != unused.end() && *found == entry.character) unused.erase(found);
   if (placeOf_[entry.character] < 0) placeOf_[entry.character] = static_cast<int>(entries_.size());
@@ -252,7 +252,7 @@ void CodePageCoder::codeEntry(Entry& entry) {
 }
 
 std::uint16_t CodePageCoder::codeUnused(std::uint16_t code, std::uint16_t character, Block block) {
-  const std::vector<std::uint16_t>& unused = unused_[block];
+  const Array<std::uint16_t>& unused = unused_[block];
   nextRank_ =
       static_cast<std::size_t>(std::ranges::upper_bound(unused, entries_.back().character) - unused.begin());
   answers_.resize(unused.size());
@@ -287,7 +287,7 @@ CodePageCoder::Answers CodePageCoder::answersFor(std::size_t character, std::siz
   // How far it is from an earlier character in this page to the new one in another page.
   const auto distance = [&](std::size_t pagesAgo, std::size_t charactersAgo) -> std::size_t {
     if (placesInBigPages_.size() < pagesAgo || entries_.size() < charactersAgo) return 0;
-    const std::vector<int>& places = placesInBigPages_[placesInBigPages_.size() - pagesAgo];
+    const Array<int>& places = placesInBigPages_[placesInBigPages_.size() - pagesAgo];
     const int from = places[entries_[entries_.size() - charactersAgo].character];
     const int to = places[character];
     return to < 0 ? 1 : from < 0 ? 2 : 3 + static_cast<std::size_t>(levelOf(to - from));

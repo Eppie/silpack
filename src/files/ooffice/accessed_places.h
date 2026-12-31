@@ -3,7 +3,8 @@
 #include <algorithm>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::ooffice {
 
@@ -38,7 +39,7 @@ class AccessedPlaces {
   }
 
   /// Least recently accessed first.
-  const std::vector<Place>& all() const { return places_; }
+  const Array<Place>& all() const { return places_; }
   bool contains(std::int32_t offset) const {
     return std::any_of(places_.begin(), places_.end(), [&](const Place& p) { return p.offset == offset; });
   }
@@ -50,7 +51,7 @@ class AccessedPlaces {
 
  private:
   static constexpr std::size_t kMaxPlaces = 48;
-  std::vector<Place> places_;
+  Array<Place> places_;
 };
 
 }  // namespace silpack::ooffice

@@ -116,12 +116,12 @@ int DictionaryModel::tableBitsOf(std::string_view contextName) const {
   return tableBits();
 }
 
-std::vector<Context> DictionaryModel::contexts() const {
-  std::vector<Context> contexts;
+Array<Context> DictionaryModel::contexts() const {
+  Array<Context> contexts;
   bindContexts(englishContexts(), state_.words(), contexts);
   bindContexts(entryContexts(), state_, contexts);
   // These contexts are used only while transmitting the headwords themselves.
-  std::erase_if(contexts, [](const Context& c) {
+  eraseIf(contexts, [](const Context& c) {
     return c.name == "next known word" || c.name == "headword like the one before";
   });
   contexts.push_back({"forecast and place",
@@ -141,7 +141,7 @@ std::vector<Context> DictionaryModel::contexts() const {
   return contexts;
 }
 
-std::vector<Context> DictionaryModel::apmContexts() const {
+Array<Context> DictionaryModel::apmContexts() const {
   const EnglishWords& words = state_.words();
   return {
       {"related word", [this] { return hashOf({cooccurrence_.favorite(), cooccurrence_.support()}); }},
@@ -152,7 +152,7 @@ std::vector<Context> DictionaryModel::apmContexts() const {
   };
 }
 
-std::vector<MixerContext> DictionaryModel::firstLayerMixerContexts() const {
+Array<MixerContext> DictionaryModel::firstLayerMixerContexts() const {
   using Detail = MixerContext::Detail;
   const EnglishWords& words = state_.words();
   return {
@@ -192,7 +192,7 @@ std::vector<MixerContext> DictionaryModel::firstLayerMixerContexts() const {
   };
 }
 
-std::vector<MixerContext> DictionaryModel::secondLayerMixerContexts() const {
+Array<MixerContext> DictionaryModel::secondLayerMixerContexts() const {
   return {
       {"confidence of the word network", 8, [this] { return words_.confidence(); },
        MixerContext::Detail::kBitsSoFar},

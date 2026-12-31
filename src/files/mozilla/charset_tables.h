@@ -3,8 +3,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <memory>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/symbols/symbol_coder.h"
 
@@ -18,14 +18,14 @@ struct CharsetTable {
 };
 
 /// Removes all such tables from a series of bytes.
-std::vector<CharsetTable> takeCharsetTables(Bytes& bytes);
+Array<CharsetTable> takeCharsetTables(Bytes& bytes);
 
 /// Inverse of takeCharsetTables().
-void putCharsetTables(Bytes& bytes, const std::vector<CharsetTable>& tables);
+void putCharsetTables(Bytes& bytes, const Array<CharsetTable>& tables);
 
 /// The flat, two-byte-to-Unicode lookup tables implied by the compressed maps.
 /// Train the constants model on them so that only differences cost space.
-Bytes reverseGrids(const std::vector<CharsetTable>& tables);
+Bytes reverseGrids(const Array<CharsetTable>& tables);
 
 /// Encode frequency ranks by character order and the GBK extension by its base table.
 /// Both transforms are undone before the data is put back in the libraries.
@@ -39,7 +39,7 @@ class CharsetCoder {
   explicit CharsetCoder(SymbolCoder& coder);
   ~CharsetCoder();
 
-  void code(std::vector<CharsetTable>& tables);
+  void code(Array<CharsetTable>& tables);
 
  private:
   struct Models;

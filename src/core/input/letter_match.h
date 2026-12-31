@@ -2,8 +2,8 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack {
@@ -40,11 +40,11 @@ class LetterMatch {
   std::size_t minLength_;
   std::size_t minNearby_;
   Bytes letters_ = {0};
-  std::vector<bool> gapBefore_ = {false};
+  Array<bool> gapBefore_ = {false};
   bool isGapPending_ = false;
 
-  std::vector<std::uint32_t> lastSeen_;  // by hash of the last minLength letters: the place after them
-  std::size_t position_ = 0;             // where the expected letter is; 0 means no match
+  Array<std::uint32_t> lastSeen_;  // by hash of the last minLength letters: the place after them
+  std::size_t position_ = 0;       // where the expected letter is; 0 means no match
   std::size_t length_ = 0;
   std::size_t lost_ = 0;  // where the last match went wrong; 0 if we gave up on it
   std::size_t lettersSinceLost_ = 0;

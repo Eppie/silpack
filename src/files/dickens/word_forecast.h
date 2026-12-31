@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/replay_network.h"
 #include "files/dickens/word_cache.h"
 
@@ -63,8 +63,8 @@ class WordForecast {
   // the first reader needs the word cache and spelling model.
   bool extra_;
   ReplayNetwork<4> network_;
-  std::vector<float> byteProbabilities_;  // what the network expects between words
-  std::vector<float> probabilities_;
+  Array<float> byteProbabilities_;  // what the network expects between words
+  Array<float> probabilities_;
   std::uint8_t favorite_ = 0;
   std::size_t sureness_ = 0;
 
@@ -77,9 +77,9 @@ class WordForecast {
 
   // The items of the words of each learned class, and the chances of the last forecast among
   // them; the last one is a new word.
-  std::array<std::vector<std::uint32_t>, 64> members_;
-  std::vector<std::uint32_t> items_;
-  std::vector<float> candidateProbabilities_;
+  std::array<Array<std::uint32_t>, 64> members_;
+  Array<std::uint32_t> items_;
+  Array<float> candidateProbabilities_;
   std::uint32_t nextItem_ = 0;
 };
 

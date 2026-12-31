@@ -38,8 +38,8 @@ struct Range {
 
 struct Table {
   bool hasExtraWord = false;  // after the kinds of the ranges
-  std::vector<Range> ranges;
-  std::vector<uint16_t> list;
+  Array<Range> ranges;
+  Array<uint16_t> list;
 };
 
 // A table starts with the number of ranges, and the positions of the three parts that follow. All
@@ -50,7 +50,7 @@ constexpr std::size_t kKindsPerWord = 4;
 // A mapping tool can construct both tables from one list of character
 // pairs. First take long consecutive runs, then group remaining entries
 // across short gaps. Earlier runs can leave holes within those groups.
-Table inverseTable(std::vector<uint16_t> entries, bool compact) {
+Table inverseTable(Array<uint16_t> entries, bool compact) {
   const std::size_t run = compact ? 3 : 6;
   const std::size_t spacing = compact ? 3 : 11;
   Table result;
@@ -151,8 +151,8 @@ std::optional<Table> readTable(ByteView bytes) {
 
 // What is known from a table: which character stands for which.
 struct Relation {
-  std::vector<uint16_t> forward = std::vector<uint16_t>(kCharacters, kNothing);
-  std::vector<uint16_t> backward = std::vector<uint16_t>(kCharacters, kNothing);
+  Array<uint16_t> forward = Array<uint16_t>(kCharacters, kNothing);
+  Array<uint16_t> backward = Array<uint16_t>(kCharacters, kNothing);
 
   void add(std::size_t character, uint16_t value) {
     if (isNothing(value) || character >= kCharacters) return;
@@ -163,8 +163,8 @@ struct Relation {
 
 }  // namespace
 
-std::vector<CharsetTable> takeCharsetTables(Bytes& bytes) {
-  std::vector<CharsetTable> tables;
+Array<CharsetTable> takeCharsetTables(Bytes& bytes) {
+  Array<CharsetTable> tables;
   Bytes rest;
   std::size_t before = 0;
   constexpr std::size_t kMaxTables = 0xFFFF;
@@ -186,7 +186,7 @@ std::vector<CharsetTable> takeCharsetTables(Bytes& bytes) {
   return tables;
 }
 
-void putCharsetTables(Bytes& bytes, const std::vector<CharsetTable>& tables) {
+void putCharsetTables(Bytes& bytes, const Array<CharsetTable>& tables) {
   Bytes all;
   auto next = bytes.begin();
   for (const CharsetTable& table : tables) {
@@ -200,14 +200,14 @@ void putCharsetTables(Bytes& bytes, const std::vector<CharsetTable>& tables) {
   bytes = std::move(all);
 }
 
-Bytes reverseGrids(const std::vector<CharsetTable>& tables) {
+Bytes reverseGrids(const Array<CharsetTable>& tables) {
   // In JIS and several other encodings, each byte of a code lies in 0x21..0x7e.
   constexpr std::size_t kSide = 94;
   Bytes examples;
   for (const CharsetTable& packed : tables) {
     const auto table = readTable(packed.bytes);
     if (!table) continue;
-    std::vector<uint16_t> grid(kSide * kSide, kReplacement);
+    Array<uint16_t> grid(kSide * kSide, kReplacement);
     std::size_t used = 0, outside = 0;
     for (const auto& range : table->ranges) {
       const std::size_t end = range.kind == Range::kSingle ? range.first : range.last;
@@ -275,9 +275,9 @@ void maskExtension(Bytes& data, std::size_t start) {
 // better ordering for the second.
 constexpr std::size_t kRanks = 8192;
 constexpr std::size_t kMinRanks = 2048;
-using RankOrder = std::vector<uint16_t>;
+using RankOrder = Array<uint16_t>;
 
-RankOrder initialOrder(const std::vector<RankOrder>& earlier, std::size_t size) {
+RankOrder initialOrder(const Array<RankOrder>& earlier, std::size_t size) {
   for (const auto& order : earlier) {
     if (order.size() == size) return order;
   }
@@ -289,7 +289,7 @@ RankOrder initialOrder(const std::vector<RankOrder>& earlier, std::size_t size) 
 void prepareRanks(Bytes& data) {
   std::size_t start = 4;
   Bytes tables;
-  std::vector<RankOrder> earlier;
+  Array<RankOrder> earlier;
   std::size_t position = 0;
   while (start + 2 * kMinRanks <= data.size()) {
     if (tables.empty()) {
@@ -352,7 +352,7 @@ void restoreRanks(Bytes& data) {
   data.resize(data.size() - 4);
   if (start >= data.size()) return;
   std::size_t position = start;
-  std::vector<RankOrder> earlier;
+  Array<RankOrder> earlier;
   Bytes tables;
   while (position + 2 <= data.size()) {
     const auto n = readLittleEndian(data, position, 2);
@@ -416,7 +416,7 @@ void restoreData(Bytes& data) {
 struct CharsetCoder::Models {
   // A way to guess the value for a character from one of the earlier tables.
   struct Source {
-    const std::vector<uint16_t>* values = nullptr;
+    const Array<uint16_t>* values = nullptr;
     int score = 0;  // rises when it is right, and falls when it is wrong
     uint32_t streak = 0;
   };
@@ -441,12 +441,12 @@ struct CharsetCoder::Models {
                                                                            .hints = kGuesses,
                                                                            .mixerContextSizes = {64, 64, 256},
                                                                            .tableBits = 18})};
-  std::vector<std::unique_ptr<Relation>> relations;
+  Array<std::unique_ptr<Relation>> relations;
 
   // Big5 and parts of CNS 11643 order many of the same characters alike,
   // but one has 157 positions per lead byte and the other 94. Work in
   // row-major indices and code the difference when that is more regular.
-  std::vector<uint16_t> big5;
+  Array<uint16_t> big5;
   static constexpr unsigned kSide = 94;
   static constexpr unsigned kGrid = kSide * kSide;
 
@@ -531,7 +531,7 @@ struct CharsetCoder::Models {
     constexpr unsigned choices = 8;
     if (table.ranges.size() < 32 || relations.empty()) return false;
     const auto available = std::min<std::size_t>(choices, relations.size());
-    const auto& inverseOf = [&](unsigned index) -> const std::vector<uint16_t>& {
+    const auto& inverseOf = [&](unsigned index) -> const Array<uint16_t>& {
       return relations[relations.size() - 1 - index]->backward;
     };
     unsigned selected = 0;
@@ -567,10 +567,10 @@ struct CharsetCoder::Models {
   // then determine the pairs. Use the shortcut only on an exact rebuild.
   bool increasing(SymbolCoder& coder, Table& table) {
     if (table.ranges.size() < 64) return false;
-    std::vector<std::array<uint16_t, 2>> points;
+    Array<std::array<uint16_t, 2>> points;
     const auto canRebuild = [&]() {
       if (table.list.size() < 1024) return false;
-      std::vector<uint16_t> target(kCharacters, kNothing);
+      Array<uint16_t> target(kCharacters, kNothing);
       for (const auto& r : table.ranges) {
         const unsigned end = r.kind == Range::kSingle ? r.first : r.last;
         for (unsigned c = r.first; c <= end; ++c) {
@@ -621,7 +621,7 @@ struct CharsetCoder::Models {
   void remember(std::unique_ptr<Relation> relation);
 
   // About the current table.
-  std::vector<Source> sources;
+  Array<Source> sources;
   uint16_t previous = 0;  // the last value that is a character
   uint16_t beforePrevious = 0;
   uint32_t holes = 0;  // for the latest values: whether they stand for nothing
@@ -762,7 +762,7 @@ void CharsetCoder::Models::codeTable(SymbolCoder& coder, Table& table) {
   Range last{.kind = Range::kKinds};
   std::size_t used = 0;  // of the list
   uint32_t recentKinds = 0;
-  std::vector<char> isKnown(table.list.size());
+  Array<char> isKnown(table.list.size());
   for (Range& range : table.ranges) {
     const Source* guide = best();
     const auto expected = [&](std::size_t character) -> std::optional<uint16_t> {
@@ -866,7 +866,7 @@ void CharsetCoder::Models::remember(std::unique_ptr<Relation> relation) {
 CharsetCoder::CharsetCoder(SymbolCoder& coder) : coder_(coder), models_(std::make_unique<Models>()) {}
 CharsetCoder::~CharsetCoder() = default;
 
-void CharsetCoder::code(std::vector<CharsetTable>& tables) {
+void CharsetCoder::code(Array<CharsetTable>& tables) {
   tables.resize(models_->counts.code(coder_, tables.size(), 2, {}, {1}));
   for (CharsetTable& table : tables) {
     table.before = models_->positions.code(coder_, table.before, 4, {0}, {0});

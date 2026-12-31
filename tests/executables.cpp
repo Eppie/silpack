@@ -5,8 +5,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/little_endian.h"
 #include "core/progress.h"
 #include "files/mozilla/alpha.h"
@@ -30,7 +30,7 @@ using silpack::Bytes;
 // displacement and occasional holes. The third table is unrelated.
 bool charsetGrids() {
   using namespace silpack::mozilla;
-  std::vector<CharsetTable> tables;
+  silpack::Array<CharsetTable> tables;
   constexpr unsigned count = 94 * 94;
   for (unsigned kind = 0; kind < 3; ++kind) {
     Bytes data(2 * (8 + count));
@@ -47,12 +47,11 @@ bool charsetGrids() {
     tables.push_back({kind * 11, std::move(data)});
   }
   auto encoded = tables;
-  const auto payload = encodeSymbols([&](silpack::SymbolCoder& writer) {
-    CharsetCoder(writer).code(encoded);
-  });
+  const auto payload =
+      encodeSymbols([&](silpack::SymbolCoder& writer) { CharsetCoder(writer).code(encoded); });
   silpack::ArithmeticDecoder decoder(payload);
   silpack::SymbolDecoder reader(decoder);
-  std::vector<CharsetTable> decoded;
+  silpack::Array<CharsetTable> decoded;
   CharsetCoder(reader).code(decoded);
   decoder.finish();
   return std::ranges::equal(tables, decoded, [](const auto& a, const auto& b) {
@@ -263,7 +262,7 @@ bool alphaFrames() {
   bytes[data + 9] = 0x80;
   bytes[data + 22] = 0xFF;  // No descriptor pointer in the last entry.
   const Bytes original = bytes;
-  const std::vector<File*> files = {&file};
+  const silpack::Array<File*> files = {&file};
   ObjectCoder encoder(files);
   encoder.readLibraries();
   const Bytes encoded = encoder.takeRest();
@@ -284,7 +283,7 @@ bool alphaFrames() {
 bool linkerOrder() {
   using namespace silpack;
   using namespace silpack::mozilla;
-  std::vector<Relocation> sorted;
+  silpack::Array<Relocation> sorted;
   for (std::uint32_t i = 0; i < 521; ++i) {
     const auto place = (i * 73u) % 521u;
     sorted.push_back({.relocationAddress = 8 * place, .symbolIndex = i % 2, .sectionNumber = 1, .value = i});
@@ -307,14 +306,14 @@ bool linkerOrder() {
 // order, applying the correction permutation must restore every entry.
 bool descendingAddresses() {
   using namespace silpack::mozilla;
-  std::vector<Relocation> sorted;
+  silpack::Array<Relocation> sorted;
   for (std::uint32_t i = 0; i < 1301; ++i) {
     const auto section = i < 1290 ? 1u : i < 1292 ? 2u : 3u;
     sorted.push_back({.relocationAddress = (1301 - i) * 8, .symbolIndex = 3, .sectionNumber = section});
   }
   sortLikeLinker(sorted);
   const auto order = findLinkOrder(sorted, {.unwind = 2, .smallData = 3});
-  std::vector<Relocation> corrected;
+  silpack::Array<Relocation> corrected;
   for (const auto index : order.positions) corrected.push_back(order.records.at(index));
   sortLikeLinker(corrected);
   return std::ranges::equal(sorted, corrected, {}, &Relocation::relocationAddress,

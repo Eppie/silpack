@@ -1,7 +1,8 @@
 #pragma once
 
 #include <cstddef>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::xray {
 
@@ -50,9 +51,9 @@ class LocalAverage {
 
   float keepColumn_;
   float keepRow_;
-  std::vector<float> row_;
-  std::vector<Sum> above_;  // from all earlier rows
-  Sum left_;                // from this row
+  Array<float> row_;
+  Array<Sum> above_;  // from all earlier rows
+  Sum left_;          // from this row
 };
 
 }  // namespace silpack::xray

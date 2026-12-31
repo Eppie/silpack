@@ -4,17 +4,17 @@
 #include <cstddef>
 #include <cstdint>
 #include <string>
-#include <vector>
 
+#include "core/array.h"
 #include "core/model/gru_predictor.h"
 #include "core/symbols/context_mixing_symbol_model.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "core/symbols/symbol_model.h"
-#include "files/nci/molecule_layout_coder.h"
-#include "files/nci/molecule.h"
-#include "files/nci/registry_model.h"
 #include "files/nci/heavy_atom_graph.h"
+#include "files/nci/molecule.h"
+#include "files/nci/molecule_layout_coder.h"
+#include "files/nci/registry_model.h"
 #include "files/nci/smiles_coder.h"
 
 namespace silpack::nci {
@@ -33,8 +33,8 @@ class MoleculeCoder {
   // Regular molecules, piece by piece.
   HeavyAtomGraph codeHeavyAtomGraph(Molecule& molecule);
   void codeAtom(HeavyAtomGraph& heavyGraph, const HeavyAtomGraph& whole, int i, int left);
-  void codeBondList(const HeavyAtomGraph& heavyGraph, std::vector<Bond>& bonds);
-  void codeHydrogens(const HeavyAtomGraph& heavyGraph, const std::vector<int>& parents, Molecule& molecule);
+  void codeBondList(const HeavyAtomGraph& heavyGraph, Array<Bond>& bonds);
+  void codeHydrogens(const HeavyAtomGraph& heavyGraph, const Array<int>& parents, Molecule& molecule);
 
   // All other molecules.
   bool codeFragments(Molecule& molecule);

@@ -4,8 +4,8 @@
 #include <cstddef>
 #include <cstdint>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "files/samba/screenshot.h"
 
@@ -57,8 +57,8 @@ class ScreenshotSolver {
     bool three = false;  // four samples split as 1, 2, 1
   };
   struct Plan {
-    std::vector<int> rowSamples, columnSamples;
-    std::vector<End> rows, columns;
+    Array<int> rowSamples, columnSamples;
+    Array<End> rows, columns;
   };
   Plan planFor(const Screenshot& screenshot) const;
 
@@ -81,14 +81,14 @@ class ScreenshotSolver {
   void solveRows(Screenshot& screenshot, const Plan& plan, int row, bool knowsNext, Columns columns);
 
   /// For each row of the screenshot, which of its pixels had a part in something wrong.
-  std::vector<std::vector<bool>> suspects(const Screenshot& screenshot, const Plan& plan) const;
+  Array<Array<bool>> suspects(const Screenshot& screenshot, const Plan& plan) const;
 
   const Bytes& picture_;
   std::size_t width_;
   std::size_t height_;
-  std::vector<float> wrongCosts_;  // for each pixel of the picture
+  Array<float> wrongCosts_;  // for each pixel of the picture
   std::size_t beamWidth_ = 40;
-  std::vector<std::vector<BeamEntry>> beams_;  // for each column
+  Array<Array<BeamEntry>> beams_;  // for each column
 };
 
 }  // namespace silpack::samba

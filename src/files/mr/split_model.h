@@ -3,11 +3,11 @@
 #include <array>
 #include <cstddef>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/coding/bit_predictor.h"
-#include "core/model/mixer.h"
 #include "core/model/adaptive_probability_map.h"
+#include "core/model/mixer.h"
 
 namespace silpack::mr {
 
@@ -40,7 +40,7 @@ class SplitModel {
 
  private:
   std::size_t opinions_;
-  std::vector<float> inputs_;
+  Array<float> inputs_;
   std::array<Mixer, 3> mixers_;  // by node; by node and error level; by node and brightness
   std::array<float, Mixer::kLanes> results_{};
   Mixer lastMixer_;

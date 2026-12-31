@@ -6,8 +6,8 @@
 #include <cstdint>
 #include <span>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/assistant.h"
 #include "core/input/english_words.h"
 #include "core/input/word_state.h"
@@ -25,7 +25,7 @@ class ReymontTextModel final : public TextForecast {
   explicit ReymontTextModel(const History& history) : TextForecast(history, 144) { words_.next(true, '\n'); }
 
   void next(std::uint8_t byte) override;
-  std::vector<Context> apmContexts() const override;
+  Array<Context> apmContexts() const override;
 
   LearningRates learningRates() const override {
     auto rates = TextForecast::learningRates();
@@ -36,9 +36,7 @@ class ReymontTextModel final : public TextForecast {
   bool calibrate() const override { return true; }
   // The forecasts have different strengths when a new word starts,
   // after one or two letters and when its ending is taking shape.
-  std::size_t predictionRole() const override {
-    return 1 + std::min<std::size_t>(forms_.length(), 3);
-  }
+  std::size_t predictionRole() const override { return 1 + std::min<std::size_t>(forms_.length(), 3); }
   std::size_t byteForecasts() const override { return 5; }
   std::span<const float> byteForecast(std::size_t which) const override {
     if (which == 4)
@@ -52,9 +50,9 @@ class ReymontTextModel final : public TextForecast {
     return tableBits();
   }
   int tableBits() const override { return 19; }
-  std::vector<MixerContext> firstLayerMixerContexts() const override;
-  std::vector<MixerContext> secondLayerMixerContexts() const override;
-  std::vector<Context> contexts() const override;
+  Array<MixerContext> firstLayerMixerContexts() const override;
+  Array<MixerContext> secondLayerMixerContexts() const override;
+  Array<Context> contexts() const override;
   std::uint64_t currentUnit() const override { return words_.current(); }
 
  private:
@@ -71,14 +69,14 @@ class ReymontTextModel final : public TextForecast {
   ReplayNetwork<1> review_{
       {.tokenCount = 256, .hiddenSize = 224, .bpttWindow = 96, .outputLearningRate = 0.04f}, 3};
   ValueHistory historyModel_;
-  std::vector<std::uint64_t> clues_;
+  Array<std::uint64_t> clues_;
   void recall(std::uint8_t byte);
   WordState words_;
   EnglishWords forms_;
   RecentWords recent_;
   WordReview spellings_{
       {.tokenCount = kTokens, .hiddenSize = 224, .bpttWindow = 64, .outputLearningRate = 0.018f}};
-  std::vector<std::uint32_t> hints_;
+  Array<std::uint32_t> hints_;
   std::uint64_t prefix_ = 0;
   std::array<Assistant, 2> assistants_;
   std::uint32_t ending_ = 0;

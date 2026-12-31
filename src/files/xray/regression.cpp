@@ -112,7 +112,7 @@ void ClassRegression::endRow() {
   for (std::size_t x = 0; x < width_; ++x) members_[classes_[x]].push_back(x);
   for (std::size_t number = 0; number < all_.size(); ++number) {
     Class& c = all_[number];
-    std::vector<std::size_t>& members = members_[number];
+    Array<std::size_t>& members = members_[number];
     for (std::size_t first = 0; first < members.size(); first += NormalEquations::kBatch) {
       std::array<const float*, NormalEquations::kBatch> examples;
       std::array<float, NormalEquations::kBatch> importance;

@@ -6,8 +6,8 @@
 #include <optional>
 #include <span>
 #include <unordered_map>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/hash.h"
 #include "core/symbols/context_mixing_symbol_model.h"
@@ -56,10 +56,10 @@ class RelocationCoder {
 
   /// `relocations` must have the right size already. `constants` are the contents of .rconst.
   /// The direct branches needed here are unchanged by removing jump hints from .text.
-  void code(std::vector<Relocation>& relocations, const Library& library, ByteView constants, ByteView code);
+  void code(Array<Relocation>& relocations, const Library& library, ByteView constants, ByteView code);
 
   /// Restore the exact input to the linker after coding the more regular guess.
-  void codeOrder(std::vector<Relocation>& records, std::span<const std::uint32_t> positions);
+  void codeOrder(Array<Relocation>& records, std::span<const std::uint32_t> positions);
 
  private:
   static constexpr std::size_t kSections = 32;
@@ -121,8 +121,8 @@ class RelocationCoder {
   /// The string behind the one that starts at an address.
   std::optional<std::uint64_t> nextString(std::uint64_t address) const;
 
-  void codePermutation(std::vector<Relocation>& records, const std::vector<Relocation>& ordered,
-                       const std::vector<std::uint32_t>& ranks, std::span<const std::uint32_t> entries,
+  void codePermutation(Array<Relocation>& records, const Array<Relocation>& ordered,
+                       const Array<std::uint32_t>& ranks, std::span<const std::uint32_t> entries,
                        std::uint32_t first);
   ContextMixingSymbolModel orderModel_{
       {.bits = 8, .contexts = 12, .mixerContextSizes = {16, 16, 33}, .tableBits = 15}};
@@ -146,11 +146,11 @@ class RelocationCoder {
   std::array<Target, kSections> targets_;
   std::uint32_t section_ = 0;
   std::uint32_t lastSymbol_ = 0;
-  std::vector<std::uint32_t> unusedSoFar_;
+  Array<std::uint32_t> unusedSoFar_;
   std::unordered_map<std::uint32_t, std::uint32_t> unusedNext_;
 
   // About all of them.
-  std::vector<Past> history_;
+  Array<Past> history_;
   std::array<Match, kMatches> matches_;
   std::unordered_map<std::uint32_t, std::uint64_t> lastValue_;  // of a name, in any library
   std::array<std::uint64_t, 5> recent_{};                       // hashes of the last 0, 1, 2... relocations

@@ -8,8 +8,8 @@
 #include <random>
 #include <span>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/lcg32.h"
 #include "core/model/adaptive_probability_map.h"
 #include "core/model/byte_network.h"
@@ -172,7 +172,7 @@ bool replay() {
 
 // Compare with sums over all values that begin with the same bits.
 bool prefixProbabilityTree() {
-  std::vector<float> probabilities(32);
+  silpack::Array<float> probabilities(32);
   for (std::size_t i = 0; i < probabilities.size(); ++i) probabilities[i] = static_cast<float>(i * i % 7);
   silpack::PrefixProbabilityTree tree;
   tree.set(probabilities);
@@ -194,7 +194,7 @@ bool fieldHistory() {
   constexpr std::array<std::uint64_t, 4> clues = {13, 67, 91, 127};
   for (const int bits : {1, 3, 5, 8}) {
     const std::uint32_t count = 1u << bits;
-    const std::vector<float> forecast(count, 1.0f / static_cast<float>(count));
+    const silpack::Array<float> forecast(count, 1.0f / static_cast<float>(count));
     ValueHistory history;
     float inputs[2]{};
     for (unsigned i = 0; i < 300; ++i) {
@@ -269,7 +269,7 @@ bool sharedMixers(float feedback = 0) {
   using silpack::MixerContext;
   using silpack::MixerLayer;
   std::size_t set = 0;
-  const std::vector<MixerContext> mixerContexts{
+  const silpack::Array<MixerContext> mixerContexts{
       {"test", 23, [&] { return set; }, MixerContext::Detail::kNone}};
   const auto make = [&] { return MixerLayer(mixerContexts, 16, 0.02f); };
   auto a = make(), b = make(), c = make(), d = make(), e = make(), f = make();
@@ -399,7 +399,7 @@ bool roleCalibration() {
 bool denseBatches(std::size_t inputs, std::size_t outputs, std::size_t first) {
   constexpr std::size_t count = 32, step = 4;
   silpack::DenseLayer layer(inputs, outputs, 0.3f, 920);
-  std::vector<float> x(count * inputs), slope(count * outputs);
+  silpack::Array<float> x(count * inputs), slope(count * outputs);
   std::mt19937 generator(25);
   const auto sample = [&] { return static_cast<float>(generator() % 5001) / 2105.0f - 1.0f; };
   std::generate(x.begin(), x.end(), sample);
@@ -410,7 +410,7 @@ bool denseBatches(std::size_t inputs, std::size_t outputs, std::size_t first) {
     layer.forward(x.data() + e * inputs, reference.data() + e * outputs, step);
   if (output != reference) return false;
 
-  std::vector<float> gradient(layer.parameterCount(), 0.03f);
+  silpack::Array<float> gradient(layer.parameterCount(), 0.03f);
   auto slow = gradient;
   const silpack::Range blocks{0, layer.blocks()};
   const silpack::Range rows{first, inputs};

@@ -3,8 +3,8 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 
 namespace silpack {
@@ -31,9 +31,9 @@ class Followers {
   }
   static void push(std::uint32_t& bytes, std::uint8_t byte) { bytes = bytes << 8 | byte; }
 
-  std::vector<std::uint32_t> afterOne_ = std::vector<std::uint32_t>(1 << 8);
-  std::vector<std::uint32_t> afterTwo_ = std::vector<std::uint32_t>(1 << 16);
-  std::vector<std::uint32_t> afterThree_ = std::vector<std::uint32_t>(1 << kSlotBits);
+  Array<std::uint32_t> afterOne_ = Array<std::uint32_t>(1 << 8);
+  Array<std::uint32_t> afterTwo_ = Array<std::uint32_t>(1 << 16);
+  Array<std::uint32_t> afterThree_ = Array<std::uint32_t>(1 << kSlotBits);
 };
 
 // The input up to the current position, and what can be said about it without knowing what

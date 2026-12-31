@@ -5,8 +5,8 @@
 #include <memory>
 #include <optional>
 #include <span>
-#include <vector>
 
+#include "core/array.h"
 #include "core/bytes.h"
 #include "core/memory.h"
 #include "core/model/adaptive_bit_probability.h"
@@ -54,23 +54,23 @@ class MatchModel {
       std::uint32_t stream = 0;
       std::uint32_t position = 0;
     };
-    std::vector<Bytes> streams;
-    std::vector<Occurrence> latest;
+    Array<Bytes> streams;
+    Array<Occurrence> latest;
   };
   std::shared_ptr<Published> published_;
   std::uint32_t stream_ = 0;
   Bytes pending_;
-  std::vector<std::uint32_t> keys_;
+  Array<std::uint32_t> keys_;
   const Bytes* source_ = nullptr;  // null for a match in our own history
 
   std::size_t minLength_;
   int maxMisses_;
   AlignedVector<std::uint32_t> lastSeen_;  // by hash of minLength_ bytes: the position after them
-  std::size_t position_ = 0;             // where the expected byte is; 0 means no match
+  std::size_t position_ = 0;               // where the expected byte is; 0 means no match
   std::size_t length_ = 0;
   int misses_ = 0;
   std::optional<std::uint8_t> expected_;
-  std::vector<AdaptiveBitProbability> reliability_;  // by length and misses
+  Array<AdaptiveBitProbability> reliability_;  // by length and misses
   AdaptiveBitProbability* situation_ = nullptr;
 };
 

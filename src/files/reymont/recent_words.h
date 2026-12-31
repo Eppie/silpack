@@ -7,7 +7,8 @@
 #include <cstdint>
 #include <span>
 #include <string>
-#include <vector>
+
+#include "core/array.h"
 
 namespace silpack::reymont {
 
@@ -19,7 +20,7 @@ class RecentWords {
 
   void letter(std::uint8_t lower, bool capital) {
     if (!length_) capital_ = capital;
-    std::erase_if(candidates_, [&](Candidate c) {
+    eraseIf(candidates_, [&](Candidate c) {
       return c.entry->word.size() <= length_ || static_cast<std::uint8_t>(c.entry->word[length_]) != lower;
     });
     ++length_;
@@ -86,8 +87,8 @@ class RecentWords {
   }
 
   std::array<Entry, 512> recent_{};
-  std::vector<Candidate> candidates_;
-  std::vector<std::uint32_t> counts_ = std::vector<std::uint32_t>(1 << 20);
+  Array<Candidate> candidates_;
+  Array<std::uint32_t> counts_ = Array<std::uint32_t>(1 << 20);
   std::array<float, 256> probabilities_{};
   std::size_t length_ = 0;
   std::size_t position_ = 0;

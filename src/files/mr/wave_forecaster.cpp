@@ -81,7 +81,7 @@ double dot(const double* a, const double* b, std::size_t size) {
 constexpr int kLag = 3 * static_cast<int>(Slice::kBorder) + 4;
 struct Covariance {
   static constexpr std::size_t kStride = 2 * kLag + 1;
-  std::vector<double> values = std::vector<double>(kStride * kStride);
+  Array<double> values = Array<double>(kStride * kStride);
 
   static std::size_t index(int down, int right) {
     return static_cast<std::size_t>(down + kLag) * kStride + static_cast<std::size_t>(right + kLag);
@@ -194,7 +194,7 @@ double covariance(const Covariance& kernel, const Difference& y, const Differenc
 
 /// Solves a system of linear equations. Row `size` of the symmetric table has the right side. Only
 /// the lower half of the table is used.
-void solveCholesky(std::vector<double>& table, std::size_t size, float* solution) {
+void solveCholesky(Array<double>& table, std::size_t size, float* solution) {
   const std::size_t stride = size + 1;
   const auto row = [&](std::size_t i) { return &table[i * stride]; };
   // Split the table into a triangular one times its mirror image. This solves half of it, too.
@@ -238,7 +238,7 @@ void WaveForecaster::findWeights(std::size_t entry, float* weights, bool directi
   const std::size_t begin = directional ? kForecasts : 0;
   const std::size_t count = directional ? kDirected : kForecasts;
   const std::size_t size = places_.size();
-  std::vector<Interpolation> rows, columns;
+  Array<Interpolation> rows, columns;
   rows.reserve(size);
   columns.reserve(size);
   const float rowStep = 1.0f + origin.rowStretch;
@@ -247,7 +247,7 @@ void WaveForecaster::findWeights(std::size_t entry, float* weights, bool directi
     rows.emplace_back(origin.row - static_cast<float>(place.up) * rowStep);
     columns.emplace_back(origin.column + static_cast<float>(place.right) * columnStep);
   }
-  std::vector<std::vector<double>> tables(count);
+  Array<Array<double>> tables(count);
   for (auto& table : tables) table.resize(size * size);
   for (std::size_t p = 0; p < size; ++p) {
     for (std::size_t q = 0; q <= p; ++q) {

@@ -7,8 +7,8 @@
 #include <stdexcept>
 #include <string>
 #include <string_view>
-#include <vector>
 
+#include "core/array.h"
 #include "core/codec.h"
 #include "core/input/tar.h"
 #include "core/little_endian.h"
@@ -387,7 +387,7 @@ bool textLayout() {
   const auto payload = encodeSymbols([](SymbolEncoder& encoder) { encoder.codeEvenly(42, 32); });
   return rejects([&] {
            decodeSymbols(payload, [](SymbolDecoder& decoder) {
-             std::vector<reymont::TextBlock> blocks;
+             silpack::Array<reymont::TextBlock> blocks;
              const std::string text = "a\n";
              reymont::PdfLayoutCoder(decoder, text).code(blocks);
            });

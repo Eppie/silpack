@@ -160,8 +160,8 @@ void EnglishModel::next(std::uint8_t byte) {
   recall_.begin(clues_, wordForecast_.probabilities());
 }
 
-std::vector<Context> EnglishModel::contexts() const {
-  std::vector<Context> contexts;
+Array<Context> EnglishModel::contexts() const {
+  Array<Context> contexts;
   bindContexts(plainTextContexts(), words_, contexts);
   bindContexts<EnglishState>(kContexts, english_, contexts);
   // What the word network expects, for the contexts to learn how right it is.
@@ -186,9 +186,9 @@ FileModel::LearningRates EnglishModel::learningRates() const {
           .feedbackFraction = 0.5f};
 }
 
-std::vector<Context> EnglishModel::apmContexts() const {
+Array<Context> EnglishModel::apmContexts() const {
   const WordForecast& forecast = wordForecast_;
-  std::vector<Context> contexts = {
+  Array<Context> contexts = {
       {"word so far, word before", [&] { return hashOf({english_.current(), english_.word(1)}); }},
       {"class before, last byte",
        [&] { return hashOf({english_.wordClass(1), english_.lastByte(), english_.letters() > 0}); }},
@@ -208,7 +208,7 @@ std::size_t EnglishModel::situation() const {
   return std::min<std::size_t>(english_.letters(), 7) * 5 + kindOf(english_.lastByte());
 }
 
-std::vector<MixerContext> EnglishModel::firstLayerMixerContexts() const {
+Array<MixerContext> EnglishModel::firstLayerMixerContexts() const {
   return {
       {"letters, last byte", kSituations, [this] { return situation(); }, MixerContext::Detail::kBitsSoFar},
       {"quotes, sentence", 4 * 5 * 2,
@@ -221,7 +221,7 @@ std::vector<MixerContext> EnglishModel::firstLayerMixerContexts() const {
   };
 }
 
-std::vector<MixerContext> EnglishModel::secondLayerMixerContexts() const {
+Array<MixerContext> EnglishModel::secondLayerMixerContexts() const {
   return {
       {"letters, last byte", kSituations, [this] { return situation(); }},
       {"word so far", 4096, [this] { return static_cast<std::size_t>(english_.current() >> 52); },
