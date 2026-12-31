@@ -20,15 +20,15 @@ namespace silpack::samba {
 // letters at each prefix of the name. It also sees words in the manuals.
 class NameForecast {
  public:
-  void next(std::uint8_t byte, const text::TextState& state) {
-    spell(byte, state);
+  void next(std::uint8_t byte, const text::TextState& state, std::uint64_t style) {
+    spell(byte, state, style);
     words_.next(state, chances(), scope_);
   }
 
   std::span<const float> wordChances() const { return words_.chances(); }
 
  private:
-  void spell(std::uint8_t byte, const text::TextState& state) {
+  void spell(std::uint8_t byte, const text::TextState& state, std::uint64_t style) {
     // The layout of the PDF is handled by text::PdfPage, and the words have
     // already occurred in another version of the manual.
     hidden_ = state.kind() == text::TextKind::kPdfPage || state.kind() == text::TextKind::kPdfFrame;
@@ -57,7 +57,7 @@ class NameForecast {
     }
 
     const auto& code = state.code();
-    std::array<std::uint32_t, 10> tokens{};
+    std::array<std::uint32_t, 14> tokens{};
     std::size_t n = 0;
     tokens[n++] = byte;
     tokens[n++] =
@@ -78,6 +78,11 @@ class NameForecast {
       if (scope_.semanticType())
         tokens[n++] = 1024u + static_cast<std::uint32_t>(scope_.semanticType() >> 54);
     }
+    // Indentation and the most recent five character classes help
+    // distinguish argument lists and statements that use similar names.
+    tokens[n++] = 544u + static_cast<std::uint32_t>(std::min<std::size_t>(code.depth(), 15));
+    tokens[n++] = 576u + static_cast<std::uint32_t>(std::min<std::size_t>(code.indent(), 63));
+    tokens[n++] = 65536u + static_cast<std::uint32_t>(hashOf({style & 0xFFFFFu}) >> 52);
     network_.next(byte, 0, std::span(tokens).first(n));
     if (parse) scope_.forecast(state.history().bytes(), network_.chances());
     name_ = part_ = firstPart_ = length_ = 0;
@@ -100,7 +105,7 @@ class NameForecast {
   ScopeForecast scope_;
   std::size_t section_ = 0;
   PrefixNetwork network_{
-      {.tokens = 65536, .cells = 128, .horizon = 80, .rate = 0.002f, .outputRate = 0.025f}};
+      {.tokens = 65536 + 4096, .cells = 160, .horizon = 80, .rate = 0.002f, .outputRate = 0.025f}};
   std::uint64_t name_ = 0;
   std::uint64_t part_ = 0;
   std::uint64_t firstPart_ = 0;

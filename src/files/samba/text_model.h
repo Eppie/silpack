@@ -1,7 +1,9 @@
 #pragma once
 
 #include <cstddef>
+#include <cstdint>
 #include <optional>
+#include <string_view>
 #include <utility>
 #include <vector>
 
@@ -21,18 +23,31 @@ class TextModel final : public FileModel {
     if (state_.size() >= kLongText) names_.emplace();
   }
 
-  void next(std::uint8_t byte) override {
-    state_.next(byte);
-    if (names_) names_->next(byte, state_);
-  }
+  void next(std::uint8_t byte) override;
 
+  bool calibrate() const override { return names_.has_value(); }
   std::size_t byteForecasts() const override { return names_ ? 3 : 0; }
   std::span<const float> byteForecast(std::size_t i) const override {
     if (i == 2) return names_->wordChances();
     return i ? names_->scopeChances() : names_->chances();
   }
 
+  LearningRates learningRates() const override {
+    if (!names_) return {};
+    return {.first = 0.00125f,
+            .firstLate = 0.00065f,
+            .firstHalfway = 1500000.0f,
+            .second = 0.0025f,
+            .firstSetLate = 0.55f,
+            .firstSetHalfway = 100000.0f,
+            .refiner = 0.015f};
+  }
   int tableBits() const override;
+  int tableBitsOf(std::string_view name) const override {
+    if (name.starts_with("syntax")) return 20;
+    if (name.starts_with("letters, no case")) return 21;
+    return tableBits();
+  }
   std::vector<Context> contexts() const override;
   std::vector<Aspect> aspects() const override;
   std::vector<Aspect> mainAspects() const override;
@@ -44,6 +59,14 @@ class TextModel final : public FileModel {
   std::size_t setting() const;
 
   static constexpr std::size_t kLongText = 4'000'000;
+  void splitWord();
+  std::uint64_t prefix_ = 0, previous_ = 0;  // current and previous parts of a name
+  std::uint64_t letters_ = 0;                // five bits per letter, one zero between parts
+  bool wasLower_ = false;
+  std::uint64_t shape_ = 0, style_ = 0, classes_ = 0;
+  std::uint64_t runs_ = 0, punctuation_ = 0, separators_ = 0;
+  std::uint8_t previousKind_ = 0;
+
   text::TextState state_;
   std::optional<NameForecast> names_;
 };

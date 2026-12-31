@@ -5,6 +5,9 @@
 #include <cstdint>
 #include <vector>
 
+#include "core/symbols/value_history.h"
+
+#include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/samba/gif.h"
@@ -49,15 +52,23 @@ class PictureCoder {
   bool codeIsRight(const Bytes& shades, std::size_t width, const Bytes& guesses, std::size_t i);
 
   static constexpr std::size_t kFlatContexts = 8;
-  static constexpr std::size_t kShadeContexts = 44;
+  static constexpr std::size_t kShadeContexts = 54;
   static constexpr std::size_t kRightContexts = 6;
 
   SymbolCoder& coder_;
   NumberModel numbers_;
   SymbolModel flat_{{.bits = 1, .contexts = kFlatContexts, .tableBits = 18}};
   SymbolModel isRight_{{.bits = 1, .contexts = kRightContexts, .tableBits = 18}};
-  SymbolModel shade_{
-      {.bits = 8, .contexts = kShadeContexts, .tableBits = 18, .guides = 2, .learningRate = 0.001f}};
+  // For a given local brightness and a count of bright samples, how
+  // often does the pixel round down a shade, stay put or round up?
+  ValueHistory coverage_, recentValues_;
+  std::array<std::array<std::array<std::uint32_t, 3>, 17>, 256> rounding_{};
+  BlendedSymbolModel shade_{{.bits = 8,
+                             .contexts = kShadeContexts,
+                             .hints = 10,
+                             .aspects = {32, 64, 256, 256, 128, 16},
+                             .tableBits = 18,
+                             .forecasts = 2}};
   std::array<Memory, 5> memories_;
   SimilarPixels similarPixels_;
 
