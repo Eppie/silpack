@@ -5,13 +5,13 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <functional>
 #include <future>
 #include <mutex>
 #include <thread>
 #include <utility>
 
 #include "core/array.h"
+#include "core/callback.h"
 #include "core/memory.h"
 #include "core/team.h"
 
@@ -24,7 +24,7 @@ namespace silpack {
 // since waking them up can take longer than a small batch.
 class WorkerPool {
  public:
-  using Work = std::function<void(std::size_t)>;
+  using Work = FunctionRef<void(std::size_t)>;
 
   explicit WorkerPool(std::size_t threads);
   ~WorkerPool();

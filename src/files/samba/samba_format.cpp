@@ -1,7 +1,7 @@
 #include "files/all_formats.h"
 
 #include <algorithm>
-#include <functional>
+#include <array>
 #include <limits>
 #include <memory>
 #include <mutex>
@@ -207,19 +207,16 @@ void codeGifs(StreamCoder& coder, SambaPackage& package) {
 // These do not depend on each other, so they are coded at the same time, each into a stream
 // of its own.
 struct PartCoder {
-  std::function<void(StreamCoder&, SambaPackage&)> code;
-  std::function<void(SambaPackage&)> prepare = {};  // only when compressing
+  void (*code)(StreamCoder&, SambaPackage&);
+  void (*prepare)(SambaPackage&) = nullptr;  // only when compressing
 };
-const Array<PartCoder>& partCoders() {
-  static const Array<PartCoder> kPartCoders = {
-      {[](StreamCoder& coder, SambaPackage& package) {
-        coder.codeText(package.text, textModel(package.sections), package.sections);
-      }},
-      {codeTables},
-      {codeGifs, findScreenshots},
-  };
-  return kPartCoders;
-}
+constexpr std::array<PartCoder, 3> kPartCoders = {{
+    {[](StreamCoder& coder, SambaPackage& package) {
+      coder.codeText(package.text, textModel(package.sections), package.sections);
+    }},
+    {codeTables},
+    {codeGifs, findScreenshots},
+}};
 
 void codeStreams(SymbolCoder& coder, Array<Bytes>& streams, std::size_t budget) {
   SizeCoder sizes(coder, budget);
@@ -237,12 +234,12 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   StreamEncoder coder(encoder);
   codeStart(coder, package, input.size());
 
-  Array<Bytes> streams(partCoders().size());
+  Array<Bytes> streams(kPartCoders.size());
   parallelFor(streams.size(), [&](std::size_t i) {
     ArithmeticEncoder partEncoder(streams[i]);
     StreamEncoder part(partEncoder);
-    if (partCoders()[i].prepare) partCoders()[i].prepare(package);
-    partCoders()[i].code(part, package);
+    if (kPartCoders[i].prepare) kPartCoders[i].prepare(package);
+    kPartCoders[i].code(part, package);
     partEncoder.finish();
   });
   codeStreams(coder.symbols(), streams, coder.symbols().limit());
@@ -255,13 +252,13 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   codeStart(coder, package, size);
   planText(package, size, decoder.limit());
 
-  Array<Bytes> streams(partCoders().size());
+  Array<Bytes> streams(kPartCoders.size());
   codeStreams(coder.symbols(), streams, std::min(decoder.unread() + 8, decoder.limit()));
   decoder.finish();
   parallelFor(streams.size(), [&](std::size_t i) {
     ArithmeticDecoder partDecoder(streams[i], decoder.limit());
     StreamDecoder part(partDecoder);
-    partCoders()[i].code(part, package);
+    kPartCoders[i].code(part, package);
     partDecoder.finish();
   });
   readPdfs(package);

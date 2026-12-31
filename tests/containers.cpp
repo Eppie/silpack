@@ -61,6 +61,20 @@ bool callbacks() {
   return false;
 }
 
+bool borrowedCallbacks() {
+  const auto add = [bias = std::make_unique<int>(7)](int i) { return *bias + i; };
+  const silpack::FunctionRef<int(int)> ref = add;
+  const auto copy = ref;
+  const silpack::FunctionRef<int(int)> empty;
+  if (empty || !copy || copy(3) != 10) return false;
+  try {
+    empty(0);
+  } catch (const std::bad_function_call&) {
+    return true;
+  }
+  return false;
+}
+
 bool hashTables() {
   silpack::HashMap<unsigned, int> numbers;
   int* first = &numbers[0];
@@ -80,6 +94,7 @@ bool hashTables() {
 }  // namespace
 
 void testContainers(Suite& suite) {
+  suite.check(borrowedCallbacks(), "borrowing a noncopyable callback");
   suite.check(callbacks(), "owning a small callback and copying its captures");
   suite.check(hashTables(), "hash growth, pointer stability, copying and removal");
   suite.check(inserts(), "overlapping array inserts and assignment");

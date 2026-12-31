@@ -2,11 +2,11 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <future>
 #include <span>
 
 #include "core/array.h"
+#include "core/callback.h"
 #include "core/bytes.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/library.h"
@@ -38,7 +38,7 @@ class ObjectCoder {
 
   /// The headers and the symbols, but not the addresses of procedures. When decoding, fill
   /// in the names of each library and signal as soon as its symbols can be used.
-  using ReadNames = std::function<void(std::span<std::uint8_t>)>;
+  using ReadNames = FunctionRef<void(std::span<std::uint8_t>)>;
   void codeSymbols(SymbolCoder& coder, const ReadNames& readNames = {},
                    std::span<std::promise<void>> ready = {});
   /// The machine code and what follows from it. Wait for each library's symbols if necessary.

@@ -5,12 +5,12 @@
 #include <cmath>
 #include <cstdint>
 #include <cstdlib>
-#include <functional>
 #include <initializer_list>
 #include <map>
 #include <utility>
 
 #include "core/array.h"
+#include "core/callback.h"
 #include "files/samba/screenshot_solver.h"
 
 namespace silpack::samba {
@@ -298,8 +298,7 @@ class Finder {
   /// Tries places from `from` to `to`, relative to the current one.
   void scan(Direction direction, int from, int to, int step);
   /// Moves and tilts the axis as long as it helps, by less and less. `tryOut` returns the cost.
-  void climb(Direction direction, std::initializer_list<int> distances,
-             const std::function<double()>& tryOut);
+  void climb(Direction direction, std::initializer_list<int> distances, FunctionRef<double()> tryOut);
 
   /// Colors that would make wrong pixels right if one of their samples had it, the most useful first.
   Array<std::uint8_t> missingColors() const;
@@ -409,7 +408,7 @@ bool Finder::findBox() {
   // tells how many of its samples are black.
   const auto blackSamples = [](std::uint8_t shade) { return kSamples - (shade + 32) / 64; };
   constexpr size_t kMargin = 4;
-  const auto findLines = [&](Axis& axis, size_t pixels, const std::function<std::uint8_t(size_t)>& shadeAt) {
+  const auto findLines = [&](Axis& axis, size_t pixels, FunctionRef<std::uint8_t(size_t)> shadeAt) {
     size_t first = 0;
     while (first < kMargin && shadeAt(first) == kWhite) ++first;
     size_t last = pixels - 1;
@@ -526,8 +525,7 @@ void Finder::scan(Direction direction, int from, int to, int step) {
   screenshot_.resizeFor(width_, height_);
 }
 
-void Finder::climb(Direction direction, std::initializer_list<int> distances,
-                   const std::function<double()>& tryOut) {
+void Finder::climb(Direction direction, std::initializer_list<int> distances, FunctionRef<double()> tryOut) {
   for (const int distance : distances) {
     // At the edges, a tilt has about the same effect as the distance.
     const int tilt = std::max(1, distance / static_cast<int>(direction.pixels * kSamples / 2));

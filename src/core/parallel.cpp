@@ -43,6 +43,7 @@ void WorkerPool::run(std::size_t count, const Work& work) {
     else
       patience.wait();
   }
+  work_ = nullptr;
   if (failure_) std::rethrow_exception(std::exchange(failure_, nullptr));
 }
 
