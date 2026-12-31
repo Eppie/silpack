@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 
+#include "core/model/float16.h"
 #include "core/model/review_network.h"
 #include "files/webster/entry_state.h"
 
@@ -20,9 +21,9 @@ class Forecast {
   void next(std::uint8_t byte, const EntryState& state) {
     model_.next(byte, state);
     const auto p = chances();
-    const auto best = std::max_element(p.begin(), p.end());
-    favorite_ = static_cast<std::size_t>(best - p.begin());
-    confidence_ = std::min<std::size_t>(static_cast<std::size_t>(*best * 8), 7);
+    const float best = largest(p.data(), p.size());
+    favorite_ = static_cast<std::size_t>(std::find(p.begin(), p.end(), best) - p.begin());
+    confidence_ = std::min<std::size_t>(static_cast<std::size_t>(best * 8), 7);
   }
   std::span<const float> chances() const { return model_.chances(); }
   std::size_t confidence() const { return confidence_; }

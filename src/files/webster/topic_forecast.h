@@ -57,9 +57,18 @@ class TopicForecast {
   void associate(const std::string& spelling, bool head);
   void start();
   void forecast();
+  void normalize(float sum, std::size_t count);
 
   std::unordered_map<std::uint64_t, Id> byHash_;
   std::vector<Word> words_;
+  // Scoring a list uses only these two fields from each related word.
+  // Keep them together instead of stepping over 192 links per lookup.
+  struct Initial {
+    float divisor;
+    std::uint8_t letter;
+  };
+  std::vector<Initial> initials_;
+  std::array<std::vector<Candidate>, 26> byInitial_;
   std::uint32_t total_ = 0;
   std::array<Id, kAnchors> anchors_{};
   std::size_t count_ = 0;
