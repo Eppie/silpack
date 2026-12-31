@@ -126,6 +126,15 @@ std::vector<std::uint8_t> classifyWords(const std::vector<std::uint32_t>& words,
   for (std::size_t i = 0; i + 1 < words.size(); ++i) ++pairCounts[classOf[words[i]] * all + classOf[words[i + 1]]];
   for (std::size_t w = 0; w < vocabulary; ++w) classCounts[classOf[w]] += counts[w];
 
+  // The exchange loop repeatedly asks for x log(x) at the same integer
+  // counts. Keep a bounded table and evaluate larger counts directly.
+  std::vector<double> costs(std::min<std::size_t>(words.size(), 262144) + 1);
+  for (std::size_t i = 1; i < costs.size(); ++i) costs[i] = xlogx(static_cast<double>(i));
+  const auto cost = [&](double count) {
+    const auto index = static_cast<std::size_t>(count);
+    return index < costs.size() ? costs[index] : xlogx(count);
+  };
+  std::vector<std::size_t> neighbors;
   std::vector<double> members(all);
   for (auto group : classOf) ++members[group];
   std::vector<double> toAfter(all), toBefore(all);
@@ -150,18 +159,22 @@ std::vector<std::uint8_t> classifyWords(const std::vector<std::uint32_t>& words,
         members[c] += sign;
       };
       move(classOf[w], -1.0);
+      neighbors.clear();
+      for (std::size_t d = 0; d < all; ++d) {
+        if (toBefore[d] > 0 || toAfter[d] > 0) neighbors.push_back(d);
+      }
       double bestGain = -1e300;
       std::size_t best = 0;
       for (std::size_t c = 0; c < learned; ++c) {
         double gain = 0.0;
-        for (std::size_t d = 0; d < all; ++d) {
+        for (const auto d : neighbors) {
           if (d == c) continue;
-          if (toAfter[d] > 0) gain += xlogx(pairCounts[c * all + d] + toAfter[d]) - xlogx(pairCounts[c * all + d]);
-          if (toBefore[d] > 0) gain += xlogx(pairCounts[d * all + c] + toBefore[d]) - xlogx(pairCounts[d * all + c]);
+          if (toAfter[d] > 0) gain += cost(pairCounts[c * all + d] + toAfter[d]) - cost(pairCounts[c * all + d]);
+          if (toBefore[d] > 0) gain += cost(pairCounts[d * all + c] + toBefore[d]) - cost(pairCounts[d * all + c]);
         }
         const double within = toAfter[c] + toBefore[c] + self;
-        gain += xlogx(pairCounts[c * all + c] + within) - xlogx(pairCounts[c * all + c]);
-        gain -= 2.0 * (xlogx(classCounts[c] + counts[w]) - xlogx(classCounts[c]));
+        gain += cost(pairCounts[c * all + c] + within) - cost(pairCounts[c * all + c]);
+        gain -= 2.0 * (cost(classCounts[c] + counts[w]) - cost(classCounts[c]));
         // Adding one member increases the cost on old occurrences as well as
         // adding the new word's own occurrences. The constant term cancels.
         gain -= kComparisonCost * (classCounts[c] + members[c] * counts[w]);
