@@ -2,7 +2,9 @@
 
 #include <algorithm>
 #include <bit>
+#include <cassert>
 #include <cmath>
+#include <stdexcept>
 
 #include "core/model/activation.h"
 #include "core/model/stretch_squash.h"
@@ -35,11 +37,6 @@ void ValueHistory::Entry::record(std::uint8_t byte) {
   ++seen;
 }
 
-void ValueHistory::add(std::size_t index, std::uint32_t value) {
-  terms_.push_back({index, value});
-  probabilities_[value] += weights_[index].offset;
-}
-
 void ValueHistory::begin(std::span<const std::uint64_t> clues, std::span<const float> forecast) {
   const std::size_t specific = 6 * kBins;
   const std::size_t symbols = specific + kPerClue * clues.size();
@@ -48,13 +45,24 @@ void ValueHistory::begin(std::span<const std::uint64_t> clues, std::span<const f
   ++time_;
   std::array<std::uint32_t, 256> support{}, confidence{};
   if (memory_.empty()) {
+    const auto weightCount = votes + 2 * scale + kBins;
+    if (weightCount > UINT32_MAX) throw std::length_error("too many field clues");
     memory_.resize(kSlots);
-    weights_.resize(votes + 2 * scale + kBins);
+    weights_.resize(weightCount);
+    probabilities_.resize(forecast.size());
+    current_.resize(clues.size());
+    // Five terms for each of four recent values, four more for the
+    // newest, and four per symbol. The shape is fixed for this model.
+    terms_.resize(24 * clues.size() + 4 * forecast.size());
   }
+  assert(clues.size() == current_.size() && forecast.size() == probabilities_.size());
   for (const std::uint64_t clue : clues) __builtin_prefetch(&memory_[clue & (kSlots - 1)], 1);
-  probabilities_.resize(forecast.size());
-  current_.clear();
-  terms_.clear();
+  std::size_t used = 0;
+  const auto add = [&](std::size_t index, std::uint32_t value) {
+    assert(used < terms_.size() && index < weights_.size());
+    terms_[used++] = {static_cast<std::uint32_t>(index), value};
+    probabilities_[value] += weights_[index].offset;
+  };
   for (std::size_t i = 0; i < forecast.size(); ++i) {
     probabilities_[i] = 0.8f * naturalLog(forecast[i] + 1e-7f);
   }
@@ -65,7 +73,7 @@ void ValueHistory::begin(std::span<const std::uint64_t> clues, std::span<const f
   for (std::size_t j = 0; j < clues.size(); ++j) {
     const auto tag = static_cast<std::uint32_t>(clues[j] >> 32);
     Entry& entry = memory_[clues[j] & (kSlots - 1)];
-    current_.push_back(&entry);
+    current_[j] = &entry;
     if (entry.tag != tag) {
       entry = {};
       entry.tag = tag;
@@ -102,6 +110,7 @@ void ValueHistory::begin(std::span<const std::uint64_t> clues, std::span<const f
     add(votes + 2 * scale + age * kLevels + confidence[b], b);
     add(votes + scale + support[b] * kLevels + age, b);
   }
+  active_ = used;
   softmaxInPlace(probabilities_, 32.0f);
   tree_.set(probabilities_);
 }
@@ -114,7 +123,7 @@ void ValueHistory::predict(float* inputs, std::uint32_t partial) const {
 }
 
 void ValueHistory::update(std::uint32_t actual) {
-  for (const auto& [index, value] : terms_) {
+  for (const auto& [index, value] : std::span(terms_).first(active_)) {
     const float error = (value == actual ? 1.0f : 0.0f) - probabilities_[value];
     Weight& w = weights_[index];
     w.squares = std::min(3000.0f, w.squares + error * error);

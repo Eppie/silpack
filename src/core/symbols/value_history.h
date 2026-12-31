@@ -37,11 +37,9 @@ class ValueHistory {
     float squares = 0;
   };
   struct Term {
-    std::size_t index;
+    std::uint32_t index;
     std::uint32_t value;
   };
-
-  void add(std::size_t index, std::uint32_t value);
 
   std::uint32_t time_ = 0;
   std::array<std::uint32_t, 256> last_{};
@@ -49,6 +47,7 @@ class ValueHistory {
   std::vector<Entry*> current_;
   std::vector<Weight> weights_;
   std::vector<Term> terms_;
+  std::size_t active_ = 0;
   std::vector<float> probabilities_;
   PrefixProbabilityTree tree_;  // of them
 };
