@@ -1,10 +1,12 @@
 #include "suite.h"
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "core/codec.h"
@@ -112,6 +114,58 @@ bool manifestSizes() {
          rejects([&] { read(1024, 1); });
 }
 
+bool playerProjection() {
+  constexpr std::string_view names[] = {
+      "elts.xml",     "pcc1.xml",   "pcc2.xml",   "pcc3.xml", "play1.xml", "play2.xml", "play3.xml",
+      "sprot.xml",    "stats1.xml", "stats2.xml", "tal1.xml", "tal2.xml",  "tal3.xml",  "tpc.xml",
+      "treebank.xml", "w3c1.xml",   "w3c2.xml",   "w3c3.xml", "w3c4.xml",  "w3c5.xml",  "weblog.xml"};
+  Bytes tar;
+  for (auto name : names) {
+    std::string content;
+    if (name == "stats2.xml") content = "<!ELEMENT PLAYER (NAME,RUNS?)>\n";
+    for (int i = 0; i < 80; ++i) {
+      if (name == "stats1.xml") content += "<PLAYER><RUNS>2</RUNS><NAME> A </NAME></PLAYER>";
+      if (name == "stats2.xml") content += "<PLAYER><NAME>A</NAME><RUNS>2</RUNS></PLAYER>";
+      if (name == "tal1.xml" || name == "tal2.xml") {
+        content += "<unit/><Register></Register><Register></Register><Register></Register>";
+      }
+    }
+    if (name == "tal2.xml") content += "<unrelated/>";
+    Bytes header(kTarBlock);
+    std::copy(name.begin(), name.end(), header.begin());
+    auto size = content.size();
+    for (int i = 134; i >= 124; --i) {
+      header[static_cast<std::size_t>(i)] = static_cast<std::uint8_t>('0' + size % 8);
+      size /= 8;
+    }
+    tar.insert(tar.end(), header.begin(), header.end());
+    tar.insert(tar.end(), content.begin(), content.end());
+    tar.resize((tar.size() + kTarBlock - 1) / kTarBlock * kTarBlock, 0x7f);
+  }
+  auto ordered = xml::reorderMembers(tar);
+  if (!ordered) return false;
+  const auto blocks = xml::compactPlayers(*ordered);
+  if (!blocks || ordered->size() + blocks * kTarBlock != tar.size()) return false;
+  auto bad = *ordered;
+  if (!rejects([&] { xml::expandPlayers(bad, blocks + 1); })) return false;
+  const auto before = *ordered;
+  const unsigned mask = xml::compactLeaves(*ordered);
+  if (mask != 9 || ordered->size() >= before.size()) return false;
+  bad = *ordered;
+  if (!rejects([&] { xml::expandLeaves(bad, mask, before.size() - 1); })) return false;
+  xml::expandLeaves(*ordered, mask, before.size());
+  if (*ordered != before) return false;
+  xml::expandPlayers(*ordered, blocks);
+  if (xml::restoreMemberOrder(*ordered) != tar) return false;
+  // A player's name that differs between layouts must retain its literal spelling.
+  constexpr std::string_view item = ">A</NAME>";
+  const auto pos = std::ranges::search(*ordered, item);
+  if (pos.empty()) return false;
+  pos.begin()[1] = 'Z';
+  const auto changed = *ordered;
+  return xml::compactPlayers(*ordered) == 0 && changed == *ordered;
+}
+
 bool tarMembers() {
   samba::HeaderList list;
   list.first.resize(kTarBlock);
@@ -205,6 +259,7 @@ void testValidation(Suite& suite) {
   suite.check(archiveFraming(), "archive size, output limit and canonical headers");
   suite.check(arithmeticFraming(), "arithmetic terminator and bounded lookahead");
   suite.check(manifestSizes(), "Mozilla manifest sizes and expansion limit");
+  suite.check(playerProjection(), "XML player records, empty elements, padding, length and literal fallback");
   suite.check(tarMembers(), "Samba and XML tar members, names and content sizes");
   suite.check(imageFrames(), "truncated Mozilla and Samba image frames");
   suite.check(formatLengths(), "invalid headers, record lengths and address deltas");

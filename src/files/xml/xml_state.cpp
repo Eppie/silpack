@@ -60,6 +60,8 @@ void XmlState::finishTag() {
   std::string_view name = tag_;
   if (closing) name.remove_prefix(1);
   name = name.substr(0, name.find_first_of(" \t\r\n/"));
+  // Short form for the closing tag of a stat field.
+  if (tag_ == "/") name = openElementName();
   const std::uint64_t element = hashText(name);
 
   if (closing) {
