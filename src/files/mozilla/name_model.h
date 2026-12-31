@@ -30,7 +30,8 @@ class NameModel final : public FileModel {
             .second = 0.002f,
             .firstSetLate = 0.4f,
             .firstSetHalfway = 100000.0f,
-            .refiner = 0.012f};
+            .refiner = 0.012f,
+            .feedback = 0.75f};
   }
   std::uint64_t currentUnit() const override { return part_; }
 

@@ -89,7 +89,9 @@ void CodeCoder::initializeModel(Unit unit, std::size_t hintCount, std::size_t fo
                                                     .aspects = {kAspects.begin(), kAspects.end()},
                                                     .tableBits = kShapes[unit].tableBits - 1,
                                                     .forecasts = forecastCount,
-                                                    .correctForecast = true});
+                                                    .correctForecast = true,
+                                                    .feedback = 0.5f,
+                                                    .normalize = true});
   if (useFieldNetwork) outputs_[unit] = network_.addOutput(std::size_t{1} << kShapes[unit].bits);
 }
 

@@ -19,6 +19,8 @@ class BinaryModel final : public FileModel {
  public:
   using FileModel::FileModel;
 
+  bool calibrate() const override { return true; }
+  LearningRates learningRates() const override { return {.feedback = 0.75f, .normalize = true}; }
   int tableBits() const override { return 18; }
   std::size_t byteForecasts() const override { return 2; }
   std::span<const float> byteForecast(std::size_t i) const override {

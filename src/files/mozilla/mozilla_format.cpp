@@ -18,9 +18,11 @@
 #include "files/mozilla/binary_model.h"
 #include "files/mozilla/charset_tables.h"
 #include "files/mozilla/gif.h"
+#include "files/mozilla/glyph_tables.h"
 #include "files/mozilla/interface_coder.h"
 #include "files/mozilla/manifest_coder.h"
 #include "files/mozilla/name_model.h"
+#include "files/mozilla/name_order.h"
 #include "files/mozilla/object_coder.h"
 #include "files/mozilla/package.h"
 #include "files/mozilla/picture_coder.h"
@@ -151,7 +153,18 @@ Bytes encodeStream(const Bytes& bytes, Part part, ByteView example = {}) {
   Bytes output;
   ArithmeticEncoder encoder(output);
   SymbolEncoder(encoder).codeEvenly(static_cast<std::uint32_t>(bytes.size()), kSizeBits);
-  encodeBytes(bytes, encoder, modelFor(part), example);
+  if (part == kNamePart) {
+    SymbolEncoder writer(encoder);
+    progress::Stream progress(bytes.size());
+    BlendedPredictor predictor(makeModel<NameModel>, example);
+    NameOrder order;
+    for (const auto byte : bytes) {
+      order.code(writer, predictor, byte);
+      progress.advance();
+    }
+  } else {
+    encodeBytes(bytes, encoder, modelFor(part), example);
+  }
   encoder.finish();
   return output;
 }
@@ -269,7 +282,10 @@ Bytes encodePart(Package& package, Part part) {
     case kNamePart:
       return encodeStream(objects.takeNames(), part, namesOfMethods(readTypeLibraries(package)));
     case kConstantPart: return encodeStream(constants, part, constantExamples(package, dataTables));
-    case kDataPart: prepareData(data); return encodeStream(data, part, constants);
+    case kDataPart:
+      prepareData(data);
+      glyphs::pack(data);
+      return encodeStream(data, part, constants);
     case kCharsetPart:
       return encodeStage([&](SymbolCoder& symbols) {
         CharsetCoder coder(symbols);
@@ -349,6 +365,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
       }).share();
   auto rest = startTask([&] {
     Bytes data = decodeStream(parts[kDataPart], kDataPart, compact.get());
+    glyphs::restore(data);
     restoreData(data);
     putCharsetTables(data, dataTables);
     return data;
@@ -360,13 +377,15 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   // instructions while the symbol decoder continues with later libraries.
   const auto namesAndSymbols = [&](auto& completed) {
     auto& names = parts[kNamePart];
-    std::size_t left = names.checkedSize(SymbolDecoder(names).codeEvenly(0, kSizeBits));
+    SymbolDecoder reader(names);
+    NameOrder order;
+    std::size_t left = names.checkedSize(reader.codeEvenly(0, kSizeBits));
     progress::Stream progress(left);
     BlendedPredictor predictor(makeModel<NameModel>, methods);
     const auto read = [&](std::span<std::uint8_t> section) {
       if (left < section.size()) throw std::runtime_error("missing Mozilla symbol names");
       left -= section.size();
-      decodeInto(names, predictor, section);
+      for (auto& byte : section) byte = order.code(reader, predictor, 0);
       progress.advance(section.size());
     };
     decodeStage(parts[kSymbolPart], [&](SymbolCoder& coder) { objects.codeSymbols(coder, read, completed); });

@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <array>
+#include <bit>
 #include <cstddef>
 #include <cstdint>
 #include <numeric>
@@ -10,6 +11,8 @@
 
 #include "core/codec.h"
 #include "core/deflate/deflate.h"
+#include "files/mozilla/glyph_tables.h"
+#include "files/mozilla/name_order.h"
 #include "files/mozilla/picture_coder.h"
 #include "files/mozilla/png.h"
 #include "files/mr/noise_network.h"
@@ -27,6 +30,62 @@ namespace tests {
 namespace {
 
 using silpack::Bytes;
+
+bool glyphMetrics() {
+  using namespace silpack::mozilla;
+  constexpr std::size_t count = 96;
+  Bytes original(16 + count * 72);
+  writeNumber(original, 0, 8, count);
+  for (std::size_t i = 0; i < count; ++i) {
+    const auto at = 16 + i * 72;
+    writeNumber(original, at, 8, 32 + i);
+    writeNumber(original, at + 8, 8, std::bit_cast<std::uint64_t>(72.0));
+    writeNumber(original, at + 40, 8, std::bit_cast<std::uint64_t>(-8.0));
+  }
+  auto packed = original;
+  glyphs::pack(packed);
+  if (packed.back() != 1 || packed.size() >= original.size()) return false;
+  auto damaged = packed;
+  glyphs::restore(packed);
+  if (packed != original) return false;
+  damaged[damaged.size() - 2] = 0xff;
+  try {
+    glyphs::restore(damaged);
+    return false;
+  } catch (const std::runtime_error&) {
+  }
+  writeNumber(original, 24, 8, std::bit_cast<std::uint64_t>(0.5));
+  packed = original;
+  glyphs::pack(packed);
+  if (packed.back()) return false;
+  glyphs::restore(packed);
+  return packed == original;
+}
+
+bool symbolSequences() {
+  using namespace silpack;
+  struct Predictor {
+    Probability p1() const { return 1u << 31; }
+    void update(int) {}
+  } predictor;
+  Bytes original;
+  for (const auto* name : {"a__3Cat", "b__3Dog", "__vtbl_3Cat", "__vtbl_3Dog", "__T_3Cat",
+                           "__T_3Fox", "__T_3Dog", ".rconst", "__vtbl_1X", "__T_9999"}) {
+    for (; *name; ++name) original.push_back(static_cast<std::uint8_t>(*name));
+    original.push_back(0);
+  }
+  const auto stream = encodeSymbols([&](SymbolCoder& coder) {
+    mozilla::NameOrder order;
+    for (auto byte : original) order.code(coder, predictor, byte);
+  });
+  ArithmeticDecoder arithmetic(stream);
+  SymbolDecoder reader(arithmetic);
+  mozilla::NameOrder order;
+  for (auto byte : original)
+    if (order.code(reader, predictor, 0) != byte) return false;
+  arithmetic.finish();
+  return true;
+}
 
 // Two formats recognize the same input. The first match determines the ID,
 // and decoding uses that ID without calling the recognizers again.
@@ -354,6 +413,8 @@ bool type1Frame() {
 }  // namespace
 
 void testFormats(Suite& suite) {
+  suite.check(glyphMetrics(), "Mozilla integer glyph metrics, fractional fallback and malformed sizes");
+  suite.check(symbolSequences(), "Mozilla method and type order, mismatches and section boundaries");
   suite.check(formatDispatch(), "format priority, IDs and archive header limits");
   suite.check(deflateBlocks(), "DEFLATE block boundaries, filters and malformed streams");
   suite.check(type1Frame(), "Reymont embedded fonts, binary strings and short frames");
