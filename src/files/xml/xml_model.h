@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <array>
 #include <cstddef>
 #include <cstdint>
@@ -36,6 +37,13 @@ class XmlModel final : public FileModel {
 
   void next(std::uint8_t byte) override;
   bool calibrate() const override { return true; }
+  // Separate word positions in prose from tags and attributes in the
+  // same document. The data files do not use the prose forecasts.
+  std::size_t predictionRole() const override {
+    if (!proseFile()) return 0;
+    if (!insideText()) return 5 + part();
+    return 1 + std::min<std::size_t>(forms_.length(), 3);
+  }
   std::size_t byteForecasts() const override { return 3; }
   std::span<const float> byteForecast(std::size_t which) const override {
     if (!insideText() || !proseFile()) return empty_;
