@@ -27,6 +27,19 @@ class ReviewNetwork {
     chances_ = network_.forecast(output_);
   }
 
+  SequenceNetwork& network() { return network_; }
+
+  /// Continue from a network with the same options. Copy its review history
+  /// and point the forecast into our own copy of the output layer.
+  void continueFrom(ReviewNetwork& other) {
+    network_.continueFrom(other.network_);
+    chances_ = network_.lastForecast();
+    limit_ = other.limit_;
+    random_ = other.random_;
+    examples_ = other.examples_;
+    reviewState_ = other.reviewState_;
+  }
+
   void learn(std::uint8_t byte) {
     if (!examples_.empty()) examples_.back().target = byte;
     network_.learn(byte);

@@ -6,6 +6,8 @@
 
 #include "core/assistant.h"
 #include "core/file_model.h"
+#include "files/webster/common_words.h"
+#include "files/webster/derivative_forecast.h"
 #include "files/webster/entry_state.h"
 #include "files/webster/forecast.h"
 #include "files/webster/grammar_forecast.h"
@@ -21,25 +23,37 @@ class DictionaryModel final : public FileModel {
  public:
   explicit DictionaryModel(const History& history) : FileModel(history), state_(history) {}
 
-  void use(const Lexicon& words) { lexicon_.use(words); }
+  void use(const Lexicon& words, const CommonWords& common) {
+    lexicon_.use(words);
+    common_ = &common;
+    derivatives_.use(words);
+  }
   SequenceNetwork& spelling() { return bytes_.model().network(); }
   SequenceNetwork& lexical() { return words_.model().network(); }
-  void clearAdditions() { topic_.clearAdditions(); }
-  void import(const DictionaryModel& other) { topic_.import(other.topic_); }
+  void beginBlock() {
+    topic_.clearAdditions();
+    words_.model().beginBlock();
+  }
+  void import(DictionaryModel& other) {
+    if (&other != this) topic_.import(other.topic_);
+    words_.model().import(other.words_.model());
+  }
 
   /// Becomes a copy of a model that uses the same lexicon.
   void continueFrom(DictionaryModel& other);
 
   void next(std::uint8_t byte) override;
-  std::size_t byteForecasts() const override { return 5; }
+  bool calibrate() const override { return true; }
+  std::size_t byteForecasts() const override { return 6; }
   std::span<const float> byteForecast(std::size_t which) const override {
+    if (which == 5) return derivatives_.chances();
     if (which == 3) return grammar_.chances();
     if (which == 4) return lexicon_.chances();
     return which == 0 ? bytes_.chances() : which == 1 ? words_.chances() : topic_.chances();
   }
 
-  int tableBits() const override { return 19; }
-  std::size_t tableWays() const override { return 4; }
+  int tableBits() const override { return 20; }
+  std::size_t tableWays() const override { return 8; }
   int tableBitsOf(std::string_view contextName) const override;
   // The text is long and much the same all through, so the mixers can settle down.
   LearningRates learningRates() const override {
@@ -60,7 +74,9 @@ class DictionaryModel final : public FileModel {
   bool insidePlainText() const override { return true; }
 
  private:
+  const CommonWords* common_ = nullptr;
   LexiconForecast lexicon_;
+  DerivativeForecast derivatives_;
   EntryState state_;
   TopicForecast topic_;
   WordRoles roles_;

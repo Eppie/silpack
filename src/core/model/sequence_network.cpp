@@ -121,6 +121,7 @@ SequenceNetwork::SequenceNetwork(const Options& options)
     : cells_(options.cells),
       rate_(options.rate),
       outputRate_(options.outputRate),
+      tokenMomentum_(options.tokenMomentum),
       fromTokens_(options.tokens * 3 * cells_),
       fromCells_(cells_ * 3 * cells_),
       constant_(3 * cells_),
@@ -334,11 +335,7 @@ void SequenceNetwork::learn(std::uint32_t value) {
 std::span<const float> SequenceNetwork::forecastAmong(std::span<const std::uint32_t> items) {
   lastItems_.assign(items.begin(), items.end());
   const std::uint32_t highestItem = items.empty() ? 0 : *std::max_element(items.begin(), items.end());
-  if (highestItem >= items_.values) {
-    items_.values = highestItem + 1;
-    items_.weights.resize(items_.values * cells_);
-    items_.biases.resize(items_.values);
-  }
+  reserveItems(static_cast<std::size_t>(highestItem) + 1);
   itemChances_.resize(items.size());
   float* const p = itemChances_.data();
   for (std::size_t i = 0; i < items.size(); ++i)
@@ -469,6 +466,10 @@ void SequenceNetwork::goBack(const Step& step, AlignedVector<float>& error, floa
 }
 
 void SequenceNetwork::train(Parameters& parameters, std::size_t start, std::size_t count) {
+  // Tokens only receive gradients on windows in which they occur. For a
+  // rare token the older gradients can describe a much earlier network.
+  // Keep the common initial learning schedule for all parameter groups.
+  const float momentum = &parameters == &fromTokens_ ? tokenMomentum_ : kAveragesDecay;
   const float averagesScale = 1.0f / (1.0f - averagesFade_), squaresScale = 1.0f / (1.0f - squaresFade_);
   float* const values = &parameters.values[start];
   float* const gradients = &parameters.gradients[start];
@@ -477,8 +478,7 @@ void SequenceNetwork::train(Parameters& parameters, std::size_t start, std::size
   const auto all = [](float x) { return Float16::all(x); };
   for (std::size_t i = 0; i < count; i += 16) {
     const Float16 gradient = Float16::load(gradients + i);
-    const Float16 average =
-        all(kAveragesDecay) * Float16::load(averages + i) + all(1.0f - kAveragesDecay) * gradient;
+    const Float16 average = all(momentum) * Float16::load(averages + i) + all(1.0f - momentum) * gradient;
     const Float16 square =
         all(kSquaresDecay) * Float16::load(squares + i) + all(1.0f - kSquaresDecay) * gradient * gradient;
     const Float16 usual = (square * all(squaresScale)).squareRoot() + all(kTiny);

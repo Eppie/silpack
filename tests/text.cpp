@@ -21,12 +21,37 @@
 #include "files/samba/package.h"
 #include "files/samba/scope_forecast.h"
 #include "files/samba/word_memory.h"
+#include "files/webster/common_words.h"
+#include "symbols.h"
 
 namespace tests {
 namespace {
 
 using silpack::Bytes;
 namespace text = silpack::text;
+
+bool websterWords() {
+  using namespace silpack::webster;
+  Bytes text = {0, 1, 2, 3, 10, 26, openingTag(Element::kHeadword)};
+  const std::string words = "Ask a question ";
+  text.insert(text.end(), words.begin(), words.end());
+  text.push_back(closingTag(Element::kHeadword));
+  const auto headingSize = text.size();
+  for (int i = 0; i < 5; ++i) text.insert(text.end(), words.begin(), words.end());
+  text.push_back(0xff);
+  CommonWords sender, receiver;
+  const auto shortText = sender.shorten(text);
+  if (shortText.size() != headingSize + 5 * 3 + 1 ||
+      !std::equal(shortText.begin(), shortText.begin() + static_cast<std::ptrdiff_t>(headingSize),
+                  text.begin()))
+    return false;
+  const auto table = encodeSymbols([&](auto& coder) { sender.code(coder); });
+  decodeSymbols(table, [&](auto& coder) { receiver.code(coder); });
+  if (receiver.restore(shortText, text.size()) != text) return false;
+  for (int i = 0; i < 32; ++i) text.push_back(static_cast<std::uint8_t>(i));
+  CommonWords noRoom;
+  return noRoom.shorten(text) == text;
+}
 
 bool dickensWords() {
   using namespace silpack::dickens;
@@ -203,6 +228,7 @@ bool pdfEscapes() {
 }  // namespace
 
 void testText(Suite& suite) {
+  suite.check(websterWords(), "Webster common words, occupied codes and literal headings");
   suite.check(dickensWords(), "literal and recurring words with punctuation and escapes");
   suite.check(sambaHeaders(), "Samba generated headers, configure changes and literal markers");
   suite.check(sambaWordMemory(), "Samba words from comments reused in identifiers");

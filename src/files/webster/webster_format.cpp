@@ -25,7 +25,7 @@ namespace silpack::webster {
 namespace {
 
 constexpr int kSizeBits = 32;
-constexpr std::size_t kMaxParts = 9;
+constexpr std::size_t kMaxParts = 6;
 constexpr std::size_t kBlock = 8192;
 constexpr std::size_t kPrefix = 2350000;
 
@@ -55,12 +55,14 @@ struct Headings {
       if (byte == closingTag(Element::kHeadword)) inside = false;
     }
   };
+  CommonWords common;
   Bytes spelling;
   std::vector<Cursor> starts;
 };
 
-Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input) {
+Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input, const CommonWords& common) {
   Headings result;
+  result.common = common;
   const auto count = partsFor(size);
   const auto prefix = prefixFor(size, count);
   result.starts.resize(count);
@@ -154,12 +156,12 @@ class Sections {
   using Coder = std::conditional_t<encode, ArithmeticEncoder, ArithmeticDecoder>;
 
   struct Section {
-    Section(Bytes& coded, const Lexicon& lexicon, Headings::Cursor start)
+    Section(Bytes& coded, const Lexicon& lexicon, const CommonWords& common, Headings::Cursor start)
         : coder(coded),
           predictor(makeModel<DictionaryModel>),
           dictionary(static_cast<DictionaryModel&>(predictor.model())),
           cursor(start) {
-      dictionary.use(lexicon);
+      dictionary.use(lexicon, common);
     }
 
     void code(Sections& all, std::size_t begin, std::size_t end) {
@@ -199,7 +201,7 @@ class Sections {
   };
 
   void create(std::size_t i) {
-    sections_[i] = std::make_unique<Section>(coded_[i], lexicon_, headings_.starts[i]);
+    sections_[i] = std::make_unique<Section>(coded_[i], lexicon_, headings_.common, headings_.starts[i]);
     predictors_[i] = &sections_[i]->predictor;
     spelling_[i] = &sections_[i]->dictionary.spelling();
     lexical_[i] = &sections_[i]->dictionary.lexical();
@@ -223,9 +225,8 @@ class Sections {
     }
     if (!finishedBlock()) return;
 
-    dictionary.clearAdditions();
+    dictionary.beginBlock();
     dictionary.spelling().prepareSharing();
-    dictionary.lexical().prepareSharing(dictionary.lexical().itemCount());
     const auto remaining = text_.size() - prefix_;
     const auto first = prefix_ + remaining * i / count_;
     const auto end = prefix_ + remaining * (i + 1) / count_;
@@ -238,10 +239,9 @@ class Sections {
         SequenceNetwork::synchronize(spelling_, i, count_);
         SequenceNetwork::synchronize(lexical_, i, count_);
         for (auto* other : predictors_) other->publish(i, count_);
-        for (const auto& other : sections_)
-          if (other != sections_[i]) dictionary.import(other->dictionary);
+        for (const auto& other : sections_) dictionary.import(other->dictionary);
         if (!finishedBlock()) return;
-        dictionary.clearAdditions();
+        dictionary.beginBlock();
       }
       const auto stop = std::min(end, first + at + kBlock);
       section.code(*this, first + at, stop);
@@ -275,15 +275,18 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   if (!matches(input)) return false;
   const Bytes joined = joinLines(input);
   const Bytes marked = shortenMarkup(joined);
-  Bytes text = removeSyllableMarks(marked);
+  const Bytes plain = removeSyllableMarks(marked);
+  CommonWords common;
+  Bytes text = common.shorten(plain);
   SymbolEncoder coder(encoder);
   coder.codeEvenly(static_cast<std::uint32_t>(text.size()), kSizeBits);
+  common.code(coder);
   std::vector<Bytes> sections(partsFor(text.size()));
   progress::Stream progress(leaderWork(text.size()), text.size());
-  const auto headings = codeHeadings(coder, text.size(), text);
+  const auto headings = codeHeadings(coder, text.size(), text, common);
   Sections<true>(text, sections, headings, progress).run();
   for (const auto& section : sections) coder.writeStream(section);
-  codeSyllableMarks(coder, text, marked);
+  codeSyllableMarks(coder, plain, marked);
   codeLineBreaks(coder, joined, input);
   return true;
 }
@@ -293,13 +296,15 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   const auto length = decoder.checkedSize(coder.codeEvenly(0, kSizeBits));
   // A literal can acquire at most one escape during line joining or markup coding.
   if ((length + 1) / 2 > size) throw std::runtime_error("invalid Webster text size");
+  CommonWords common;
+  common.code(coder);
   Bytes text(length);
   std::vector<Bytes> sections(partsFor(text.size()));
   progress::Stream progress(leaderWork(text.size()), text.size());
-  const auto headings = codeHeadings(coder, text.size(), {});
+  const auto headings = codeHeadings(coder, text.size(), {}, common);
   for (auto& section : sections) section = coder.readStream();
   Sections<false>(text, sections, headings, progress).run();
-  return codeLineBreaks(coder, expandMarkup(codeSyllableMarks(coder, text, {})), {});
+  return codeLineBreaks(coder, expandMarkup(codeSyllableMarks(coder, common.restore(text, size), {})), {});
 }
 
 }  // namespace

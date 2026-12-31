@@ -22,11 +22,12 @@ namespace silpack {
 class SequenceNetwork {
  public:
   struct Options {
-    std::size_t tokens = 256;  // how many different ones there are
-    std::size_t cells = 128;   // a multiple of 16
-    std::size_t horizon = 16;  // how many steps back it looks for causes when it learns
-    float rate = 0.002f;       // how fast the cells learn
-    float outputRate = 0.02f;  // how fast the outputs learn
+    std::size_t tokens = 256;    // how many different ones there are
+    std::size_t cells = 128;     // a multiple of 16
+    std::size_t horizon = 16;    // how many steps back it looks for causes when it learns
+    float rate = 0.002f;         // how fast the cells learn
+    float outputRate = 0.02f;    // how fast the outputs learn
+    float tokenMomentum = 0.9f;  // how much of the previous gradient average a token keeps
   };
 
   explicit SequenceNetwork(const Options& options);
@@ -63,6 +64,8 @@ class SequenceNetwork {
   void prepareSharing(std::size_t commonItems = 0) {
     sharedTokens_.resize(fromTokens_.values.size() / (3 * cells_));
     sharedItems_.resize(commonItems);
+    // A peer may train a newly allocated item before this worker sees it.
+    reserveItems(commonItems);
   }
   /// Average learned weights of networks with the same shape and token numbering.
   /// Pause all predictions and training until every worker finishes its slice.
@@ -107,6 +110,13 @@ class SequenceNetwork {
     AlignedVector<float> error;    // how the cells should have been different
   };
 
+  void reserveItems(std::size_t count) {
+    if (count <= items_.values) return;
+    items_.values = count;
+    items_.weights.resize(count * cells_);
+    items_.biases.resize(count);
+  }
+
   void learnFromSteps();
   /// Finds out from the finished steps how the weights should change.
   void collectGradients();
@@ -122,6 +132,7 @@ class SequenceNetwork {
   std::size_t cells_;
   float rate_;
   float outputRate_;
+  float tokenMomentum_;
   std::vector<Output> outputs_;
   Output items_;  // a row for each item number
   std::vector<std::uint32_t> lastItems_;

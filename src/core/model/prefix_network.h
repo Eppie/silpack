@@ -25,6 +25,8 @@ class PrefixNetwork {
   void next(std::uint8_t byte, std::uint64_t hash, std::span<const std::uint32_t> tokens) {
     if (start_)
       network_.learn(byte);
+    else if (sharing_)
+      learnShared(byte);
     else if (prefix_)
       learnLetter(byte);
 
@@ -47,7 +49,33 @@ class PrefixNetwork {
     }
     nextItem_ = other.nextItem_;
     start_ = other.start_;
+    hash_ = other.hash_;
+    choices_ = other.choices_;
   }
+  // Workers begin from the same vocabulary. During each block, defer new
+  // choices so they can be numbered identically on all workers at its end.
+  void beginBlock() {
+    sharing_ = true;
+    additions_.clear();
+    network_.prepareSharing(nextItem_);
+  }
+
+  // Include our own block too, in the same order as every other worker.
+  void import(const PrefixNetwork& other) {
+    for (const auto& [hash, byte] : other.additions_) {
+      if (prefixes_.size() >= kMaxItems && !prefixes_.contains(hash)) continue;
+      auto& prefix = prefixes_[hash];
+      if (prefix.known.empty()) {
+        prefix.known.push_back({byte, 0});
+        continue;
+      }
+      if (!assignItems(prefix)) continue;
+      if (nextItem_ < kMaxItems &&
+          std::ranges::find(prefix.known, byte, &Continuation::byte) == prefix.known.end())
+        prefix.known.push_back({byte, nextItem_++});
+    }
+  }
+
   std::span<const float> chances() const { return chances_; }
 
  private:
@@ -78,22 +106,40 @@ class PrefixNetwork {
     if (found == known.end() && nextItem_ < kMaxItems) known.push_back({byte, nextItem_++});
   }
 
+  // Item zero marks a continuation seen only once.
+  bool assignItems(Prefix& prefix) {
+    if (prefix.other) return true;
+    if (nextItem_ + 1 >= kMaxItems) return false;
+    prefix.other = nextItem_++;
+    prefix.known.front().item = nextItem_++;
+    return true;
+  }
+
+  void learnShared(std::uint8_t byte) {
+    // A block may have ended between forecasting this letter and learning
+    // it. Only choices present at forecast time contributed to its score.
+    if (choices_) {
+      const auto known = std::span(prefix_->known).first(choices_);
+      const auto found = std::ranges::find(known, byte, &Continuation::byte);
+      network_.learnAmong(static_cast<std::size_t>(found - known.begin()));
+      if (found != known.end()) return;
+    }
+    additions_.push_back({hash_, byte});
+  }
+
   void forecastLetter(std::uint64_t hash) {
+    hash_ = hash;
+    choices_ = 0;
     const auto found = prefixes_.find(hash);
     if (found != prefixes_.end()) {
       prefix_ = &found->second;
-    } else if (prefixes_.size() < kMaxItems) {
+    } else if (!sharing_ && prefixes_.size() < kMaxItems) {
       prefix_ = &prefixes_[hash];
     } else {
       prefix_ = nullptr;
     }
     if (prefix_ && !prefix_->known.empty() && prefix_->other == 0) {
-      if (nextItem_ + 1 < kMaxItems) {
-        prefix_->other = nextItem_++;
-        prefix_->known.front().item = nextItem_++;
-      } else {
-        prefix_ = nullptr;
-      }
+      if (sharing_ || !assignItems(*prefix_)) prefix_ = nullptr;
     }
     if (!prefix_ || prefix_->known.empty()) {
       chances_.fill(1.0f / 256);
@@ -101,6 +147,7 @@ class PrefixNetwork {
     }
 
     // New continuations share one extra item until their first appearance.
+    choices_ = prefix_->known.size();
     items_.clear();
     for (const auto& choice : prefix_->known) items_.push_back(choice.item);
     items_.push_back(prefix_->other);
@@ -117,6 +164,14 @@ class PrefixNetwork {
   Prefix* prefix_ = nullptr;
   std::uint32_t nextItem_ = 1;
   bool start_ = true;
+  struct Addition {
+    std::uint64_t hash;
+    std::uint8_t byte;
+  };
+  std::vector<Addition> additions_;
+  std::uint64_t hash_ = 0;
+  std::size_t choices_ = 0;
+  bool sharing_ = false;
 };
 
 }  // namespace silpack

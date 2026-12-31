@@ -28,9 +28,14 @@ constexpr std::array<std::string_view, 13> kFewValues = {"last 1 byte",
                                                          "headword again",
                                                          "recent letter, how long ago",
                                                          "recent letter, last letter"};
-constexpr std::array<std::string_view, 8> kSomeValues = {
-    "last 3 bytes", "bytes 2-4", "bytes 3-5", "expected byte, last 2 bytes", "place, last 2 bytes",
-    "last 2 bytes, kind of paragraph", "last 3 bytes of plain text", "spelled like the headword, part of speech"};
+constexpr std::array<std::string_view, 8> kSomeValues = {"last 3 bytes",
+                                                         "bytes 2-4",
+                                                         "bytes 3-5",
+                                                         "expected byte, last 2 bytes",
+                                                         "place, last 2 bytes",
+                                                         "last 2 bytes, kind of paragraph",
+                                                         "last 3 bytes of plain text",
+                                                         "spelled like the headword, part of speech"};
 
 // Those of the latest words, and of long strings of bytes, take the most values and gain from
 // more room.
@@ -42,6 +47,7 @@ constexpr std::array<std::string_view, 9> kManyValues = {
 
 void DictionaryModel::continueFrom(DictionaryModel& other) {
   lexicon_ = other.lexicon_;
+  derivatives_ = other.derivatives_;
   state_.continueFrom(other.state_);
   topic_ = other.topic_;
   roles_.continueFrom(other.roles_);
@@ -52,10 +58,16 @@ void DictionaryModel::continueFrom(DictionaryModel& other) {
 
 void DictionaryModel::next(std::uint8_t byte) {
   const bool wasWord = state_.words().length() > 0;
-  state_.next(byte);
-  if (wasWord && state_.words().length() == 0) roles_.add(state_.words());
+  // The models predict the code, but syntax and grammar still see the whole word.
+  const auto word = common_ ? common_->spelling(byte) : std::string_view{};
+  if (word.empty())
+    state_.next(byte);
+  else
+    for (const auto c : word) state_.next(static_cast<std::uint8_t>(c));
+  if ((!word.empty() || wasWord) && state_.words().length() == 0) roles_.add(state_.words());
   grammar_.next(byte, state_, roles_);
   lexicon_.next(byte, state_);
+  derivatives_.next(byte, state_);
   topic_.next(byte, state_);
   assistant_.together([&] { bytes_.next(byte, state_); }, [&] { words_.next(byte, state_); });
 }
@@ -64,7 +76,7 @@ void SpellingForecast::next(std::uint8_t byte, const EntryState& state) {
   const auto& words = state.words();
   // Help the network copy names and etymologies. While reading a new headword we expect it
   // to begin like the one before. Elsewhere words often echo the headword or a foreign word.
-  std::array<std::uint32_t, 8> hints{};
+  std::array<std::uint32_t, 9> hints{};
   std::size_t n = 0;
   hints[n++] = static_cast<std::uint32_t>(state.place());
   if (state.element() == Element::kHeadword) {
@@ -88,7 +100,9 @@ void SpellingForecast::next(std::uint8_t byte, const EntryState& state) {
     const auto age = std::min<std::size_t>(words.recentDistance() / 3, 3);
     hints[n++] = kContinuation + words.recentLetter() + 256 * static_cast<std::uint32_t>(age);
   }
-  bytes_.next(byte, std::span(hints).first(n));
+  hints[n++] = kHints + byte;
+  bytes_.learn(byte);
+  bytes_.advance(std::span(hints).first(n));
   wasWord_ = words.length() > 0;
 }
 

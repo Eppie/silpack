@@ -5,7 +5,7 @@
 #include <cstdint>
 #include <span>
 
-#include "core/model/byte_network.h"
+#include "core/model/review_network.h"
 #include "files/webster/entry_state.h"
 
 namespace silpack::webster {
@@ -43,8 +43,14 @@ class Forecast {
 // A byte network with hints from the dictionary about the next letter.
 class SpellingForecast {
  public:
-  explicit SpellingForecast(std::size_t cells = 144)
-      : bytes_({.tokens = kHints, .cells = cells, .horizon = 64, .rate = 0.003f, .outputRate = 0.03f}) {}
+  explicit SpellingForecast(std::size_t cells = 160)
+      : bytes_({.tokens = kHints + 256,
+                .cells = cells,
+                .horizon = 64,
+                .rate = 0.0028f,
+                .outputRate = 0.025f,
+                .tokenMomentum = 0.58f},
+               1, 2350000) {}
   void next(std::uint8_t byte, const EntryState& state);
   SequenceNetwork& network() { return bytes_.network(); }
   std::span<const float> chances() const { return bytes_.chances(); }
@@ -63,7 +69,7 @@ class SpellingForecast {
   static constexpr std::uint32_t kContinuation = kTriple + 4096;
   static constexpr std::uint32_t kHints = kContinuation + 1024;
 
-  ByteNetwork bytes_;
+  ReviewNetwork<9> bytes_;
   bool wasWord_ = false;
 };
 
