@@ -5,13 +5,7 @@
 #include <cmath>
 #include <type_traits>
 
-#if defined(SILPACK_SME) && defined(__APPLE__) && defined(__aarch64__) && \
-    defined(__apple_build_version__) && __clang_major__ >= 17 && __has_include(<arm_sme.h>)
-#define SILPACK_APPLE_SME 1
-#include <arm_sme.h>
-#include <sys/sysctl.h>
-#endif
-
+#include "core/model/apple_sme.h"
 #include "core/model/float16.h"
 #include "core/team.h"
 
@@ -38,19 +32,6 @@ using Block = Float16;
 static_assert(Block::kSize == kBlock);
 
 #if defined(SILPACK_APPLE_SME)
-// Streaming mode is confined to these functions. The rest of the program
-// can run on machines with no SME support.
-__attribute__((target("sme"))) bool sixteenLanes() { return svcntsw() == 16; }
-
-bool hasMatrixInstructions() {
-  int supported = 0;
-  std::size_t length = sizeof(supported);
-  return sysctlbyname("hw.optional.arm.SME_F32F32", &supported, &length, nullptr, 0) == 0 && supported != 0 &&
-         sixteenLanes();
-}
-
-const bool kUseMatrices = hasMatrixInstructions();
-
 // Each lane follows the same chain of fused multiply-adds as the original
 // vector implementation. No splitting or regrouping of the sum.
 // 16 examples, up to 3 blocks of 16 outputs in the accumulator, 4th tile for reading
@@ -268,7 +249,7 @@ DenseLayer::DenseLayer(std::size_t inputs, std::size_t outputs, float size, std:
 void DenseLayer::run(const AlignedVector<float>& weights, const float* in, float* out,
                      std::size_t examples) const {
 #if defined(SILPACK_APPLE_SME)
-  if (kUseMatrices && examples >= 16 && examples % 16 == 0 && inputs_ >= 32 &&
+  if (sme::kUseMatrices && examples >= 16 && examples % 16 == 0 && inputs_ >= 32 &&
       (outputs_ % 48 == 0 || outputs_ % 32 == 0)) {
     for (std::size_t e = 0; e < examples; e += 16)
       multiply16(weights.data(), in + e * inputs_, out + e * outputs_, inputs_, outputs_, false);
@@ -310,7 +291,7 @@ void DenseLayer::addGradient(Range blocks, Range inputs, const float* in, const 
   const std::size_t width = inputs.end - inputs.begin;
   std::size_t firstUnprocessed = 0;
 #if defined(SILPACK_APPLE_SME)
-  if (kUseMatrices && examples >= 16 && (blocks.end - blocks.begin) % 2 == 0 && width >= 32) {
+  if (sme::kUseMatrices && examples >= 16 && (blocks.end - blocks.begin) % 2 == 0 && width >= 32) {
     const auto stride = (inputs_ + 1) * kBlock;
     for (std::size_t block = blocks.begin; block < blocks.end; block += 2) {
       float* first = gradient + block * stride + inputs.begin * kBlock;
@@ -344,7 +325,7 @@ void DenseLayer::addInputSlopes(Range inputs, const float* slopes, float* inputS
   // With the weights turned around, this is the same as working out outputs.
   const std::size_t width = inputs.end - inputs.begin;
 #if defined(SILPACK_APPLE_SME)
-  if (kUseMatrices && examples >= 16 && examples % 16 == 0 && inputs.begin % kBlock == 0 &&
+  if (sme::kUseMatrices && examples >= 16 && examples % 16 == 0 && inputs.begin % kBlock == 0 &&
       (width % 48 == 0 || width % 32 == 0) && width > 0) {
     for (std::size_t e = 0; e < examples; e += 16)
       multiply16(&turned_[inputs.begin * outputs_], slopes + e * outputs_, inputSlopes + e * width, outputs_,

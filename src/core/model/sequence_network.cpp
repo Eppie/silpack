@@ -5,6 +5,7 @@
 #include <cmath>
 
 #include "core/model/activation.h"
+#include "core/model/apple_sme.h"
 #include "core/model/float16.h"
 #include "core/model/logistic.h"
 
@@ -63,6 +64,54 @@ void learnRow(float error, float rate, const float* state, float* weights, float
 }
 
 constexpr std::size_t kRows = 8;
+
+#if defined(SILPACK_APPLE_SME)
+constexpr std::size_t kMatrixSteps = 128;
+struct StateInputs {
+  const float* before;
+  const float* kept;
+};
+
+// Each output belongs to the previous state (first two gates) or its
+// retained part (last gate). Update 32 rows and 32 columns of that
+// gradient at once. Within a coefficient traverse steps in the same
+// order as addRows, using a fused multiply-add every time.
+__arm_new("za") __arm_locally_streaming
+    __attribute__((target("sme"))) static void recurrentGradient(const StateInputs* states,
+                                                                 const float* errors, float* gradient,
+                                                                 std::size_t cells, std::size_t count,
+                                                                 Range rows) {
+  const auto all = svptrue_b32();
+  const std::size_t stride = 3 * cells;
+  for (std::size_t row = rows.begin; row < rows.end; row += 32) {
+    for (std::size_t col = 0; col < stride; col += 32) {
+      float* to = gradient + row * stride + col;
+      for (unsigned i = 0; i < 16; ++i) {
+        svld1_hor_za32(0, i, all, to + i * stride);
+        svld1_hor_za32(1, i, all, to + i * stride + 16);
+        svld1_hor_za32(2, i, all, to + (i + 16) * stride);
+        svld1_hor_za32(3, i, all, to + (i + 16) * stride + 16);
+      }
+      for (std::size_t step = 0; step < count; ++step) {
+        const float* x = (col < 2 * cells ? states[step].before : states[step].kept) + row;
+        const float* dy = errors + step * stride + col;
+        const auto a = svld1_f32(all, x), b = svld1_f32(all, x + 16);
+        const auto c = svld1_f32(all, dy), d = svld1_f32(all, dy + 16);
+        svmopa_za32_f32_m(0, all, all, a, c);
+        svmopa_za32_f32_m(1, all, all, a, d);
+        svmopa_za32_f32_m(2, all, all, b, c);
+        svmopa_za32_f32_m(3, all, all, b, d);
+      }
+      for (unsigned i = 0; i < 16; ++i) {
+        svst1_hor_za32(0, i, all, to + i * stride);
+        svst1_hor_za32(1, i, all, to + i * stride + 16);
+        svst1_hor_za32(2, i, all, to + (i + 16) * stride);
+        svst1_hor_za32(3, i, all, to + (i + 16) * stride + 16);
+      }
+    }
+  }
+}
+#endif
 
 /// Roughly how many nanoseconds so many multiplications and additions take, or training weights.
 constexpr std::size_t timeOf(std::size_t products) { return products / 40; }
@@ -380,13 +429,33 @@ void SequenceNetwork::collectGradients() {
   // Keep a few steps of input gradients and update the large recurrent
   // matrix in batches, still adding in reverse chronological order.
   const std::size_t stride = 3 * cells_;
-  inputGradients_.resize(kRows * stride);
+  std::size_t batch = kRows;
+#if defined(SILPACK_APPLE_SME)
+  if (sme::kUseMatrices && cells_ % 32 == 0 && finishedSteps_.size() >= 16)
+    batch = std::min(kMatrixSteps, finishedSteps_.size());
+#endif
+  inputGradients_.resize(batch * stride);
   float* const inputs = inputGradients_.data();
   std::size_t stepsLeft = finishedSteps_.size();
   while (stepsLeft > 0) {
-    const auto count = std::min(kRows, stepsLeft);
+    const auto count = std::min(batch, stepsLeft);
     for (std::size_t s = 0; s < count; ++s)
       goBack(finishedSteps_[stepsLeft - 1 - s], backError_, inputs + s * stride);
+#if defined(SILPACK_APPLE_SME)
+    if (batch > kRows) {
+      std::array<StateInputs, kMatrixSteps> states;
+      for (std::size_t s = 0; s < count; ++s) {
+        const auto& step = finishedSteps_[stepsLeft - 1 - s];
+        states[s] = {step.before.data(), step.kept.data()};
+      }
+      myTeam().run(timeOf(count * cells_ * cells_) / 2, [&](std::size_t share, std::size_t shares) {
+        recurrentGradient(states.data(), inputs, fromCells_.gradients.data(), cells_, count,
+                          shareOf(cells_, share, shares, 32));
+      });
+      stepsLeft -= count;
+      continue;
+    }
+#endif
     myTeam().run(timeOf(count * 3 * cells_ * cells_), [&](std::size_t share, std::size_t shares) {
       const Range some = shareOf(cells_, share, shares);
       for (std::size_t i = some.begin; i < some.end; ++i) {
