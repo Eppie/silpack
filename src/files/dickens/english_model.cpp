@@ -181,7 +181,8 @@ FileModel::LearningRates EnglishModel::learningRates() const {
           .second = 0.0015f,
           .firstSetLate = 0.25f,
           .firstSetHalfway = 100000.0f,
-          .refiner = 0.01f};
+          .refiner = 0.01f,
+          .feedback = 0.5f};
 }
 
 std::vector<Context> EnglishModel::refinerContexts() const {
