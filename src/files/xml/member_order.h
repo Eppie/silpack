@@ -19,8 +19,10 @@ std::size_t compactPlayers(Bytes& tar);
 void expandPlayers(Bytes& tar, std::size_t blocks);
 
 /// Shorten empty pairs in the typed assembly trees and redundant end tags
-/// in the first baseball document. Expand these before restoring the second.
+/// in the first baseball document. Regenerate orders in the TPC sample.
+/// Expand these before restoring the second baseball document.
 /// One flag per member indicates that the change was reversible and useful.
+inline constexpr unsigned kMemberFlags = 5;
 unsigned compactLeaves(Bytes& tar);
 void expandLeaves(Bytes& tar, unsigned mask, std::size_t limit);
 

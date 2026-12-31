@@ -26,6 +26,7 @@
 #include "files/sao/star.h"
 #include "files/webster/markup_codes.h"
 #include "files/xml/member_order.h"
+#include "files/xml/tpc_data.h"
 #include "symbols.h"
 
 namespace tests {
@@ -131,6 +132,25 @@ bool playerProjection() {
       }
     }
     if (name == "tal2.xml") content += "<unrelated/>";
+    if (name == "tpc.xml") {
+      // Supply synthetic names for all categories in first-use order.
+      std::string compact = "<TPC>\1";
+      for (char c = 'a'; c <= 'r'; ++c) {
+        compact += c;
+        compact += '\n';
+      }
+      compact += "</TPC>";
+      content = xml::rewriteOrders(compact, true, 512000);
+      if (content.empty() || xml::rewriteOrders(content, false, content.size()) != compact ||
+          !xml::rewriteOrders(compact, true, content.size() - 1).empty() ||
+          !xml::rewriteOrders("<TPC>\1x", true, 512000).empty())
+        return false;
+      auto edited = content;
+      const auto key = edited.find("<Key>");
+      if (key == edited.npos || key + 5 >= edited.size()) return false;
+      edited[key + 5] = '9';
+      if (!xml::rewriteOrders(edited, false, edited.size()).empty()) return false;
+    }
     Bytes header(kTarBlock);
     std::copy(name.begin(), name.end(), header.begin());
     auto size = content.size();
@@ -150,7 +170,7 @@ bool playerProjection() {
   if (!rejects([&] { xml::expandPlayers(bad, blocks + 1); })) return false;
   const auto before = *ordered;
   const unsigned mask = xml::compactLeaves(*ordered);
-  if (mask != 9 || ordered->size() >= before.size()) return false;
+  if (mask != 25 || ordered->size() >= before.size()) return false;
   bad = *ordered;
   if (!rejects([&] { xml::expandLeaves(bad, mask, before.size() - 1); })) return false;
   xml::expandLeaves(*ordered, mask, before.size());

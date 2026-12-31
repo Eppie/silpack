@@ -16,7 +16,8 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   if (!ordered) return false;
   compactPlayers(*ordered);
   const unsigned leaves = compactLeaves(*ordered);
-  for (unsigned bit = 1; bit <= 8; bit <<= 1) encoder.encode((leaves & bit) != 0, Probability{1} << 31);
+  for (unsigned bit = 1; bit < (1u << kMemberFlags); bit <<= 1)
+    encoder.encode((leaves & bit) != 0, Probability{1} << 31);
   const auto blocks = (input.size() - ordered->size()) / kTarBlock;
   for (auto mask = std::bit_floor(input.size() / kTarBlock); mask; mask >>= 1)
     encoder.encode((blocks & mask) != 0, Probability{1} << 31);
@@ -27,7 +28,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   decoder.checkedSize(size);
   unsigned leaves = 0;
-  for (unsigned bit = 1; bit <= 8; bit <<= 1)
+  for (unsigned bit = 1; bit < (1u << kMemberFlags); bit <<= 1)
     if (decoder.decode(Probability{1} << 31)) leaves |= bit;
   std::size_t blocks = 0;
   for (auto mask = std::bit_floor(size / kTarBlock); mask; mask >>= 1)

@@ -44,4 +44,8 @@ class TpcData {
   std::vector<int> lineCounts_;
 };
 
+/// Exchange exactly reproducible orders for a dictionary of category labels.
+/// Returns an empty string if the layout differs or expansion exceeds limit.
+std::string rewriteOrders(std::string_view text, bool expand, std::size_t limit);
+
 }  // namespace silpack::xml

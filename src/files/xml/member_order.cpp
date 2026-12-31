@@ -7,6 +7,7 @@
 #include <string_view>
 
 #include "core/input/tar.h"
+#include "files/xml/tpc_data.h"
 #include "files/xml/xml_state.h"
 
 namespace silpack::xml {
@@ -158,7 +159,9 @@ bool replaceContent(Bytes& tar, const TarMember& member, const std::string& repl
   return true;
 }
 
-constexpr std::array<std::string_view, 4> kShortened = {"tal1.xml", "tal2.xml", "tal3.xml", "stats1.xml"};
+constexpr std::array<std::string_view, 5> kShortened = {"tal1.xml", "tal2.xml", "tal3.xml", "stats1.xml",
+                                                        "tpc.xml"};
+static_assert(kShortened.size() == kMemberFlags);
 
 // The stat fields are flat. Keep each field name for the numeric models,
 // but let </> stand for the matching end tag. Check the inverse before use.
@@ -249,6 +252,12 @@ std::string rewriteLeaves(std::string_view text, bool expand, std::size_t limit)
   return result;
 }
 
+auto memberRewrite(std::string_view name) {
+  if (name == "stats1.xml") return rewriteFields;
+  if (name == "tpc.xml") return rewriteOrders;
+  return rewriteLeaves;
+}
+
 }  // namespace
 
 std::size_t compactPlayers(Bytes& tar) {
@@ -316,10 +325,11 @@ unsigned compactLeaves(Bytes& tar) {
     const auto archive = parseTar(tar);
     if (!archive || !hasOrder(*archive, kCodedOrder)) break;
     const auto& member = *std::ranges::find(archive->members, kShortened[i], &TarMember::name);
-    const auto rewrite = kShortened[i] == "stats1.xml" ? rewriteFields : rewriteLeaves;
+    const auto rewrite = memberRewrite(kShortened[i]);
     const auto original = content(member);
     if (original.find('\0') != original.npos) continue;
     auto packed = rewrite(original, false, original.size());
+    if (packed.empty() || packed.size() >= original.size()) continue;
     const auto blocks = (original.size() - packed.size()) / kTarBlock;
     if (!blocks || rewrite(packed, true, original.size()) != original) continue;
     packed.resize(original.size() - blocks * kTarBlock, '\0');
@@ -335,7 +345,7 @@ void expandLeaves(Bytes& tar, unsigned mask, std::size_t limit) {
     const auto archive = parseTar(tar);
     if (!archive || !hasOrder(*archive, kCodedOrder)) throw invalid;
     const auto& member = *std::ranges::find(archive->members, kShortened[i], &TarMember::name);
-    const auto rewrite = kShortened[i] == "stats1.xml" ? rewriteFields : rewriteLeaves;
+    const auto rewrite = memberRewrite(kShortened[i]);
     auto text = content(member);
     const auto shorter = text.size();
     while (text.ends_with('\0')) text.remove_suffix(1);

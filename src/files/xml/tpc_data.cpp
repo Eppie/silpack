@@ -4,6 +4,7 @@
 #include <cstdarg>
 #include <cstdio>
 #include <cstdlib>
+#include <map>
 #include <utility>
 
 #include "core/hash.h"
@@ -220,6 +221,71 @@ void TpcData::makeSupplier() {
   addText("Supplier", "Phone", phone(nationKey, phones));
   addText("Supplier", "Balance", money(balance.number(-99999, 999999)));
   addText("Supplier", "Comment", comment.text(25, 100));
+}
+
+// Emit each order and line item in schema order. Most fields are known
+// outright. For a categorical field, send the spelling on first use of
+// each choice number. The choice numbers and their order are reproducible.
+std::string rewriteOrders(std::string_view text, bool expand, std::size_t limit) {
+  constexpr char marker = '\1';
+  if (text.size() > limit || (!expand && text.find(marker) != text.npos)) return {};
+  const auto start = expand ? text.find(marker) : text.find("<O>");
+  if (start == text.npos) return {};
+  TpcData data;
+  std::string generated(text.substr(0, start));
+  std::string compact(generated);
+  compact += marker;
+  auto tail = text.substr(start + 1);
+  std::map<std::pair<std::string_view, long>, std::string_view> labels;
+  const auto field = [&](std::string_view parent, std::size_t ordinal, std::string_view name) {
+    const auto* value = data.value(TpcData::key(hashText(parent), hashText(name)), ordinal);
+    if (!value) return false;
+    generated.append(parent == "O" ? " <" : "  <").append(name).append(">");
+    if (value->choice == 0) {
+      generated += value->text;
+    } else {
+      auto& label = labels[{name, value->choice}];
+      if (label.empty()) {
+        if (!expand && generated.size() >= text.size()) return false;
+        const auto source = expand ? tail : text.substr(generated.size());
+        const auto length = source.substr(0, 129).find(expand ? '\n' : '<');
+        if (length == 0 || length == source.npos) return false;
+        label = source.substr(0, length);
+        if (label.find_first_of("<\n") != label.npos) return false;
+        if (expand)
+          tail.remove_prefix(length + 1);
+        else
+          compact.append(label).append("\n");
+      }
+      generated += label;
+    }
+    generated.append("</").append(name).append(">\n");
+    return generated.size() <= limit;
+  };
+  std::size_t item = 0;
+  for (std::size_t order = 0; order < data.lineCounts().size(); ++order) {
+    if (order) generated += '\n';
+    generated += "<O>\n";
+    for (auto tag : {"Key", "CKey", "Status", "Price", "Date", "Prio", "Cl", "Pri2", "Comment"})
+      if (!field("O", order, tag)) return {};
+    for (int i = 0; i < data.lineCounts()[order]; ++i, ++item) {
+      generated += " <Line>\n";
+      for (auto tag : {"PKey", "SKey", "Count", "Qty", "Price", "Discount", "Tax", "RFlag", "Status", "SDate",
+                       "CDate", "RDate", "SI", "SM", "Comment"})
+        if (!field("Line", item, tag)) return {};
+      generated += " </Line>\n";
+    }
+    generated += "</O>";
+  }
+  if (expand) {
+    if (generated.size() > limit || tail.size() > limit - generated.size()) return {};
+    generated += tail;
+    return generated;
+  }
+  // Require exact content, including attributes, nesting and whitespace.
+  if (!text.starts_with(generated) || generated.size() <= compact.size()) return {};
+  compact += text.substr(generated.size());
+  return compact;
 }
 
 }  // namespace silpack::xml
