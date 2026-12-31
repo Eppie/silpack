@@ -10,13 +10,35 @@
 namespace silpack::sao {
 namespace {
 
-constexpr double kFirstYear = 2.0;   // before 1950
+constexpr double kFirstYear = 2.0;  // before 1950
 constexpr double kYearStep = 0.05;
-constexpr double kEntryStep = 0.1;   // in units of the last digit
+constexpr double kEntryStep = 0.1;  // in units of the last digit
 
 constexpr double kWideYearZone = 5.0;  // degrees
 constexpr double kYearZone = 1.0;
 constexpr double kCurveZone = 0.5;
+constexpr std::size_t kZones = 19;  // per equinox
+constexpr double kOlderShift = 36;  // additional years for the 1900 grid
+
+// The southern observations change epoch at about -56 and -52 degrees.
+// Keep these two groups separate when pooling evidence over a wider strip.
+std::size_t wideBand(double dec) {
+  if (dec >= -60 && dec < -56) return 5;
+  if (dec >= -56 && dec < -52) return 6;
+  return static_cast<std::size_t>((dec + 90) / kWideYearZone);
+}
+
+// Approximate dates suggested by undoing the proper motion and looking for
+// a coarser grid. These only set the prior. Return zero for a uniform prior.
+double initialYear(int dec) {
+  if (dec >= -65 && dec < -56) return 1946;
+  if (dec >= -56 && dec < -52) return 1938;
+  if (dec >= -52 && dec < -40) return dec < -45 ? 1903 : 1900;
+  if (dec >= -40 && dec < -35) return 1936;
+  if (dec >= -35 && dec < -30) return 1932;
+  if ((dec >= 30 && dec < 50) || (dec >= 60 && dec < 85)) return 1930;
+  return 0;
+}
 
 // How much each piece of knowledge fades with every star, because it may no longer be true.
 constexpr float kYearDrift = 0.02f;       // the year is one step more or less
@@ -174,9 +196,21 @@ void SourceGrid::DigitExpectation::set(const std::array<float, 10>& chances) {
 }
 
 SourceGrid::SourceGrid()
-    : zones_(19),
+    : zones_(2 * kZones),
       wideYears_(static_cast<std::size_t>(180 / kWideYearZone) + 1, Years(kYears, 1.0f / kYears)),
       years_(static_cast<std::size_t>(180 / kYearZone) + 1, Years(kYears, 1.0f / kYears)) {
+  for (int dec = -90; dec < 90; ++dec) {
+    const double date = initialYear(dec);
+    if (date == 0) continue;
+    const double center = 1950 - date - (date < 1920 ? kOlderShift : 0);
+    Years& prior = years_[static_cast<std::size_t>(dec + 90)];
+    for (std::size_t i = 0; i < kYears; ++i) {
+      const double distance = (kFirstYear + static_cast<double>(i) * kYearStep - center) / 0.5;
+      prior[i] = 0.001f + exponential(static_cast<float>(std::max(-30.0, -distance * distance / 2)));
+    }
+    normalize(prior);
+    wideYears_[wideBand(dec)] = prior;
+  }
   // A weak preference for a close fit helps a new region of sky where
   // few stars have yet supplied evidence about the errors.
   fillWithPeak(prior_, kStepsPerDigit, std::sqrt(0.5), 0.15, kDoubt);
@@ -188,7 +222,7 @@ SourceGrid::SourceGrid()
   for (const double weight : spread.weights) spread.total += weight;
   for (std::size_t i = 0; i < 2; ++i) {
     curves_[i].assign(static_cast<std::size_t>(180 / kCurveZone) + 1, curve);
-    spreads_[i].assign(19 * kKinds, spread);
+    spreads_[i].assign(2 * kZones * kKinds, spread);
   }
 }
 
@@ -202,24 +236,31 @@ void SourceGrid::begin(const Star& star) {
   // 1900. Estimate the old position to look up the correction in that grid.
   // The same range of observation dates now starts 36 years further back.
   baseShift_ = {};
-  if (dec >= -52 * 360000 && dec < -40 * 360000) {
+  const double catalogDec = dec / 360000.0;
+  const bool older = catalogDec >= -52 && catalogDec < -40;
+  if (older) {
     const auto [across, down] = motion_;
     ra -= 50 * across;
     dec -= 50 * down;
     const auto change = precession(ra, dec);
     ra += change[0];
     dec += change[1];
-    baseShift_ = {36 * across - change[0], 36 * down - change[1]};
+    baseShift_ = {kOlderShift * across - change[0], kOlderShift * down - change[1]};
   }
   const double fromEquator = dec / 360000.0;
   degrees_ = fromEquator + 90;
   const std::int32_t magnitude = star.magnitude;
-  kind_ = static_cast<std::size_t>(magnitude < 650 ? 0 : magnitude < 750 ? 1 : magnitude < 800 ? 2 : 3) * 2 +
+  kind_ = static_cast<std::size_t>(magnitude < 650   ? 0
+                                   : magnitude < 750 ? 1
+                                   : magnitude < 800 ? 2
+                                                     : 3) *
+              2 +
           (star.spectrum[0] == ' ');
 
   // A table entry is for the hour and the 10 degrees around it.
-  const auto zone = static_cast<std::size_t>(degrees_ / 10 + 0.5);
-  zone_ = &zones_[zone];
+  // A correction in the old equinox is unrelated to one for 1950.
+  zoneIndex_ = static_cast<std::size_t>(degrees_ / 10 + 0.5) + (older ? kZones : 0);
+  zone_ = &zones_[zoneIndex_];
   const auto hour = static_cast<int>(ra / (kFullCircle / 24) + 0.5);
   if (zone_->hour != hour) {
     zone_->hour = hour;
@@ -236,8 +277,8 @@ void SourceGrid::begin(const Star& star) {
     shiftOfEntry_[i] = toSteps((static_cast<double>(i) - kEntries / 2) * kEntryStep * perArc, kStepsPerDigit);
   }
 
-  wide_ = &wideYears_[static_cast<std::size_t>(degrees_ / kWideYearZone)];
-  narrow_ = &years_[static_cast<std::size_t>(degrees_ / kYearZone)];
+  wide_ = &wideYears_[wideBand(catalogDec)];
+  narrow_ = &years_[static_cast<std::size_t>((catalogDec + 90) / kYearZone)];
   for (std::size_t i = 0; i < kYears; ++i) {
     float& wide = (*wide_)[i];
     float& narrow = (*narrow_)[i];
@@ -249,7 +290,7 @@ void SourceGrid::begin(const Star& star) {
 const Expectation& SourceGrid::expect(Coordinate coordinate) {
   const auto which = static_cast<std::size_t>(coordinate);
   const Offsets& curve = curves_[which][static_cast<std::size_t>(degrees_ / kCurveZone)];
-  spread_ = &spreads_[which][static_cast<std::size_t>(degrees_ / 10 + 0.5) * kKinds + kind_];
+  spread_ = &spreads_[which][zoneIndex_ * kKinds + kind_];
 
   if (coordinate == Coordinate::kRightAscension) {
     entryShift_.fill(0.0f);
@@ -306,7 +347,9 @@ void SourceGrid::learn(Coordinate coordinate, int digit) {
   const float* const priors = priorsFrom(actual);
   const double scale = kOffsets / spread_->total;
   for (std::size_t i = 0; i < kOffsets; ++i) {
-    fit[i] = static_cast<float>(weights[i] * scale) + priors[i];
+    // Bright stars rarely follow the coarse grid. Learn their error
+    // distribution but give them less influence over dates and offsets.
+    fit[i] = static_cast<float>(weights[i] * scale) + priors[i] + (kind_ < 4 ? 10.0f : 0.0f);
     share[i] = static_cast<double>(total_[i]) * weights[i];
   }
   for (const double s : share) shares += s;

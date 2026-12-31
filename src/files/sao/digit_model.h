@@ -27,6 +27,13 @@ class DigitModel {
 
   float firstChance_ = 0.1f;
   Fit common_;
+  std::array<Fit, 256> byType_;
+  std::array<Fit, 151> byTenths_;
+  std::array<Fit, 37> byBand_;
+  std::array<std::array<Fit, 8>, 37> byBandMagnitude_;
+  std::array<std::array<Fit, 16>, 19> byZoneSpeed_;
+  std::array<std::array<Fit, 12>, 8> byMagnitudeFirst_;
+  std::array<std::array<Fit, 256>, 8> byMagnitudeType_;
   std::array<Fit, 8> byMagnitude_;
   std::array<Fit, 19> byZone_;
   std::array<Fit, 10> byPeak_;

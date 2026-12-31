@@ -29,15 +29,27 @@ int DigitModel::code(SymbolCoder& coder, const Expectation& grid, Coordinate coo
   const auto first =
       second ? static_cast<std::size_t>(std::clamp((naturalLog(firstChance_ * 10) + 2.4f) * 2, 0.0f, 10.0f))
              : 11;
-  const std::array<Fit*, 9> fits = {&common_,
-                                    &byMagnitude_[mag],
-                                    &byZone_[zone],
-                                    &byPeak_[certainty],
-                                    &byFirst_[first],
-                                    &bySpeed_[speed],
-                                    &byZoneMagnitude_[zone][mag],
-                                    &byZoneFirst_[zone][first],
-                                    &byPeakFirst_[certainty][first]};
+  // Spectrum and brightness also help tell which stars came from
+  // the coarser catalogs. Learn separate calibration for those groups.
+  const auto type = static_cast<std::size_t>(star.spectrum[0]);
+  const auto tenths = static_cast<std::size_t>(std::clamp(star.magnitude / 10, 0, 150));
+  const auto band = static_cast<std::size_t>((star.declination + kRightAngle) / 1800000);
+  const std::array<Fit*, 16> fits = {&common_,
+                                     &byMagnitude_[mag],
+                                     &byZone_[zone],
+                                     &byPeak_[certainty],
+                                     &byFirst_[first],
+                                     &bySpeed_[speed],
+                                     &byZoneMagnitude_[zone][mag],
+                                     &byZoneFirst_[zone][first],
+                                     &byPeakFirst_[certainty][first],
+                                     &byType_[type],
+                                     &byTenths_[tenths],
+                                     &byBand_[band],
+                                     &byBandMagnitude_[band][mag],
+                                     &byZoneSpeed_[zone][speed],
+                                     &byMagnitudeFirst_[mag][first],
+                                     &byMagnitudeType_[mag][type]};
 
   // The angular coordinates show the same rounding as the motions, on a coarser
   // grid of 2^-26 radians. One last digit can cover three or four grid points in
@@ -77,7 +89,7 @@ int DigitModel::code(SymbolCoder& coder, const Expectation& grid, Coordinate coo
     const float step = std::clamp(inputs[actual][j] - mean, -3.0f, 3.0f);
     for (Fit* fit : fits) {
       fit->curvature[j] += std::max(0.0f, square - mean * mean);
-      fit->weights[j] += step / (32 + fit->curvature[j]);
+      fit->weights[j] += step / (80 + fit->curvature[j]);
     }
   }
   return static_cast<int>(actual);

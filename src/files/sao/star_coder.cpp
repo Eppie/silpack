@@ -254,17 +254,95 @@ void StarCoder::codeMagnitude(Star& star) {
   star.magnitude = static_cast<std::int32_t>(magnitude);
 }
 
+// Small patches of sky show systematic errors even after conditioning on
+// position and spectral type. Smooth the errors of earlier stars on a scale
+// of 1.5 degrees. Give extra weight to very close pairs and stars of similar
+// brightness, which are more likely to share a motion or measurement bias.
+std::array<StarCoder::Error, 2> StarCoder::localErrors(const Neighbor& here) const {
+  std::array<Error, 2> result{};
+  double total = 18;  // prior weight of zero error
+  const double scale = cosine(here.dec * kPi / 180);
+  for (std::size_t i = 0; i < knownNeighbors_; ++i) {
+    const Neighbor& other = neighbors_[i];
+    const double down = other.dec - here.dec;
+    const double across = (other.ra - here.ra) * scale;
+    const double square = down * down + across * across;
+    if (square > 16) continue;
+    const double radius = 1 + square / (1.5 * 1.5);
+    const double close = 1 + 4 / (1 + 300 * square);
+    const double similar = std::abs(here.magnitude - other.magnitude) < 60 ? 1.5 : 0.5;
+    const double weight = similar * close / (radius * radius);
+    total += weight;
+    for (std::size_t j = 0; j < result.size(); ++j) {
+      result[j].shift += weight * other.errors[j].shift;
+      result[j].tails += weight * other.errors[j].tails;
+    }
+  }
+  for (Error& error : result) {
+    error.shift *= 3 / total;
+    error.tails *= 2.5 / total;
+    // The two functions being weighted range from -1 to 1. Leave a
+    // positive weight even if both corrections oppose the prediction.
+    const double divisor = std::max(1.0, (std::abs(error.shift) + std::abs(error.tails)) / 0.9);
+    error.shift /= divisor;
+    error.tails /= divisor;
+  }
+  return result;
+}
+
+// An ordered motion occupies an interval of the predictor's cumulative
+// distribution. A calibrated forecast is uniform on that scale. Correct
+// its density by adding a multiple of each of the first two nonconstant
+// Legendre polynomials. Their averages over an interval are exact, even
+// when a common motion takes a wide interval.
+StarCoder::Error StarCoder::codeComponent(GuidedModel& model, SignedNumber& motion, Error correction) {
+  const auto measure = [](double low, double width) {
+    const double shift = 2 * low + width - 1;
+    return Error{shift, (3 * shift * shift + width * width - 1) / 2};
+  };
+  const auto weight = [&](double low, double width) {
+    const Error averages = measure(low, width);
+    return 1 + correction.shift * averages.shift + correction.tails * averages.tails;
+  };
+
+  const auto code = MotionModel::toCode(motion);
+  std::uint32_t actual = 0;
+  double low = 0;
+  double width = 1;
+  for (int b = model.bits() - 1; b >= 0; --b) {
+    const double p = model.p1() / 4294967296.0;
+    const double left = width * (1 - p);
+    const double right = width * p;
+    const double chance = p * weight(low + left, right) / weight(low, width);
+    const auto scaled = static_cast<Probability>(std::clamp(chance * 4294967296.0, 1.0, 4294967295.0));
+    const int bit = coder_.codeBit(static_cast<int>((code >> b) & 1), scaled);
+    model.update(bit);
+    actual = (actual << 1) | static_cast<std::uint32_t>(bit);
+    if (bit) low += left;
+    width = bit ? right : left;
+  }
+  motion = MotionModel::fromCode(actual);
+  return measure(low, width);
+}
+
 void StarCoder::codeMotion(Star& star) {
+  Neighbor here{static_cast<double>(star.rightAscension) / 240000,
+                static_cast<double>(star.declination) / kUnitsPerDegree, star.magnitude};
+  const auto correction = localErrors(here);
   motions_.begin(star, companion_);
   gradual_.begin(star, companion_);
   const auto code = [&](Coordinate coordinate, GuidedModel& model, SignedNumber& motion) {
     model.begin({motions_.expect(), gradual_.expect()}, {0, degree_}, motions_.kind(), motions_.surprise());
-    motion = MotionModel::fromCode(coder_.codeWith(model, MotionModel::toCode(motion)));
+    const auto index = static_cast<std::size_t>(coordinate);
+    here.errors[index] = codeComponent(model, motion, correction[index]);
     motions_.learn(coordinate, motion);
     gradual_.learn(coordinate, motion);
   };
   code(Coordinate::kRightAscension, motionRa_, star.motionRa);
   code(Coordinate::kDeclination, motionDec_, star.motionDec);
+  neighbors_[nextNeighbor_] = here;
+  nextNeighbor_ = (nextNeighbor_ + 1) % neighbors_.size();
+  knownNeighbors_ = std::min(knownNeighbors_ + 1, neighbors_.size());
 }
 
 void StarCoder::codeLastDigits(Star& star, std::array<int, 2> digits) {

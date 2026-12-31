@@ -34,6 +34,24 @@ class StarCoder {
   void codeMotion(Star& star);
   void codeLastDigits(Star& star, std::array<int, 2> digits);
 
+  // Local errors in the predicted motion distribution. Both coordinates
+  // track a signed shift in location and a change in the mass of the tails.
+  struct Error {
+    double shift = 0;
+    double tails = 0;
+  };
+  struct Neighbor {
+    double ra = 0;
+    double dec = 0;
+    std::int32_t magnitude = 0;
+    std::array<Error, 2> errors{};
+  };
+  std::array<Neighbor, 256> neighbors_{};
+  std::size_t nextNeighbor_ = 0;
+  std::size_t knownNeighbors_ = 0;
+  std::array<Error, 2> localErrors(const Neighbor& here) const;
+  Error codeComponent(GuidedModel& model, SignedNumber& motion, Error correction);
+
   SymbolCoder& coder_;
   std::array<Star, 4> recent_{};
   std::size_t known_ = 0;

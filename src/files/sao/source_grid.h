@@ -20,7 +20,8 @@ namespace silpack::sao {
 // same for neighboring stars. The correction comes from a table with one entry for every 10
 // degrees of declination and hour of right ascension, plus a smooth function of the declination.
 // For right ascension, the entry is divided by the cosine of the declination. None of these
-// numbers are in the file, so all of them are learned from the last digits of earlier stars.
+// numbers are in the file. The model starts with approximate dates and refines them along
+// with the corrections from the last digits of earlier stars.
 //
 // What is known about each is a list of probabilities, one for each value that it could have. A
 // new digit makes some of them more likely and others less.
@@ -52,7 +53,9 @@ class SourceGrid {
 
   class DigitExpectation final : public Expectation {
    public:
-    float below(std::int32_t value) const override { return value > 9 ? 1.0f : below_[static_cast<std::size_t>(value)]; }
+    float below(std::int32_t value) const override {
+      return value > 9 ? 1.0f : below_[static_cast<std::size_t>(value)];
+    }
     void set(const std::array<float, 10>& chances);
 
    private:
@@ -82,6 +85,7 @@ class SourceGrid {
   // Of the star at hand:
   std::size_t kind_ = 0;
   double degrees_ = 0;  // from the south pole
+  std::size_t zoneIndex_ = 0;
   Zone* zone_ = nullptr;
   Years* wide_ = nullptr;
   Years* narrow_ = nullptr;
