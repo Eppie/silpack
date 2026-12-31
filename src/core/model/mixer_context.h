@@ -1,8 +1,9 @@
 #pragma once
 
 #include <cstddef>
-#include <functional>
 #include <string_view>
+
+#include "core/callback.h"
 
 namespace silpack {
 
@@ -14,8 +15,8 @@ struct MixerContext {
   enum class Detail { kNone, kPosition, kBitsSoFar, kMatch, kMatchAndPosition, kMatchAndBitsSoFar };
 
   std::string_view name;
-  std::size_t count;                   // value() is always less than this
-  std::function<std::size_t()> value;  // asked once per byte
+  std::size_t count;            // value() is always less than this
+  Callback<std::size_t> value;  // asked once per byte
   Detail detail = Detail::kPosition;
 };
 

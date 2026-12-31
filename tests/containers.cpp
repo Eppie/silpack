@@ -5,6 +5,7 @@
 #include <stdexcept>
 
 #include "core/array.h"
+#include "core/callback.h"
 #include "core/map.h"
 #include "core/memory.h"
 
@@ -41,6 +42,25 @@ bool owners() {
   return false;
 }
 
+bool callbacks() {
+  silpack::Callback<int> copy;
+  int value = 5;
+  {
+    const silpack::Callback<int> original = [offset = 7, &value] { return value + offset; };
+    copy = original;
+  }
+  ++value;
+  if (copy() != 13) return false;
+  int (*missing)() = nullptr;
+  try {
+    silpack::Callback<int> empty = missing;
+    empty();
+  } catch (const std::bad_function_call&) {
+    return true;
+  }
+  return false;
+}
+
 bool hashTables() {
   silpack::HashMap<unsigned, int> numbers;
   int* first = &numbers[0];
@@ -60,6 +80,7 @@ bool hashTables() {
 }  // namespace
 
 void testContainers(Suite& suite) {
+  suite.check(callbacks(), "owning a small callback and copying its captures");
   suite.check(hashTables(), "hash growth, pointer stability, copying and removal");
   suite.check(inserts(), "overlapping array inserts and assignment");
   suite.check(owners(), "array ownership, alignment and size limits");

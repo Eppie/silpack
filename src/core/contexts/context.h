@@ -1,12 +1,12 @@
 #pragma once
 
 #include <cstdint>
-#include <functional>
 #include <optional>
 #include <span>
 #include <string_view>
 
 #include "core/array.h"
+#include "core/callback.h"
 
 namespace silpack {
 
@@ -16,7 +16,7 @@ namespace silpack {
 struct Context {
   std::string_view name;
   /// Returns nothing where the context has no opinion.
-  std::function<std::optional<std::uint64_t>()> value;
+  Callback<std::optional<std::uint64_t>> value;
   /// Whether an upper and a lower case letter count as the same prediction.
   bool ignoresCase = false;
 };

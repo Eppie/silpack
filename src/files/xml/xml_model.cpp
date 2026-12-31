@@ -30,9 +30,9 @@ Array<Context> XmlModel::contexts() const {
   // The first eight contexts repeat the word combinations in plainTextContexts().
   for (const auto& context : englishContexts().subspan(8)) {
     contexts.push_back({context.name,
-                        [this, context]() -> std::optional<std::uint64_t> {
+                        [this, value = context.value]() -> std::optional<std::uint64_t> {
                           if (!insideText()) return std::nullopt;
-                          return context.value(forms_);
+                          return value(forms_);
                         },
                         context.ignoresCase});
   }
