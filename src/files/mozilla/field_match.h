@@ -112,10 +112,18 @@ class FieldMatch {
   }
 
   void update(const Indices& indices, const Vector& step, Range facts) {
+    // Every active fact gets the same increment. Compute it once for each
+    // vector lane, then clamp each row after its update in the original order.
+    constexpr std::size_t width = Float16::kSize;
+    std::array<Float16, kSize / width> delta;
+    for (std::size_t j = 0; j < delta.size(); ++j)
+      delta[j] = Float16::all(rate_) * Float16::load(step.data() + width * j);
     for (std::size_t i = facts.begin; i < facts.end; ++i) {
-      Vector& vector = weights_[indices[i]];
-      for (std::size_t j = 0; j < kSize; ++j)
-        vector[j] = std::clamp(vector[j] + rate_ * step[j], -0.8f, 0.8f);
+      Vector& row = weights_[indices[i]];
+      for (std::size_t j = 0; j < delta.size(); ++j) {
+        float* part = row.data() + width * j;
+        (Float16::load(part) + delta[j]).atLeast(Float16::all(-0.8f)).atMost(Float16::all(0.8f)).store(part);
+      }
     }
   }
 
