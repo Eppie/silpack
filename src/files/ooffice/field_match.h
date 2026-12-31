@@ -28,10 +28,10 @@ class FieldMatch {
     int get(Number key) const { return known & (1u << key) ? values[key] : -1; }
   };
   struct Weight {
-    float value = 0, squares = 1;
+    float value = 0, squares = 4;
     void update(float error) {
       squares += error * error;
-      value += .6f * error / std::sqrt(squares);
+      value += .05f * error / std::sqrt(squares);
     }
   };
   using Matches = std::array<Number, 4>;
@@ -48,18 +48,26 @@ class FieldMatch {
       const auto &a = at(other - ago), &b = at(index_ - ago);
       quality += a.exact == b.exact ? 5 : a.form == b.form ? 3 : -7;
       if (quality > score_) {
+        if (other != match_) runnerUp_ = score_;
         score_ = quality;
         match_ = other;
         length_ = ago;
+      } else if (other != match_) {
+        runnerUp_ = std::max(runnerUp_, quality);
       }
       if (quality < -12) break;
     }
   }
-  void compare() {
+  void compare(Number previous) {
+    Number same = 0, forms = 0;
+    recent_ = 0;
     reg_.fill(-1);
     delta_.fill(0);
     for (Number i = length_; i; --i) {
       const auto &a = at(match_ - i), &b = at(index_ - i);
+      same += a.exact == b.exact;
+      forms += a.form == b.form;
+      if (i <= 3) recent_ = 3 * recent_ + (a.exact == b.exact) + (a.form == b.form);
       const auto op = a.get(kOpcode);
       if (operation(op) != operation(b.get(kOpcode))) continue;
       const auto map = [&](Number key) {
@@ -74,6 +82,11 @@ class FieldMatch {
         delta_[key] = b.values[key] - a.values[key];
       }
     }
+    // A continuing match of unchanged instructions is stronger evidence
+    // than an isolated match of similar operations with the same score.
+    kind_ = 4u * (same == length_) + 2u * (forms == length_) + (previous + 1 == match_);
+    same_ = std::min(7u, same * 8 / length_);
+    forms_ = std::min(7u, forms * 8 / length_);
   }
 
  public:
@@ -83,7 +96,8 @@ class FieldMatch {
     current_ = {};
     compatible_ = true;
     Number previous = match_;
-    score_ = 0;
+    correct_ = wrong_ = changed_ = 0;
+    score_ = runnerUp_ = 0;
     match_ = 0;
     if (previous) {
       offer(previous + 1);
@@ -106,7 +120,7 @@ class FieldMatch {
         }
       }
     }
-    if (match_) compare();
+    if (match_) compare(previous);
   }
 
   Number code(SymbolCoder& coder, FieldModel& model, Number value, std::size_t field) {
@@ -130,7 +144,19 @@ class FieldMatch {
     if (guess < 0 || guess >= (1 << model.bits())) {
       result = coder.codeWith(model, value);
     } else {
-      auto& bias = weights_[key][compatible_ ? (guess == old ? 0 : 1) : 2][std::min(3, score_ / 25)];
+      // Pool evidence over several properties of the match. Update the same
+      // estimates in the encoder and decoder after each bit. Information
+      // about the current instruction includes only fields already read.
+      auto& table = weights_[key];
+      const Number type = compatible_ ? (guess == old ? 0u : 1u) : 2u;
+      const auto score = static_cast<Number>(score_);
+      const auto predicted = static_cast<Number>(guess);
+      std::array<Number, kHints> hints = {
+          std::min(15u, score / 4), recent_, static_cast<Number>(std::min(12, score_ - runnerUp_)),
+          static_cast<Number>(std::bit_width(index_ - match_)), kind_, same_, forms_,
+          std::min(5u, correct_) + 6 * std::min(5u, wrong_),
+          std::min(4u, changed_) + 5 * std::min(4u, wrong_),
+          (static_cast<Number>(old) & 7) * 8 + (predicted & 7), std::min(63u, predicted / 4)};
       bool agrees = true;
       for (int i = model.bits() - 1; i >= 0; --i) {
         Probability p = model.p1();
@@ -138,19 +164,29 @@ class FieldMatch {
         if (agrees) {
           const auto expected = static_cast<Number>(guess >> i) & 1;
           const float chance = static_cast<float>(expected ? p : 0u - p) * 0x1p-32f;
-          auto& w = bias[expected][chance > .99f ? 3 : chance > .8f ? 2 : chance > .2f ? 1 : 0];
+          const auto bin = chance > .99f ? 3u : chance > .8f ? 2u : chance > .2f ? 1u : 0u;
+          const auto position = static_cast<Number>(std::min(i, 7));
+          hints[11] = expected * 32 + bin * 8 + position;
+          hints[12] = type * 8 + position;
+          hints[13] = type * 32 + std::min(3u, score / 25) * 8 + expected * 4 + bin;
+          float correction = 0;
+          for (Number j = 0; j < kHints; ++j) correction += table[j][hints[j]].value;
           const float adjusted =
-              logistic(std::clamp(logit(std::clamp(chance, 1e-7f, 1.f - 1e-7f)) + w.value, -16.f, 16.f));
+              logistic(std::clamp(logit(std::clamp(chance, 1e-7f, 1.f - 1e-7f)) + correction, -16.f, 16.f));
           const auto q = static_cast<Number>(adjusted * 0x1p32f);
           bit = coder.codeBit((value >> i) & 1, expected ? q : 0u - q);
           agrees = static_cast<Number>(bit) == expected;
-          w.update((agrees ? 1.f : 0.f) - adjusted);
+          const float error = (agrees ? 1.f : 0.f) - adjusted;
+          for (Number j = 0; j < kHints; ++j) table[j][hints[j]].update(error);
         } else {
           bit = coder.codeBit((value >> i) & 1, p);
         }
         model.update(bit);
         result = result * 2 + static_cast<Number>(bit);
       }
+      correct_ += result == predicted;
+      wrong_ += result != predicted;
+      changed_ += guess != old;
     }
     const int op = operation(static_cast<int>(result));
     if (key == kOpcode && op != operation(old)) compatible_ = false;
@@ -166,13 +202,16 @@ class FieldMatch {
 
  private:
   Number index_ = kWindow, match_ = 0, length_ = 0;
-  int score_ = 0;
+  int score_ = 0, runnerUp_ = 0;
+  Number recent_ = 0, kind_ = 0, same_ = 0, forms_ = 0;
+  Number correct_ = 0, wrong_ = 0, changed_ = 0;
   bool compatible_ = true;
   Line current_;
   std::vector<Line> history_ = std::vector<Line>(kHistory);
   std::vector<Matches> table_ = std::vector<Matches>(1 << 19);
   std::array<int, 8> reg_{};
   std::array<int, kFields> delta_{};
-  Weight weights_[kFields][3][4][2][4]{};
+  static constexpr Number kHints = 14;
+  Weight weights_[kFields][kHints][96]{};
 };
 }  // namespace silpack::ooffice
