@@ -331,7 +331,24 @@ bool type1Frame() {
   convertType1(frame, true);
   if (frame == original || frame.size() != original.size() || !frame.ends_with(truncated)) return false;
   convertType1(frame, false);
-  return frame == original;
+  if (frame != original) return false;
+
+  // The end of a malformed outer header can coincide with a real font's
+  // program. The inner transform must never change which header is accepted.
+  const auto lengths = [](std::size_t n, std::size_t m) {
+    return "/Length1 " + std::to_string(n) + "\n/Length2 " + std::to_string(m) +
+           "\n/Length3 0\n=\n>>\nstream\n";
+  };
+  const std::string marker = "currentfile eexec\n";
+  std::string inner = lengths(header.size(), marker.size()) + header + marker;
+  convertType1(inner, true);
+  const auto body = "%!PS-AdobeFont\n" + inner;
+  const auto nested = lengths(body.size(), 0) + body;
+  frame = nested;
+  convertType1(frame, false);
+  if (frame == nested) return false;
+  convertType1(frame, true);
+  return frame == nested;
 }
 
 }  // namespace

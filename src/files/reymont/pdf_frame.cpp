@@ -177,6 +177,7 @@ void convertType1(std::string& frame, bool restore) {
       continue;
     rest.remove_prefix(kStream.size());
     if (header > rest.size() || !rest.starts_with("%!PS-AdobeFont") ||
+        rest.substr(0, header).find(kLength) != std::string_view::npos ||
         !rest.substr(0, header).ends_with("currentfile eexec\n"))
       continue;
     rest.remove_prefix(header);

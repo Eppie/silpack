@@ -54,11 +54,17 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
   auto parsed = unpack(asText(input));
   if (!parsed) return false;
   Novel& novel = *parsed;
+  // Check the inverse before writing any bits. An ambiguous font header
+  // in a different PDF can always fall back to the ordinary byte model.
+  std::string frame = novel.frame;
+  convertType1(frame, false);
+  std::string check = frame;
+  convertType1(check, true);
+  if (check != novel.frame) return false;
   encodePart(swapLetters({novel.text.begin(), novel.text.end()}), encoder, makeModel<TextModel>);
   SymbolEncoder symbols(encoder);
   LayoutCoder(symbols, novel.text).code(novel.blocks);
-  convertType1(novel.frame, false);
-  encodePart({reinterpret_cast<const std::uint8_t*>(novel.frame.data()), novel.frame.size()}, encoder);
+  encodePart({reinterpret_cast<const std::uint8_t*>(frame.data()), frame.size()}, encoder);
   return true;
 }
 
