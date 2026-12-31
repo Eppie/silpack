@@ -12,6 +12,7 @@
 #include "core/model/logistic.h"
 #include "core/symbols/blended_symbol_model.h"
 #include "core/symbols/symbol_coder.h"
+#include "files/mozilla/alpha.h"
 
 namespace silpack::mozilla {
 
@@ -38,9 +39,9 @@ class InstructionGuide {
 
   struct Bias {
     float change = 0, squares = 1;
-    void update(float error) {
+    void update(float error, float rate = 0.12f) {
       squares += error * error;
-      change += 0.12f * error / std::sqrt(squares);
+      change += rate * error / std::sqrt(squares);
     }
   };
   struct Weights {
@@ -57,14 +58,87 @@ class InstructionGuide {
   float raw_ = 0;
   bool majority_ = false, expected_ = false;
 
+  // Field positions in CodeCoder::Unit.
+  enum : Number { kFunction = 1, kFirstRegister = 2, kOperand = 4, kResult = 5, kHighByte = 6, kLowByte = 7 };
+
+  // Aligned operations can use different physical registers and stack slots.
+  // Follow those substitutions through the matched part, including any
+  // operands already known in the current instruction.
+  struct Renaming {
+    Number reg[32]{};     // new register plus one, or zero if not yet paired
+    Number offset[32]{};  // change in displacement for each old base register
+    Number age[32]{};
+    void record(Number from, Number to, Number distance) {
+      if (from >= kReturn || to >= kReturn) return;
+      reg[from] = to + 1;
+      age[from] = distance;
+    }
+    void compare(Number from, Number to, Number distance) {
+      const auto op = from >> 26;
+      if (op != to >> 26) return;
+      // For arithmetic and jumps, require the same function.
+      if (isInteger(op) && ((from ^ to) & 0x1fe0)) return;
+      if (op == kJump && ((from ^ to) & 0xc000)) return;
+      record(field(from, 21, 5), field(to, 21, 5), distance);
+      const Number base = field(from, 16, 5);
+      if (op < kFirstBranch && !(isInteger(op) && (from & 4096))) record(base, field(to, 16, 5), distance);
+      if (isInteger(op)) record(from & 31, to & 31, distance);
+      if (baseFirst(op)) offset[base] = (to - from) & 0xffff;
+    }
+  };
+  Renaming rename_;
+  Number length_ = 0, oldRegister_ = kZero, proposed_ = 0;
+  bool prepared_ = false, mapped_ = false, mappedBit_ = false;
+  Bias corrections_[kFields - kFirstRegister][4][8][4]{};
+  Bias* buckets_ = nullptr;
+  Bias* alternative_ = nullptr;
+
+  void suggest() {
+    const auto& other = history_[match_];
+    const auto op = other.raw >> 26;
+    if (isInteger(op) && other.fields[kFunction] != current_.fields[kFunction]) return;
+    if (!prepared_) {
+      rename_ = {};
+      for (Number i = length_; i; --i)
+        rename_.compare(history_[match_ - i].raw, history_[history_.size() - i].raw, i);
+      prepared_ = true;
+    }
+    const Number original = other.fields[field_];
+    Number recency;
+    if (field_ <= kResult) {
+      // A non-literal operand has three unused bits after its register.
+      const bool operand = field_ == kOperand;
+      if (operand && ((other.raw & 4096) || (original & 7))) return;
+      oldRegister_ = operand ? original >> 3 : original;
+      if (oldRegister_ >= kReturn || !rename_.reg[oldRegister_]) return;
+      proposed_ = (rename_.reg[oldRegister_] - 1) << (operand ? 3 : 0);
+      recency = std::min(3u, rename_.age[oldRegister_] / 4);
+    } else {
+      if (!baseFirst(op)) return;
+      const auto base = field(other.raw, 16, 5);
+      const Number moved = (other.raw + rename_.offset[base]) & 0xffff;
+      if (field_ == kLowByte && (moved >> 8) != current_.fields[kHighByte]) return;
+      proposed_ = field_ == kHighByte ? moved >> 8 : moved & 255;
+      recency = base == kStack;
+    }
+    // A confirmed correspondence also helps when it leaves the number unchanged.
+    mapped_ = true;
+    if (proposed_ == original) recency += 4;
+    buckets_ = corrections_[field_ - kFirstRegister][std::min(3, score_ / 25)][recency];
+  }
+
   void offer(Number position, Number index) {
     if (position < kCompared || position >= index) return;
     int value = 0, best = 0;
+    Number length = 0;
     for (Number i = 1; i <= kCompared; ++i) {
       const auto& a = history_[index - i];
       const auto& b = history_[position - i];
       value += a.raw == b.raw ? 5 : a.form == b.form ? 3 : -7;
-      best = std::max(best, value);
+      if (value > best) {
+        best = value;
+        length = i;
+      }
       if (value + 11 < best) break;
     }
     if (!best) return;
@@ -75,6 +149,7 @@ class InstructionGuide {
     if (best > score_) {
       score_ = best;
       match_ = position;
+      length_ = length;
     }
   }
 
@@ -83,6 +158,7 @@ class InstructionGuide {
 
   void start(Hash method, Hash owner) {
     current_ = {};
+    prepared_ = false;
     current_.method = static_cast<Number>(method);
     current_.owner = static_cast<Number>(owner);
     const Number index = static_cast<Number>(history_.size());
@@ -152,7 +228,10 @@ class InstructionGuide {
   void begin(Number field, int bits) {
     field_ = field;
     left_ = bits;
+    mapped_ = false;
+    oldRegister_ = kZero;
     agrees_ = match_ && field < kFields && (!field || history_[match_].fields[0] == current_.fields[0]);
+    if (agrees_ && field >= kFirstRegister) suggest();
   }
 
   // Correct the odds of the less likely bit based on the model's
@@ -175,6 +254,12 @@ class InstructionGuide {
       hint_ = &w.hint[group][2 * (expected_ == majority_) + (minority < 0.15f)];
       correction += hint_->change;
     }
+    if (mapped_) {
+      mappedBit_ = (proposed_ >> (left_ - 1)) & 1;
+      const auto p = mappedBit_ ? raw_ : 1 - raw_;
+      alternative_ = &buckets_[p > .99f ? 3 : p > .8f ? 2 : p > .2f ? 1 : 0];
+      correction += mappedBit_ == majority_ ? -alternative_->change : alternative_->change;
+    }
     const auto adjusted = logistic(std::clamp(logit(minority) + correction, -16.0f, 16.0f));
     probability_ = majority_ ? 1 - adjusted : adjusted;
     return static_cast<Number>(probability_ * 0x1p32f);
@@ -192,6 +277,13 @@ class InstructionGuide {
     }
     if (field_ < kFields)
       current_.fields[field_] = static_cast<std::uint8_t>((current_.fields[field_] << 1) | bit);
+    if (mapped_) {
+      // Each combination occurs less often than the original match clues.
+      alternative_->update(mappedBit_ ? error : -error, 0.6f);
+      mapped_ = mappedBit_ == one;
+    }
+    if (left_ == 1 && oldRegister_ < kReturn)
+      rename_.record(oldRegister_, current_.fields[field_] >> (field_ == kOperand ? 3 : 0), 0);
     current_.loss -= naturalLog(one ? raw_ : 1 - raw_);
     --left_;
   }
