@@ -205,6 +205,22 @@ bool tarMembers() {
   return rejects([&] { samba::joinHeaders(list); });
 }
 
+bool literalPageMarker() {
+  const samba::CharacterNames names("");
+  constexpr std::string_view text =
+      "0x41 0x4E00 #CJK UNIFIED IDEOGRAPH\n0x42 0x4E01 #CJK UNIFIED IDEOGRAPH\n\1\n";
+  const Bytes input(text.begin(), text.end());
+  auto page = samba::takeApart(input, names);
+  samba::CodePage copy;
+  copy.text = page.text;
+  samba::findRuns(copy);
+  if (page.runs.size() != 2 || page.runs.size() != copy.runs.size()) return false;
+  const auto stream =
+      encodeSymbols([&](SymbolEncoder& writer) { samba::CodePageCoder(writer, names).code(page); });
+  decodeSymbols(stream, [&](SymbolDecoder& reader) { samba::CodePageCoder(reader, names).code(copy); });
+  return samba::putTogether(copy, names) == input;
+}
+
 bool imageFrames() {
   const Bytes input{'G', 'I', 'F', '8'};
   ByteView outlines = input;
@@ -281,6 +297,7 @@ void testValidation(Suite& suite) {
   suite.check(manifestSizes(), "Mozilla manifest sizes and expansion limit");
   suite.check(playerProjection(), "XML player records, empty elements, padding, length and literal fallback");
   suite.check(tarMembers(), "Samba and XML tar members, names and content sizes");
+  suite.check(literalPageMarker(), "Samba literal run marker after an extracted code page entry");
   suite.check(imageFrames(), "truncated Mozilla and Samba image frames");
   suite.check(formatLengths(), "invalid headers, record lengths and address deltas");
   suite.check(textLayout(), "Reymont block count and truncated Webster markup");

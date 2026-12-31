@@ -101,6 +101,8 @@ CodePage takeApart(ByteView file, const CharacterNames& names) {
       continue;
     }
     insideRun = false;
+    // A literal marker takes a run of its own. Extracted runs are never empty.
+    if (line == kRunLine) page.runs.push_back({before, {}});
     append(page.text, line);
     if (!entry) continue;
     if (!style) style.emplace();
@@ -120,6 +122,7 @@ Bytes putTogether(const CodePage& page, const CharacterNames& names) {
       style.learn(line);
       continue;
     }
+    if (run->entries.empty()) append(file, line);
     for (const CodePage::Entry& entry : run->entries) append(file, style.write(entry, names));
     ++run;
   }
