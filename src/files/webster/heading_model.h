@@ -11,6 +11,7 @@
 #include "core/hash.h"
 #include "files/webster/entry_contexts.h"
 #include "files/webster/forecast.h"
+#include "files/webster/heading_order.h"
 #include "files/webster/headword_forecast.h"
 
 namespace silpack::webster {
@@ -28,6 +29,27 @@ class HeadingModel final : public FileModel {
   std::size_t byteForecasts() const override { return 2; }
   std::span<const float> byteForecast(std::size_t which) const override {
     return which ? heads_.chances() : letters_.chances();
+  }
+  // Before a difference, the next letter can simply repeat its neighbor's.
+  // Thereafter spelling matters more than ordering. Distinguish short
+  // prefixes and an exhausted neighbor in the final correction.
+  bool calibrate() const override { return true; }
+  std::size_t predictionRole() const override {
+    if (state_.element() != Element::kHeadword) return 8;
+    const auto n = state_.headwordLength();
+    if (n == 0) return 1;
+    if (state_.isLikePreviousHeadword()) {
+      if (n >= state_.previousHeadword().size()) return 2;
+      return n < 3 ? 3 : 4;
+    }
+    return n < 4 ? 5 : n < 7 ? 6 : 7;
+  }
+  void prepare(HeadingOrder& order) const {
+    const auto previous = state_.previousHeadword();
+    const auto n = state_.headwordLength();
+    const auto before = n < previous.size() ? static_cast<std::uint8_t>(previous[n])
+                                           : closingTag(Element::kHeadword);
+    order.begin(before, state_.isLikePreviousHeadword(), n == 0, static_cast<unsigned>(predictionRole()));
   }
   int tableBits() const override { return 18; }
   std::size_t tableWays() const override { return 4; }

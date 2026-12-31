@@ -73,7 +73,9 @@ class DictionaryModel final : public FileModel {
             .second = 0.0015f,
             .firstSetLate = 0.25f,
             .firstSetHalfway = 100000.0f,
-            .refiner = 0.01f};
+            .refiner = 0.02f,
+            .feedback = 0.75f,
+            .normalize = true};
   }
   std::vector<Context> contexts() const override;
   std::vector<Context> refinerContexts() const override;

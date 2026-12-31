@@ -21,6 +21,7 @@
 #include "files/webster/lexicon.h"
 #include "files/webster/line_wrapping.h"
 #include "files/webster/markup_codes.h"
+#include "files/webster/structure_correction.h"
 #include "files/webster/syllable_marks.h"
 
 namespace silpack::webster {
@@ -92,18 +93,24 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input, cons
   if (!length) return result;
   progress::Stream progress(length, std::size_t{0});
   BlendedPredictor predictor{makeModel<HeadingModel>};
+  const auto& model = static_cast<const HeadingModel&>(predictor.model());
+  HeadingOrder order;
   bool begin = true;
   for (auto& byte : result.spelling) {
     if (begin) {
       for (int bit = 7; bit >= 0; --bit) predictor.update((openingTag(Element::kHeadword) >> bit) & 1);
     }
-    std::uint8_t value = 0;
+    model.prepare(order);
+    unsigned partial = 1;
     for (int bit = 7; bit >= 0; --bit) {
-      const int coded = coder.codeBit((byte >> bit) & 1, predictor.p1());
+      const auto probability = order.predict(predictor.p1(), partial, static_cast<unsigned>(7 - bit));
+      const int coded = coder.codeBit((byte >> bit) & 1, probability);
       predictor.update(coded);
-      value = static_cast<std::uint8_t>(value * 2 + coded);
+      order.learn(coded);
+      partial = partial * 2 + static_cast<unsigned>(coded);
     }
-    byte = value;
+    byte = static_cast<std::uint8_t>(partial);
+    order.end(byte);
     begin = byte == closingTag(Element::kHeadword);
     progress.advance();
   }
@@ -182,7 +189,8 @@ class Sections {
         std::uint8_t byte = 0;
         for (int bit = 7; bit >= 0; --bit) {
           const Probability base = predictor.p1();
-          const auto p = std::midpoint(base, correction.predict(base));
+          const auto token = std::midpoint(base, correction.predict(base));
+          const auto p = supplied ? token : structure.predict(token);
           int value;
           if (supplied) {
             value = (spelling[cursor.offset] >> bit) & 1;
@@ -194,10 +202,12 @@ class Sections {
           }
           predictor.update(value);
           correction.learn(value);
+          if (!supplied) structure.learn(value);
           if constexpr (!encode) byte = static_cast<std::uint8_t>(byte * 2 + value);
         }
         if constexpr (!encode) all.text_[at] = byte;
         correction.endByte(local.first(at - origin + 1));
+        structure.endByte(all.text_[at]);
         cursor.accept(all.text_[at]);
       }
     }
@@ -208,6 +218,7 @@ class Sections {
     Headings::Cursor cursor;
     const std::size_t origin;
     text::TokenCorrection correction;
+    StructureCorrection structure;
   };
 
   void create(std::size_t i) {
@@ -233,6 +244,7 @@ class Sections {
     if (i > 0) {
       dictionary.continueFrom(sections_[0]->dictionary);
       section.predictor.continueFrom(sections_[0]->predictor);
+      section.structure.continueFrom(sections_[0]->structure);
     }
     if (!finishedBlock()) return;
 
