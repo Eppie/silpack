@@ -35,6 +35,7 @@ class XmlModel final : public FileModel {
   }
 
   void next(std::uint8_t byte) override;
+  bool calibrate() const override { return true; }
   std::size_t byteForecasts() const override { return 3; }
   std::span<const float> byteForecast(std::size_t which) const override {
     if (!insideText() || !proseFile()) return empty_;
