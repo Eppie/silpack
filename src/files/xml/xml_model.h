@@ -32,7 +32,9 @@ class XmlModel final : public FileModel {
             .second = 0.002f,
             .firstSetLate = 0.35f,
             .firstSetHalfway = 100000.0f,
-            .refiner = 0.012f};
+            .refiner = 0.012f,
+            .feedback = 0.75f,
+            .normalize = true};
   }
 
   void next(std::uint8_t byte) override;
