@@ -36,22 +36,22 @@ class Refiner {
     const float x = std::clamp(predictedLogit / kSpacing + kCenter, 0.0f, 2 * kCenter - 0.001f);
     const auto below = static_cast<std::size_t>(x);
     fraction_ = x - static_cast<float>(below);
-    point_ = &curves_[situation][below];
-    return point_[0] * (1.0f - fraction_) + point_[1] * fraction_;
+    situation_ = situation;
+    below_ = below;
+    const auto* point = &curves_[situation][below];
+    return point[0] * (1.0f - fraction_) + point[1] * fraction_;
   }
 
   /// Trains the points that the last refine() used.
   void update(int bit) {
+    auto* point = &curves_[situation_][below_];
     const float target = static_cast<float>(bit);
-    point_[0] += (target - point_[0]) * rate_ * (1.0f - fraction_);
-    point_[1] += (target - point_[1]) * rate_ * fraction_;
+    point[0] += (target - point[0]) * rate_ * (1.0f - fraction_);
+    point[1] += (target - point[1]) * rate_ * fraction_;
   }
 
   /// Becomes a copy of a refiner of the same size.
-  void continueFrom(const Refiner& other) {
-    *this = other;
-    if (point_) point_ = curves_.front().data() + (other.point_ - other.curves_.front().data());
-  }
+  void continueFrom(const Refiner& other) { *this = other; }
 
  private:
   static constexpr std::size_t kPoints = 33;
@@ -61,7 +61,9 @@ class Refiner {
   using Curve = std::array<float, kPoints>;
   float rate_;
   AlignedVector<Curve> curves_;
-  float* point_ = nullptr;
+  // Keep the pending update relative to its curve when copying a trained model.
+  std::size_t situation_ = 0;
+  std::size_t below_ = 0;
   float fraction_ = 0.0f;
 };
 

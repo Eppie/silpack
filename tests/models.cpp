@@ -17,6 +17,7 @@
 #include "core/model/forecast_calibration.h"
 #include "core/model/match_model.h"
 #include "core/model/mixer_layer.h"
+#include "core/model/refiner.h"
 #include "core/model/review_network.h"
 #include "core/model/sequence_network.h"
 #include "core/symbols/blended_symbol_model.h"
@@ -238,6 +239,18 @@ bool packedCounters() {
   return true;
 }
 
+bool copyPendingRefinement() {
+  silpack::Refiner leader(17), follower(17);
+  // Use the last row, with both interpolation weights nonzero.
+  const float before = leader.refine(0.375f, 16);
+  follower.continueFrom(leader);
+  follower.update(1);
+  const float after = follower.refine(0.375f, 16);
+  if (after <= before || leader.refine(0.375f, 16) != before) return false;
+  leader.update(1);
+  return leader.refine(0.375f, 16) == after && follower.refine(0.375f, 0) == before;
+}
+
 // Exercise both sets trained by several participants and sets used by just
 // one. Publishing slices in reverse order must reproduce a serial merge.
 bool sharedMixers(float feedback = 0) {
@@ -260,8 +273,11 @@ bool sharedMixers(float feedback = 0) {
         for (auto* layer : {serial[participant], split[participant]}) {
           layer->beginByte();
           layer->mix(inputs, at);
-          layer->update(inputs, static_cast<int>((step + i) % 2), 0.003f, 0.0f,
-                        {.feedback = feedback, .combined = 0.25f});
+          const int bit = static_cast<int>((step + i) % 2);
+          if (feedback == 0 && layer == serial[participant])
+            layer->update(inputs, bit, 0.003f);
+          else
+            layer->update(inputs, bit, 0.003f, 0.0f, {.feedback = feedback, .combined = 0.25f});
         }
       }
     }
@@ -434,6 +450,7 @@ void testModels(Suite& suite) {
   suite.check(chanceTree(), "sums of chances by leading bits");
   suite.check(fieldHistory(), "whole-value history at multiple field widths");
   suite.check(packedCounters(), "compact upper and lower nibble histories");
+  suite.check(copyPendingRefinement(), "independent pending probability updates after copying a refiner");
   suite.check(sharedMixers(0.75f), "shared mixer weights with partial error feedback");
   suite.check(sharedMixers(), "shared mixer weights in different worker orders");
   suite.check(sharedWeights(), "weight averaging in different worker orders");

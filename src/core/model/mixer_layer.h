@@ -64,9 +64,14 @@ class MixerLayer {
     for (std::size_t i = some.begin; i < some.end; ++i) mixers_[i].prefetch(setOf(i, at));
   }
 
+  /// Second-layer mixers use a single rate regardless of previous training.
+  void update(std::span<const float> inputs, int bit, float learningRate) {
+    for (Mixer& mixer : mixers_) mixer.update(inputs, bit, learningRate);
+  }
+
   /// Trains the weights that the last mix() used. Weights that have had little training
   /// learn faster, by up to a factor of 1 + `newSetBoost`.
-  void update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost = 0.0f,
+  void update(std::span<const float> inputs, int bit, float learningRate, float newSetBoost,
               MixerTraining training = {}) {
     update(inputs, bit, learningRate, newSetBoost, training, {0, mixers_.size()});
   }
