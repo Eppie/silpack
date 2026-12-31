@@ -69,6 +69,7 @@ void CodeCoder::codeSection(const PeImage::Section& section, progress::Stream* p
   while (position_ < section.end) {
     if (progress) progress->advance(position_ - reported);
     reported = position_;
+    if (forecaster_) forecaster_->beginInstruction();
     if (countsInstructions()) resolveBranches();
     tables_.erase(tables_.begin(), tables_.lower_bound(position_));
     if (!tablesSomewhere_.empty() && state_.isAfterFlowEnd && state_.labels.empty()) findTable();

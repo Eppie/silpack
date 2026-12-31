@@ -9,6 +9,7 @@
 #include "core/model/sequence_network.h"
 #include "core/symbols/field_coder.h"
 #include "files/ooffice/code_state.h"
+#include "files/ooffice/field_match.h"
 
 namespace silpack::ooffice {
 
@@ -19,6 +20,10 @@ class CodeForecaster final : public SymbolForecaster {
   explicit CodeForecaster(const CodeState& state);
 
   std::span<const float> forecast(const FieldModel& model) override;
+  void beginInstruction() { match_.start(); }
+  std::uint32_t code(SymbolCoder& coder, FieldModel& model, std::uint32_t value) override {
+    return match_.code(coder, model, value, field(model).number);
+  }
   void learn(const FieldModel& model, std::uint32_t value) override;
 
  private:
@@ -36,6 +41,7 @@ class CodeForecaster final : public SymbolForecaster {
   void addFacts();
 
   const CodeState& state_;
+  FieldMatch match_;
   SequenceNetwork network_{
       {.tokens = kTokens, .cells = 128, .horizon = 64, .rate = 0.0025f, .outputRate = 0.027f}};
   std::unordered_map<const FieldModel*, Field> fields_;

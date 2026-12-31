@@ -16,6 +16,10 @@ class SymbolForecaster {
   /// The probability of each value of the next symbol, or nothing. Asked for every symbol, just
   /// before it is coded.
   virtual std::span<const float> forecast(const FieldModel& model) = 0;
+  /// Optionally adjust the final probabilities. Keep the model learning the actual bits.
+  virtual std::uint32_t code(SymbolCoder& coder, FieldModel& model, std::uint32_t value) {
+    return coder.codeWith(model, value);
+  }
   /// Takes in the symbol.
   virtual void learn(const FieldModel& model, std::uint32_t value) = 0;
 };
@@ -34,7 +38,8 @@ class FieldCoder {
   std::uint32_t code(FieldModel& model, std::uint32_t value, const FieldModel::Situation& situation) {
     if (!coder_) return value;
     model.begin(situation, forecaster_ ? forecaster_->forecast(model) : std::span<const float>());
-    const std::uint32_t result = coder_->codeWith(model, value);
+    const std::uint32_t result =
+        forecaster_ ? forecaster_->code(*coder_, model, value) : coder_->codeWith(model, value);
     if (forecaster_) forecaster_->learn(model, result);
     return result;
   }
