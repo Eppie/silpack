@@ -201,8 +201,15 @@ void BlendedPredictor::update(int bit) {
   if (calibration_) calibration_->learn(bit, p_);
   const auto bytes = static_cast<float>(history_.bytes().size());
   const float slowing = (rates_.first - rates_.firstLate) / (1.0f + bytes / rates_.firstHalfway);
-  const float firstRate = (rates_.firstLate + slowing) * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
-  const MixerSlowing firstSlowing = {.late = rates_.firstSetLate, .halfway = rates_.firstSetHalfway};
+  float firstRate = (rates_.firstLate + slowing) * (1.0f + kFirstRateBoost / (1.0f + bytes / kFirstRateFade));
+  MixerTraining training{.late = rates_.firstSetLate, .halfway = rates_.firstSetHalfway};
+  if (rates_.feedback > 0.0f) {
+    // Keep some independent error so the mixers remain useful on their own.
+    training.feedback = rates_.feedback;
+    training.combined = logistic(opinions_[0]);
+  }
+  // Strong inputs can turn one shared error into a large step.
+  if (rates_.normalize) firstRate *= Mixer::inputScale(inputs_);
   const std::uint32_t partialByte = at_.partialByte << 1 | static_cast<std::uint32_t>(bit);
   const bool byteEnds = at_.bitsSeen == 7;
   const BitPosition next = {partialByte, at_.bitsSeen + 1, matchedBit(partialByte)};
@@ -213,7 +220,7 @@ void BlendedPredictor::update(int bit) {
                  const std::size_t users = std::min(mixShares, shares);
                  if (share < users) {
                    const Range mixers = shareOf(firstLayer_.size(), share, users);
-                   firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost, firstSlowing, mixers);
+                   firstLayer_.update(inputs_, bit, firstRate, kFirstNewSetBoost, training, mixers);
                    if (!byteEnds) firstLayer_.prefetch(next, mixers);
                  }
                  const Range some = ContextPredictor::shareOfAll(contexts_.size(), share, shares);

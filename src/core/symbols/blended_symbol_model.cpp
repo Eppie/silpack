@@ -43,7 +43,9 @@ BlendedSymbolModel::BlendedSymbolModel(const Options& options)
       aspectValues_(options.aspects.size()),
       results_(roundUp(options.aspects.size() + 2)),
       refiners_(kRefiners, Refiner(std::size_t{1} << kRefinerBits)),
-      lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)) {
+      lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kRefiners)),
+      feedback_(options.feedback),
+      normalize_(options.normalize) {
   if (options.correctForecast) correction_.emplace(kCorrectionBits, kCorrectionRate);
   for (std::size_t i = 0; i < options.contexts; ++i)
     contexts_.emplace_back(false, options.tableBits, options.forecasts ? 8 : 2);
@@ -194,6 +196,10 @@ std::size_t BlendedSymbolModel::correctionTime() const {
 }
 
 void BlendedSymbolModel::update(int bit) {
+  float combined = 0.5f;
+  float scale = 1.0f;
+  if (feedback_ > 0.0f) combined = logistic(opinions_[0]);
+  if (normalize_) scale = Mixer::inputScale(inputs_);
   partial_ = partial_ << 1 | static_cast<std::uint32_t>(bit);
   const bool ends = ++bitsSeen_ == bits_;
   // ContextPredictor expects whole bytes: the symbol makes up the top bits.
@@ -210,7 +216,7 @@ void BlendedSymbolModel::update(int bit) {
       float rate = boostedRate(mixers_[i], kFirstRate);
       if (!forecasts_.empty())
         rate *= 0.2f + 0.8f / (1.0f + static_cast<float>(mixers_[i].timesTrained()) / 12000.0f);
-      mixers_[i].update(inputs_, bit, rate);
+      mixers_[i].update(inputs_, bit, rate * scale, feedback_, combined);
       if (!ends) mixers_[i].prefetch(setOf(i));
     }
     const Range contexts = ContextPredictor::shareOfAll(contexts_.size(), share, shares);

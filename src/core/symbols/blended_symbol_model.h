@@ -39,6 +39,8 @@ class BlendedSymbolModel {
     int tableBits = 20;            // room for the statistics of each context
     std::size_t forecasts = 0;     // additional distributions over the possible values
     bool correctForecast = false;  // add a learned correction based on the prefix and extra contexts
+    float feedback = 0.0f;         // fraction of the second layer's error for each first mixer
+    bool normalize = false;        // limit the step when several inputs are strong
   };
 
   explicit BlendedSymbolModel(const Options& options);
@@ -102,6 +104,8 @@ class BlendedSymbolModel {
   std::array<float, Mixer::kLanes> opinions_{};
   Mixer lastMixer_;
   float p_ = 0.5f;
+  float feedback_;
+  bool normalize_;
 
   std::size_t known_ = 0;      // how many contexts have occurred before
   std::uint32_t partial_ = 1;  // the bits of the symbol so far, after a leading 1

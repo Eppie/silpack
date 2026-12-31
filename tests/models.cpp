@@ -240,7 +240,7 @@ bool packedCounters() {
 
 // Exercise both sets trained by several participants and sets used by just
 // one. Publishing slices in reverse order must reproduce a serial merge.
-bool sharedMixers() {
+bool sharedMixers(float feedback = 0) {
   using silpack::Aspect;
   using silpack::MixerLayer;
   std::size_t set = 0;
@@ -260,7 +260,8 @@ bool sharedMixers() {
         for (auto* layer : {serial[participant], split[participant]}) {
           layer->beginByte();
           layer->mix(inputs, at);
-          layer->update(inputs, static_cast<int>((step + i) % 2), 0.003f);
+          layer->update(inputs, static_cast<int>((step + i) % 2), 0.003f, 0.0f,
+                        {.feedback = feedback, .combined = 0.25f});
         }
       }
     }
@@ -433,6 +434,7 @@ void testModels(Suite& suite) {
   suite.check(chanceTree(), "sums of chances by leading bits");
   suite.check(fieldHistory(), "whole-value history at multiple field widths");
   suite.check(packedCounters(), "compact upper and lower nibble histories");
+  suite.check(sharedMixers(0.75f), "shared mixer weights with partial error feedback");
   suite.check(sharedMixers(), "shared mixer weights in different worker orders");
   suite.check(sharedWeights(), "weight averaging in different worker orders");
   suite.check(fieldCorrections(), "learned symbol corrections");

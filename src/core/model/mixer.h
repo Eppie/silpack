@@ -39,8 +39,13 @@ class Mixer {
   /// Returns the blend, as a logit.
   float mix(std::span<const float> inputs, std::size_t set);
 
+  /// Scale for the first layer when large inputs would amplify a shared error.
+  static float inputScale(std::span<const float> inputs);
+
   /// Trains the weights that the last mix() used. `inputs` must still be the same.
-  void update(std::span<const float> inputs, int bit, float learningRate);
+  /// With feedback, also learn from the combined prediction of the next layer.
+  void update(std::span<const float> inputs, int bit, float learningRate, float feedback = 0.0f,
+              float combined = 0.5f);
 
   /// How often the set that the last mix() used has been trained.
   std::uint32_t timesTrained() const { return timesTrained_[set_]; }

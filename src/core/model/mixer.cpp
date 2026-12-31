@@ -64,8 +64,15 @@ float Mixer::mix(std::span<const float> inputs, std::size_t set) {
   return result;
 }
 
-void Mixer::update(std::span<const float> inputs, int bit, float learningRate) {
-  const float error = static_cast<float>(bit) - p_;
+float Mixer::inputScale(std::span<const float> inputs) {
+  // Preserve the original step at an energy of 500 and cap amplification at 1.5.
+  return 1500.0f / (1000.0f + dotProduct(inputs.data(), inputs.data(), inputs.size()));
+}
+
+void Mixer::update(std::span<const float> inputs, int bit, float learningRate, float feedback,
+                   float combined) {
+  const float prediction = p_ + feedback * (combined - p_);
+  const float error = static_cast<float>(bit) - prediction;
   if (std::abs(error) < kMinError) return;
   ++timesTrained_[set_];
   const Float16 step = Float16::all(error * learningRate);

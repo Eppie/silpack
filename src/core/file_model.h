@@ -52,6 +52,10 @@ class FileModel {
     float firstSetLate = 1.0f;
     float firstSetHalfway = 1.0f;
     float refiner = 0.02f;
+    // Share this fraction of the second layer's prediction error with each
+    // first-layer mixer. Optionally normalize the step by input strength.
+    float feedback = 0.0f;
+    bool normalize = false;
   };
   /// Review the combined bit prediction against the surviving byte forecasts.
   virtual bool calibrate() const { return false; }
