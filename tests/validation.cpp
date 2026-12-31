@@ -20,8 +20,10 @@
 #include "files/ooffice/pe_image.h"
 #include "files/osdb/test_table.h"
 #include "files/reymont/layout_coder.h"
+#include "files/samba/code_page_coder.h"
 #include "files/samba/frame_coder.h"
 #include "files/samba/header_list.h"
+#include "files/samba/manual.h"
 #include "files/samba/package.h"
 #include "files/sao/star.h"
 #include "files/webster/markup_codes.h"
@@ -221,6 +223,60 @@ bool literalPageMarker() {
   return samba::putTogether(copy, names) == input;
 }
 
+bool syllablePages() {
+  const samba::CharacterNames names("");
+  samba::CodePage page;
+  auto& first = page.runs.emplace_back().entries;
+  // A complete syllable alphabet split into two interleaved ordered sets.
+  constexpr unsigned count = 19 * 21 * 28;
+  for (unsigned i = 0, code = 0x8141; i < count; ++i) {
+    if (i % 5 == 0) continue;
+    while (code >= 0xa100 && (code & 255) > 0xa0) ++code;
+    first.push_back({static_cast<std::uint16_t>(code++), static_cast<std::uint16_t>(0xac00 + i)});
+  }
+  for (unsigned i = 0, code = 0xb0a1; i < count; i += 5) {
+    while ((code & 255) < 0xa1 || (code & 255) == 0xff) ++code;
+    first.push_back({static_cast<std::uint16_t>(code++), static_cast<std::uint16_t>(0xac00 + i)});
+  }
+  // The next long run has no such partition and must fall back.
+  page.runs.emplace_back().entries.resize(count, {42, 42});
+  const auto original = page;
+  const auto stream =
+      encodeSymbols([&](SymbolEncoder& writer) { samba::CodePageCoder(writer, names).code(page); });
+  samba::CodePage copy;
+  copy.runs.resize(original.runs.size());
+  decodeSymbols(stream, [&](SymbolDecoder& reader) { samba::CodePageCoder(reader, names).code(copy); });
+  for (std::size_t i = 0; i < original.runs.size(); ++i)
+    if (!std::ranges::equal(original.runs[i].entries, copy.runs[i].entries,
+                            [](auto a, auto b) { return a.character == b.character && a.code == b.code; }))
+      return false;
+  return true;
+}
+
+bool manualEdits() {
+  constexpr auto path = "/docs/manpages/demo.1";
+  const std::string donor = ".TH \"FIRST\" \"1\" \"date\"\n";
+  const std::string text =
+      "<refentrytitle>demo</refentrytitle><manvolnum>1</manvolnum>"
+      "<refname>demo</refname><refpurpose>tool</refpurpose></refnamediv>"
+      "<para>Some words in the source.</para>";
+  const std::string original =
+      ".TH \"DEMO\" \"1\" \"date\"\n.SH NAME\ndemo \\- tool\n.PP\nSome words in the target.\n";
+  const Bytes bytes(original.begin(), original.end());
+  auto init = [&]() {
+    samba::Manuals manuals;
+    manuals.page("/docs/manpages/first.1", Bytes(donor.begin(), donor.end()), donor.size(), false);
+    manuals.read("/docs/docbook/manpages/demo.1.sgml", text);
+    return manuals;
+  };
+  auto script = init().page(path, bytes, bytes.size(), false);
+  if (script.empty() || script.size() >= bytes.size() ||
+      init().page(path, script, bytes.size(), true) != bytes)
+    return false;
+  script.pop_back();
+  return rejects([&]() { init().page(path, script, bytes.size(), true); });
+}
+
 bool imageFrames() {
   const Bytes input{'G', 'I', 'F', '8'};
   ByteView outlines = input;
@@ -298,6 +354,8 @@ void testValidation(Suite& suite) {
   suite.check(playerProjection(), "XML player records, empty elements, padding, length and literal fallback");
   suite.check(tarMembers(), "Samba and XML tar members, names and content sizes");
   suite.check(literalPageMarker(), "Samba literal run marker after an extracted code page entry");
+  suite.check(syllablePages(), "Samba sorted syllable sets and literal fallback");
+  suite.check(manualEdits(), "Samba man page regeneration and truncated edits");
   suite.check(imageFrames(), "truncated Mozilla and Samba image frames");
   suite.check(formatLengths(), "invalid headers, record lengths and address deltas");
   suite.check(textLayout(), "Reymont block count and truncated Webster markup");

@@ -43,6 +43,7 @@ class CodePageCoder {
 
   void startPage();
   void finishPage();
+  void codeStep(Entry& entry);
   void codeEntry(Entry& entry);
   void add(Entry entry);
   std::uint16_t codeUnused(std::uint16_t code, std::uint16_t character, Block block);

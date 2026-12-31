@@ -49,11 +49,12 @@ class ScreenshotSolver {
 
  private:
   // The pixel of the picture whose last samples are in a certain row or column of the
-  // screenshot. The other ones are in the row or column before. There is at most one, because
+  // screenshot. The other ones are in the one or two preceding rows or columns. There is at most one, because
   // the picture is smaller.
   struct End {
     int pixel = -1;
     int samples = 0;
+    bool three = false;  // four samples split as 1, 2, 1
   };
   struct Plan {
     std::vector<int> rowSamples, columnSamples;
@@ -66,8 +67,8 @@ class ScreenshotSolver {
     float cost = 0.0f;
     std::uint8_t upper = 0;  // the shades in this column
     std::uint8_t lower = 0;
-    std::uint16_t previous = 0;     // the way up to the column before
-    std::array<std::int16_t, 3> averages{};  // of the samples of each row of the picture
+    std::uint16_t previous = 0;              // the way up to the column before
+    std::array<std::int16_t, 4> averages{};  // of the samples of each row of the picture
   };
   struct Columns {
     int begin = 0;
@@ -76,6 +77,8 @@ class ScreenshotSolver {
   /// Solves `row` and the one below. What is outside of `columns` stays the same. If
   /// `knowsNext`, the row below these two is taken into account.
   void solveTwoRows(Screenshot& screenshot, const Plan& plan, int row, bool knowsNext, Columns columns);
+  template <bool MaySpanThree>
+  void solveRows(Screenshot& screenshot, const Plan& plan, int row, bool knowsNext, Columns columns);
 
   /// For each row of the screenshot, which of its pixels had a part in something wrong.
   std::vector<std::vector<bool>> suspects(const Screenshot& screenshot, const Plan& plan) const;

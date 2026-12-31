@@ -1,5 +1,6 @@
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <optional>
@@ -26,6 +27,12 @@ class TextModel final : public FileModel {
   void next(std::uint8_t byte) override;
 
   bool calibrate() const override { return names_.has_value(); }
+  // An identifier tends to have a different continuation in ordinary
+  // code than in comments, directives, strings and documentation.
+  std::size_t predictionRole() const override {
+    if (!names_) return 0;
+    return (setting() == 0 ? 1 : 5) + std::min<std::size_t>(3, state_.code().tokenLength());
+  }
   std::size_t byteForecasts() const override { return names_ ? 3 : 0; }
   std::span<const float> byteForecast(std::size_t i) const override {
     if (i == 2) return names_->wordChances();
@@ -40,7 +47,9 @@ class TextModel final : public FileModel {
             .second = 0.0025f,
             .firstSetLate = 0.55f,
             .firstSetHalfway = 100000.0f,
-            .refiner = 0.015f};
+            .refiner = 0.015f,
+            .feedback = 0.75f,
+            .normalize = true};
   }
   int tableBits() const override;
   int tableBitsOf(std::string_view name) const override {

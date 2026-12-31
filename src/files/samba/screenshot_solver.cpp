@@ -39,7 +39,8 @@ ScreenshotSolver::Plan ScreenshotSolver::planFor(const Screenshot& screenshot) c
       const int last = samples[i + kSamples - 1];
       if (samples[i] < 0 || last < 0) continue;
       const auto here = std::count(&samples[i], &samples[i] + kSamples, last);
-      ends[static_cast<size_t>(last)] = {static_cast<int>(i / kSamples), static_cast<int>(here)};
+      ends[static_cast<size_t>(last)] = {static_cast<int>(i / kSamples), static_cast<int>(here),
+                                         last - samples[i] == 2};
     }
     return ends;
   };
@@ -57,34 +58,51 @@ void ScreenshotSolver::solve(Screenshot& screenshot, Rows rows) {
   for (int row = rows.begin; row + 1 < rows.end; ++row) solveTwoRows(screenshot, plan, row, false, all);
 }
 
-void ScreenshotSolver::solveTwoRows(Screenshot& screenshot, const Plan& plan, int row, bool knowsNext, Columns columns) {
+void ScreenshotSolver::solveTwoRows(Screenshot& screenshot, const Plan& plan, int row, bool knowsNext,
+                                    Columns columns) {
+  // Most screenshots cannot span a third source cell. Keep the extra
+  // test out of the inner loop for these.
+  if (std::max(screenshot.across.step, screenshot.down.step) > Screenshot::Axis::kUnit / 3)
+    solveRows<true>(screenshot, plan, row, knowsNext, columns);
+  else
+    solveRows<false>(screenshot, plan, row, knowsNext, columns);
+}
+
+template <bool MaySpanThree>
+void ScreenshotSolver::solveRows(Screenshot& screenshot, const Plan& plan, int row, bool knowsNext,
+                                 Columns columns) {
   const auto width = static_cast<int>(screenshot.width);
   const auto colorsOf = [&](int r) { return &screenshot.pixels[static_cast<size_t>(r) * screenshot.width]; };
   std::uint8_t* const upper = colorsOf(row);
   std::uint8_t* const lower = colorsOf(row + 1);
   const std::uint8_t* const above = row > 0 ? colorsOf(row - 1) : nullptr;
-  const std::uint8_t* const below = knowsNext && row + 2 < static_cast<int>(screenshot.height) ? colorsOf(row + 2) : nullptr;
+  const std::uint8_t* const below =
+      knowsNext && row + 2 < static_cast<int>(screenshot.height) ? colorsOf(row + 2) : nullptr;
   const Bytes& shades = screenshot.palette;
 
   // The rows of the picture that these rows have a part in.
   struct Strip {
-    int rowOfLast;  // which row its last samples are in: 0 for the upper one, 1 for the lower one, or 2
+    int rowOfLast;  // relative to the upper row, from 0 to 3
     int samples;    // how many are in there
+    bool three;
     const std::uint8_t* shades;
     const float* wrongCosts;
   };
-  std::array<Strip, 3> strips;
+  std::array<Strip, MaySpanThree ? 4 : 3> strips;
   size_t stripCount = 0;
-  for (int i = 0; i < (below ? 3 : 2); ++i) {
+  for (int i = 0;
+       i < (below ? (MaySpanThree ? 4 : 3) : 2) && static_cast<size_t>(row + i) < screenshot.height; ++i) {
     const End end = plan.rows[static_cast<size_t>(row + i)];
-    if (end.pixel < 0 || (i == 2 && end.samples == kSamples)) continue;
+    if (end.pixel < 0 || (i == 3 && !end.three) || (i == 2 && end.samples == kSamples)) continue;
     const size_t start = static_cast<size_t>(end.pixel) * width_;
-    strips[stripCount++] = {i, end.samples, &picture_[start], &wrongCosts_[start]};
+    strips[stripCount++] = {i, end.samples, end.three, &picture_[start], &wrongCosts_[start]};
   }
 
   // The columns next to those that we solve take part, with the pixels that they have.
-  const int first = std::max(columns.begin - 1, 0);
-  const int last = std::min(columns.end, width - 1);
+  const int first =
+      std::max(columns.begin - (screenshot.across.step > Screenshot::Axis::kUnit / 3 ? 2 : 1), 0);
+  const int last =
+      std::min(columns.end + (screenshot.across.step > Screenshot::Axis::kUnit / 3 ? 1 : 0), width - 1);
   const auto colorCount = static_cast<int>(shades.size());
   waysTo_.resize(screenshot.width);
   std::vector<Way> found;
@@ -103,11 +121,22 @@ void ScreenshotSolver::solveTwoRows(Screenshot& screenshot, const Plan& plan, in
       const int lowerShade = shades[way.lower];
       for (size_t i = 0; i < stripCount; ++i) {
         const Strip& strip = strips[i];
-        const int average = strip.rowOfLast == 0   ? blend(upperShade, strip.samples, shades[colorAbove])
+        // At steps between 1/3 and 1/2, four samples sometimes span
+        // three rows or columns. The middle one then has two samples.
+        const auto shadeAt = [&](int r) {
+          if (r == 0) return upperShade;
+          if (r == 1) return lowerShade;
+          return static_cast<int>(shades[colorsOf(row + r)[x]]);
+        };
+        const int r = strip.rowOfLast;
+        const int average = MaySpanThree && strip.three
+                                ? averageOfFour(shadeAt(r - 2) + 2 * shadeAt(r - 1) + shadeAt(r))
+                            : strip.rowOfLast == 0 ? blend(upperShade, strip.samples, shades[colorAbove])
                             : strip.rowOfLast == 1 ? blend(lowerShade, strip.samples, upperShade)
                                                    : blend(shades[below[x]], strip.samples, lowerShade);
         way.averages[i] = static_cast<std::int16_t>(average);
-        if (end.pixel >= 0 && end.samples == kSamples && average != strip.shades[end.pixel]) cost += strip.wrongCosts[end.pixel];
+        if (end.pixel >= 0 && end.samples == kSamples && average != strip.shades[end.pixel])
+          cost += strip.wrongCosts[end.pixel];
       }
       if (!before) {
         way.cost = cost + (way.upper == colorAbove ? 0.0f : 3.0f);
@@ -118,10 +147,14 @@ void ScreenshotSolver::solveTwoRows(Screenshot& screenshot, const Plan& plan, in
           const Way& previous = (*before)[i];
           float total = previous.cost + cost;
           if (total >= way.cost || total > best + kMargin) break;
-          total += costOf(way.upper, previous.upper, colorAbove) + 0.9f * costOf(way.lower, previous.lower, way.upper);
+          total += costOf(way.upper, previous.upper, colorAbove) +
+                   0.9f * costOf(way.lower, previous.lower, way.upper);
           if (end.pixel >= 0 && end.samples < kSamples) {
             for (size_t j = 0; j < stripCount && total < way.cost; ++j) {
-              const int shade = blend(way.averages[j], end.samples, previous.averages[j]);
+              const int shade = MaySpanThree && end.three && column > first + 1
+                                    ? averageOfFour(way.averages[j] + 2 * previous.averages[j] +
+                                                    waysTo_[x - 2][previous.previous].averages[j])
+                                    : blend(way.averages[j], end.samples, previous.averages[j]);
               if (shade != strips[j].shades[end.pixel]) total += strips[j].wrongCosts[end.pixel];
             }
           }
@@ -150,7 +183,8 @@ void ScreenshotSolver::solveTwoRows(Screenshot& screenshot, const Plan& plan, in
 
     std::vector<Way>& ways = waysTo_[x];
     ways.clear();
-    std::ranges::copy_if(found, std::back_inserter(ways), [&](const Way& way) { return way.cost <= best + kMargin; });
+    std::ranges::copy_if(found, std::back_inserter(ways),
+                         [&](const Way& way) { return way.cost <= best + kMargin; });
     std::ranges::stable_sort(ways, {}, &Way::cost);
     if (ways.size() > ways_) ways.resize(ways_);
   }
@@ -185,7 +219,8 @@ void ScreenshotSolver::improve(Screenshot& screenshot, int times) {
         for (int next = x; next < width && next <= last + 2 * kAround; ++next) {
           if (isSuspect[static_cast<size_t>(next)]) last = next;
         }
-        solveTwoRows(screenshot, plan, row, true, {std::max(x - kAround, 0), std::min(last + kAround + 1, width)});
+        solveTwoRows(screenshot, plan, row, true,
+                     {std::max(x - kAround, 0), std::min(last + kAround + 1, width)});
         x = last + 2 * kAround;
       }
     };
@@ -197,7 +232,8 @@ void ScreenshotSolver::improve(Screenshot& screenshot, int times) {
   }
 }
 
-std::vector<std::vector<bool>> ScreenshotSolver::suspects(const Screenshot& screenshot, const Plan& plan) const {
+std::vector<std::vector<bool>> ScreenshotSolver::suspects(const Screenshot& screenshot,
+                                                          const Plan& plan) const {
   std::vector<std::vector<bool>> suspects(screenshot.height);
   const Bytes rendered = render(screenshot, width_, height_);
   for (size_t i = 0; i < picture_.size(); ++i) {
@@ -255,8 +291,8 @@ void ScreenshotSolver::ignoreHopeless(const Screenshot& screenshot) {
     for (size_t x = 0; x < width_; ++x) {
       const size_t left = x - std::min(x, kReach);
       const size_t right = std::min(x + kReach + 1, width_);
-      const std::uint32_t count =
-          wrongBefore(right, bottom) + wrongBefore(left, top) - wrongBefore(left, bottom) - wrongBefore(right, top);
+      const std::uint32_t count = wrongBefore(right, bottom) + wrongBefore(left, top) -
+                                  wrongBefore(left, bottom) - wrongBefore(right, top);
       wrongCosts_[y * width_ + x] = count * 2 > (right - left) * (bottom - top) ? 0.0f : kWrongPixel;
     }
   }

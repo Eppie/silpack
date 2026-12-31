@@ -13,6 +13,7 @@
 #include "core/input/tar.h"
 #include "files/samba/configure.h"
 #include "files/samba/header_list.h"
+#include "files/samba/manual.h"
 
 namespace silpack::samba {
 namespace {
@@ -42,7 +43,7 @@ bool isGif(const File& file) { return file.name.ends_with(".gif"); }
 bool isConfigure(const File& file) { return file.name.ends_with("/configure"); }
 bool isPatch(const File& file) { return file.name.ends_with("/configure.patch"); }
 bool rewritten(const File& file) {
-  return file.name.ends_with("proto.h") || isConfigure(file) || isPatch(file);
+  return Manuals::isPage(file.name) || file.name.ends_with("proto.h") || isConfigure(file) || isPatch(file);
 }
 
 // A generated header lists the public functions of a number of C files.
@@ -51,6 +52,7 @@ bool rewritten(const File& file) {
 class GeneratedFiles {
  public:
   void read(const File& file, ByteView bytes) {
+    manuals_.read(file.name, asText(bytes));
     constexpr std::string_view source = "/source/";
     const auto base = file.name.find(source);
     if (base == std::string_view::npos || !file.name.ends_with(".c")) return;
@@ -80,6 +82,7 @@ class GeneratedFiles {
   }
 
   Bytes rewrite(const File& file, ByteView contents, bool restore) {
+    if (Manuals::isPage(file.name)) return manuals_.page(file.name, contents, file.size, restore);
     if (isConfigure(file)) return configure_.script(asText(contents), restore);
     if (isPatch(file)) return configure_.patch(asText(contents), restore);
     constexpr std::string_view prefix = "/*The following definitions come from  ";
@@ -140,6 +143,7 @@ class GeneratedFiles {
     return end == std::string_view::npos || line.find_first_not_of(gap, end) == std::string_view::npos;
   }
 
+  Manuals manuals_;
   Configure configure_;
   std::map<std::string_view, std::string> files_;
 };
