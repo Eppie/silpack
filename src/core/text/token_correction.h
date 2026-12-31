@@ -126,17 +126,25 @@ class TokenCorrection {
     std::array<Suggestion, kOffers> hints{};
     std::size_t count = 0;
     float vote = 0, sign = 0;
-    bool active = false;
 
     float correct(Key prefix, Key shift, Key role, float odds) {
+      // Defer pruning until a bit actually uses the votes. A confident
+      // main prediction may skip several consecutive bits of this byte.
       float yes = 0, no = 0;
+      std::size_t kept = 0;
+      // Remove the leading marker bit, leaving the entire known prefix.
+      const Key wanted = prefix ^ (128u >> shift);
       for (std::size_t i = 0; i < count; ++i) {
         const auto [weight, c] = hints[i];
+        if ((static_cast<Key>(c) >> (shift + 1)) != wanted) continue;
+        hints[kept++] = hints[i];
         if (c & (1u << shift))
           yes += weight;
         else
           no += weight;
       }
+      count = kept;
+      if (!count) return 0;
       const Key confidence = std::min(7u, static_cast<Key>(std::abs(odds)));
       const Key depth = static_cast<Key>(std::bit_width(count));
       vote = (yes - no) / (yes + no + 0.4f);
@@ -148,26 +156,19 @@ class TokenCorrection {
       float amount = 0;
       for (std::size_t i = 0; i < kFactors; ++i)
         amount += weights[keys[i]].value * (i < 9 ? vote : sign);
-      active = true;
       return amount;
     }
 
-    void learn(int bit, Key shift, float error) {
-      if (active) {
-        for (std::size_t i = 0; i < kFactors; ++i) {
-          auto& w = weights[keys[i]];
-          const float gradient = error * (i < 9 ? vote : sign);
-          w.squares += gradient * gradient;
-          w.value += 0.025f * gradient / std::sqrt(w.squares);
-        }
-        active = false;
+    void learn(float error) {
+      // The first nine terms all use the same vote. The last three use the sign.
+      const float voteError = error * vote, signError = error * sign;
+      const float voteSquare = voteError * voteError, signSquare = signError * signError;
+      const float voteStep = .025f * voteError, signStep = .025f * signError;
+      for (std::size_t i = 0; i < kFactors; ++i) {
+        auto& w = weights[keys[i]];
+        w.squares += i < 9 ? voteSquare : signSquare;
+        w.value += (i < 9 ? voteStep : signStep) / std::sqrt(w.squares);
       }
-      if (!shift) return;
-      std::size_t kept = 0;
-      for (std::size_t i = 0; i < count; ++i) {
-        if (((hints[i].byte >> shift) & 1) == bit) hints[kept++] = hints[i];
-      }
-      count = kept;
     }
   };
 
@@ -267,7 +268,8 @@ class TokenCorrection {
 
   Probability predict(Probability main) {
     prediction_ = static_cast<float>(static_cast<double>(main) / 4294967296.0);
-    if (prediction_ <= 0.0001f || prediction_ >= 0.9999f) return main;
+    active_ = prediction_ > 0.0001f && prediction_ < 0.9999f;
+    if (!active_) return main;
     const float odds = logit(prediction_);
     float correction = 0;
     const Key role = state_.role();
@@ -278,9 +280,11 @@ class TokenCorrection {
   }
 
   void learn(int bit) {
-    const float error = static_cast<float>(bit) - prediction_;
-    for (auto& signal : signals_)
-      if (signal.count) signal.learn(bit, shift_, error);
+    if (active_) {
+      const float error = static_cast<float>(bit) - prediction_;
+      for (auto& signal : signals_)
+        if (signal.count) signal.learn(error);
+    }
     prefix_ = prefix_ * 2 + static_cast<Key>(bit);
     if (shift_) --shift_;
   }
@@ -319,6 +323,7 @@ class TokenCorrection {
   std::array<std::array<Offer, kOffers>, 2> offers_{};
   std::array<std::size_t, 2> sizes_{};
   Key prefix_ = 1, shift_ = 7;
+  bool active_ = false;
   float prediction_ = 0.5f;
 };
 
