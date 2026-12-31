@@ -159,6 +159,21 @@ bool alphaRegisters() {
     registers.reset();
     if (r.saved || r.inputs || r.pending || r.called || r.recent(4)) return false;
   }
+  // Similar procedures with a different schedule, a shifted frame and
+  // changed registers. The address calculation can precede either load.
+  for (unsigned i = 0; i < 12; ++i) {
+    while ((input.address + 4 * input.words.size()) % CodeSection::kAlignment)
+      input.words.push_back(kNoOperation1);
+    input.procedures.push_back(input.address + 4 * input.words.size());
+    const auto reg = 1u + i % 4;
+    const auto displacement = (i + 1) * 16;
+    if (i % 2 == 0) memory(kLoadAddress, reg, kStack, displacement);
+    memory(kLoadQuad, reg + 1, kFirstArgument, 0);
+    if (i % 2 != 0) memory(kLoadAddress, reg, kStack, displacement);
+    memory(kLoadQuad, reg + 2, kFirstArgument, 8);
+    memory(kStoreQuad, reg + 1, reg, 0);
+    memory(kStoreQuad, reg + 2, reg, 8);
+  }
   const auto original = input;
   silpack::progress::Stream progress(2 * 4 * input.words.size());
   const auto payload = encodeSymbols([&](SymbolCoder& writer) { CodeCoder(writer).code(input, progress); });

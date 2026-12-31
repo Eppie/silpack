@@ -127,6 +127,120 @@ class InstructionGuide {
     buckets_ = corrections_[field_ - kFirstRegister][std::min(3, score_ / 25)][recency];
   }
 
+  // The same work can be scheduled in a different order. Follow a second
+  // alignment, marking operations used early and keeping the others available.
+  static constexpr Number kWindow = 6;
+  Number cursor_ = 0, used_ = 0, delay_ = 0, misses_ = 0;
+  int strength_ = 0;
+  Renaming scheduledNames_;
+  Number scheduled_ = 0, distance_ = 0;
+  bool scheduling_ = false, scheduledBit_ = false;
+  Bias scheduleBias_[kFields][2][4][4]{};
+  Bias* adjustment_ = nullptr;
+
+  void openSchedule() {
+    // A clearly stronger match starts a new alignment. Seed its register
+    // map with just the recent pairs, which are the least likely to be stale.
+    if (!cursor_ || score_ >= strength_ + 7) {
+      cursor_ = match_;
+      used_ = delay_ = misses_ = 0;
+      strength_ = score_;
+      scheduledNames_ = {};
+      for (Number i = std::min(12u, length_); cursor_ && i; --i)
+        scheduledNames_.compare(history_[cursor_ - i].raw, history_[history_.size() - i].raw, i);
+    } else if (!used_ && match_ == cursor_) {
+      strength_ = score_;
+    }
+  }
+
+  void closeSchedule() {
+    if (!cursor_) return;
+    Number best = kWindow;
+    int score = 0;
+    for (Number j = 0; j < kWindow && cursor_ + j < history_.size(); ++j) {
+      if ((used_ >> j) & 1u) continue;
+      const auto& old = history_[cursor_ + j];
+      const int similarity = old.raw == current_.raw               ? 12
+                             : old.form == current_.form           ? 8
+                             : old.fields[0] == current_.fields[0] ? 4
+                                                                   : 0;
+      const int value = similarity - static_cast<int>(j);
+      if (value > score) {
+        score = value;
+        best = j;
+      }
+    }
+    if (best < kWindow) {
+      scheduledNames_.compare(history_[cursor_ + best].raw, current_.raw, 0);
+      used_ |= 1u << best;
+      misses_ = 0;
+      strength_ = std::min(120, strength_ + score - 7);
+    } else {
+      ++misses_;
+      strength_ -= 8;
+    }
+    // Tolerate an insertion and a short delay before giving up on the
+    // earliest missing operation. Advance over any already paired with it.
+    if (used_ && !(used_ & 1u)) ++delay_;
+    if (delay_ >= 3 || misses_ > 1) {
+      used_ |= 1u;
+      strength_ -= 5;
+      misses_ = 0;
+    }
+    while (used_ & 1u) {
+      used_ >>= 1;
+      ++cursor_;
+      delay_ = 0;
+    }
+    if (strength_ < 3 || cursor_ >= history_.size()) cursor_ = 0;
+  }
+
+  void chooseSchedule() {
+    scheduling_ = false;
+    if (!cursor_ || strength_ < 6 || field_ >= kFields) return;
+    // Once the opcode and then its function are known, reconsider later
+    // operations in the window. Only completed earlier words may be used.
+    Number j = 0;
+    for (; j < kWindow && cursor_ + j < history_.size(); ++j) {
+      if ((used_ >> j) & 1u) continue;
+      const auto& candidate = history_[cursor_ + j].fields;
+      if (field_ && candidate[0] != current_.fields[0]) continue;
+      if (field_ > kFunction && candidate[kFunction] != current_.fields[kFunction]) continue;
+      break;
+    }
+    if (j == kWindow || cursor_ + j >= history_.size()) return;
+    distance_ = j ? (j == 1 ? 2u : 3u) : static_cast<Number>(used_ != 0);
+    const auto& source = history_[cursor_ + j];
+    scheduled_ = source.fields[field_];
+    if (field_ >= kFirstRegister && field_ <= kResult) {
+      const bool operand = field_ == kOperand;
+      const auto reg = scheduled_ >> (operand ? 3 : 0);
+      if (reg < kReturn && scheduledNames_.reg[reg] && !(operand && (source.raw & 4096)))
+        scheduled_ = (scheduledNames_.reg[reg] - 1) << (operand ? 3 : 0);
+    } else if (field_ >= kHighByte) {
+      const auto base = field(source.raw, 16, 5);
+      const auto moved = (source.raw + scheduledNames_.offset[base]) & 0xffff;
+      if (field_ == kLowByte && current_.fields[kHighByte] != (moved >> 8)) return;
+      scheduled_ = field_ == kHighByte ? moved >> 8 : moved & 255;
+    }
+    scheduling_ = cursor_ + j != match_ || source.fields[field_] != scheduled_;
+  }
+
+  float scheduleOdds() {
+    if (!scheduling_) return 0;
+    scheduledBit_ = (scheduled_ >> (left_ - 1)) & 1u;
+    const auto p = scheduledBit_ ? raw_ : 1 - raw_;
+    auto& group = scheduleBias_[field_][strength_ >= 28][distance_];
+    adjustment_ = &group[p > .99f ? 3 : p > .8f ? 2 : p > .2f ? 1 : 0];
+    return scheduledBit_ == majority_ ? -adjustment_->change : adjustment_->change;
+  }
+
+  void trainSchedule(bool one, float error) {
+    if (!scheduling_) return;
+    adjustment_->update(scheduledBit_ ? error : -error, 0.4f);
+    scheduling_ = scheduledBit_ == one;
+  }
+
   void offer(Number position, Number index) {
     if (position < kCompared || position >= index) return;
     int value = 0, best = 0;
@@ -189,6 +303,7 @@ class InstructionGuide {
       std::shift_right(row.begin(), row.end(), 1);
       row[0] = index;
     }
+    openSchedule();
   }
 
   void finish(Number word) {
@@ -200,6 +315,7 @@ class InstructionGuide {
       current_.form = (op << 8) | (word >> 5 & 255);
     else
       current_.form = (op << 8) | ((a >= 26 ? a - 25 : 0) << 3) | (b >= 26 ? b - 25 : 0);
+    closeSchedule();
     history_.push_back(current_);
   }
 
@@ -232,6 +348,7 @@ class InstructionGuide {
     oldRegister_ = kZero;
     agrees_ = match_ && field < kFields && (!field || history_[match_].fields[0] == current_.fields[0]);
     if (agrees_ && field >= kFirstRegister) suggest();
+    chooseSchedule();
   }
 
   // Correct the odds of the less likely bit based on the model's
@@ -260,6 +377,7 @@ class InstructionGuide {
       alternative_ = &buckets_[p > .99f ? 3 : p > .8f ? 2 : p > .2f ? 1 : 0];
       correction += mappedBit_ == majority_ ? -alternative_->change : alternative_->change;
     }
+    correction += scheduleOdds();
     const auto adjusted = logistic(std::clamp(logit(minority) + correction, -16.0f, 16.0f));
     probability_ = majority_ ? 1 - adjusted : adjusted;
     return static_cast<Number>(probability_ * 0x1p32f);
@@ -268,6 +386,7 @@ class InstructionGuide {
   void update(int bit) {
     bool one = bit != 0;
     const float error = (one ? 1.0f : 0.0f) - probability_;
+    trainSchedule(one, error);
     const float change = majority_ ? -error : error;
     general_->update(change * 0.35f);
     surprise_->update(change * 0.5f);
