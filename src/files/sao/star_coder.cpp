@@ -143,13 +143,17 @@ void StarCoder::codePosition(Star& star) {
   zone_ = degree_ / 5;
   // The place within the degree is random.
   // There are 36,000 places, so code one of 1,125 equal groups, then five bits.
-  static constexpr auto kGroups = [] {
-    std::array<double, kUnitsPerDegree / 320 + 1> sums{};
-    for (std::size_t i = 0; i < sums.size(); ++i) sums[i] = static_cast<double>(i);
-    return sums;
-  }();
+  // Build these sums and the companion peaks on first use. That keeps
+  // 158,304 bytes of doubles out of the executable.
+  struct Groups {
+    std::array<double, kUnitsPerDegree / 320 + 1> sums;
+    Groups() noexcept {
+      for (std::size_t i = 0; i < sums.size(); ++i) sums[i] = static_cast<double>(i);
+    }
+  };
+  static const Groups groups;
   const std::uint32_t tens = fromPole % kUnitsPerDegree / 10;
-  const auto group = static_cast<std::int64_t>(coder_.codeWeighted(kGroups, tens >> 5));
+  const auto group = static_cast<std::int64_t>(coder_.codeWeighted(groups.sums, tens >> 5));
   const auto rest = coder_.codeEvenly(tens & 31, 5);
   star.declination =
       static_cast<std::int64_t>(degree_) * kUnitsPerDegree + (group * 32 + rest) * 10 - kRightAngle;
@@ -164,17 +168,20 @@ bool StarCoder::codeCompanion(Star& star) {
   using Sums = std::array<double, kPlaces + 1>;
   // A uniform density of unrelated stars, plus a peak that falls off roughly
   // with the square of the distance. Tabulate the peak at each horizontal offset.
-  static const auto kPeaks = [] {
-    std::array<Sums, kRadius + 1> peaks{};
-    for (std::size_t i = 0; i < peaks.size(); ++i) {
-      const double east = static_cast<double>(i);
-      for (std::size_t j = 0; j < kPlaces; ++j) {
-        const double north = (static_cast<double>(j) - kReach) / 10;
-        peaks[i][j + 1] = peaks[i][j] + 1 / (49 + east * east + north * north);
+  struct Peaks {
+    std::array<Sums, kRadius + 1> rows;
+    Peaks() noexcept {
+      for (std::size_t i = 0; i < rows.size(); ++i) {
+        const double east = static_cast<double>(i);
+        rows[i][0] = 0;
+        for (std::size_t j = 0; j < kPlaces; ++j) {
+          const double north = (static_cast<double>(j) - kReach) / 10;
+          rows[i][j + 1] = rows[i][j] + 1 / (49 + east * east + north * north);
+        }
       }
     }
-    return peaks;
-  }();
+  };
+  static const Peaks peaks;
 
   companion_ = nullptr;
   for (std::size_t i = 0; i < known_; ++i) {
@@ -182,7 +189,7 @@ bool StarCoder::codeCompanion(Star& star) {
     const double scale = cosine(static_cast<double>(near.declination) * (kPi / 2) / kRightAngle);
     const double east = static_cast<double>(star.rightAscension - near.rightAscension) * 0.015 * scale;
     if (std::abs(east) > kRadius) continue;
-    const Sums& peak = kPeaks[static_cast<std::size_t>(std::abs(east) + 0.5)];
+    const Sums& peak = peaks.rows[static_cast<std::size_t>(std::abs(east) + 0.5)];
 
     // Pairs stand out in sparse parts of the sky, and for the brightest stars.
     const int mag = near.magnitude;
