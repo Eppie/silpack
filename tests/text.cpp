@@ -21,6 +21,7 @@
 #include "files/samba/header_list.h"
 #include "files/samba/package.h"
 #include "files/samba/scope_forecast.h"
+#include "files/samba/token_correction.h"
 #include "files/samba/word_memory.h"
 #include "files/webster/common_words.h"
 #include "symbols.h"
@@ -215,6 +216,46 @@ bool sambaTokenMatch() {
   return match.hasGuess() && match.guess(bytes) == ')';
 }
 
+// The end of a file can fall in the middle of a name. Neither side may
+// consult the following byte when choosing a continuation.
+bool sambaCorrection() {
+  std::string source;
+  for (int i = 0; i < 56; ++i) {
+    const std::string name = "field_" + std::to_string(i);
+    source += "if (" + name + ") write_record(" + name + ", 0);\n";
+  }
+  const auto split = source.size() + 4;
+  source += "namePending_2";
+  for (int c = 0; c < 256; ++c) source += static_cast<char>(c);
+  const Bytes input(source.begin(), source.end());
+  constexpr silpack::Probability half = 1u << 31;
+  const auto code = [&](silpack::SymbolCoder& coder, bool reading) {
+    silpack::samba::TokenCorrection model;
+    Bytes seen;
+    bool changed = false;
+    for (std::size_t i = 0; i < input.size(); ++i) {
+      if (i == 0 || i == split) model.beginFile(i);
+      model.beginByte(seen);
+      unsigned value = 0;
+      for (int shift = 7; shift >= 0; --shift) {
+        const auto base = shift == 5 ? 1u : half;
+        const auto probability = model.predict(base);
+        if (probability == 0 || (base == 1 && probability != base)) return false;
+        changed |= probability != base;
+        const int bit = coder.codeBit(reading ? 0 : (input[i] >> shift) & 1, probability);
+        model.learn(bit);
+        value = (value << 1) | static_cast<unsigned>(bit);
+      }
+      seen.push_back(static_cast<std::uint8_t>(value));
+      model.endByte(seen);
+    }
+    return changed && seen == input;
+  };
+  bool valid = false;
+  const auto payload = encodeSymbols([&](silpack::SymbolCoder& writer) { valid = code(writer, false); });
+  return valid && decodeSymbols(payload, [&](silpack::SymbolCoder& reader) { return code(reader, true); });
+}
+
 bool pdfEscapes() {
   using silpack::text::PdfPage;
   for (unsigned byte = 0; byte < 256; ++byte) {
@@ -237,6 +278,7 @@ void testText(Suite& suite) {
   suite.check(mozillaTokenHistory(false), "Mozilla script contexts fall back to token history");
   suite.check(mozillaTokenHistory(true), "Mozilla script contexts predict renamed identifiers");
   suite.check(sambaTokenMatch(), "Samba code with renamed variables");
+  suite.check(sambaCorrection(), "Samba token odds, partial file endings and renamed arguments");
   suite.check(pdfEscapes(), "PDF move escape followed by any byte");
 }
 
