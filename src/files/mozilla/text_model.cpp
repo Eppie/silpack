@@ -20,7 +20,9 @@ TextKind kindOf(std::string_view extension) {
   return TextKind::kScript;
 }
 
-std::vector<text::Section> sections(const std::vector<File*>& files) {
+}  // namespace
+
+std::vector<text::Section> TextModel::sections(const std::vector<File*>& files) {
   std::vector<text::Section> result;
   std::size_t end = 0;
   for (const File* file : files) {
@@ -29,8 +31,6 @@ std::vector<text::Section> sections(const std::vector<File*>& files) {
   }
   return result;
 }
-
-}  // namespace
 
 TextModel::TextModel(const History& history, const std::vector<File*>& files)
     : FileModel(history), state_(history, sections(files), text::TextState::IdentifierMatch::kEnabled) {}

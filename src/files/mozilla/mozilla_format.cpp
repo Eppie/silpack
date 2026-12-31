@@ -14,6 +14,7 @@
 #include "core/parallel.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
+#include "core/text/token_stream.h"
 #include "files/mozilla/binary_model.h"
 #include "files/mozilla/charset_tables.h"
 #include "files/mozilla/gif.h"
@@ -128,7 +129,8 @@ Bytes encodeText(Package& package) {
   const auto files = package.filesOf(Kind::kText);
   Bytes output;
   ArithmeticEncoder encoder(output);
-  encodeBytes(join(files), encoder, textModel(files));
+  auto bytes = join(files);
+  text::codeTokens(bytes, textModel(files), TextModel::sections(files), encoder);
   encoder.finish();
   return output;
 }
@@ -137,7 +139,10 @@ void decodeText(Package& package, ArithmeticDecoder& decoder) {
   const auto files = package.filesOf(Kind::kText);
   std::size_t size = 0;
   for (const File* file : files) size += file->contents.size();
-  split(decodeBytes(decoder, size, textModel(files)), files);
+  decoder.checkedSize(size);
+  Bytes bytes(size);
+  text::codeTokens(bytes, textModel(files), TextModel::sections(files), decoder);
+  split(bytes, files);
 }
 
 constexpr int kSizeBits = 32;

@@ -17,6 +17,7 @@ namespace silpack::mozilla {
 // The network learns from these too, along with the bytes of the files.
 class TextModel final : public FileModel {
  public:
+  static std::vector<text::Section> sections(const std::vector<File*>& files);
   TextModel(const History& history, const std::vector<File*>& files);
 
   void next(std::uint8_t byte) override;
