@@ -1,7 +1,8 @@
 #include "core/gif/gif.h"
 
+#include <array>
 #include <bit>
-#include <unordered_map>
+#include <stdexcept>
 
 #include "core/little_endian.h"
 
@@ -101,12 +102,59 @@ struct LzwCodes {
   std::uint32_t clear, end, firstNew;
 };
 
+// A phrase has a 12-bit prefix and an 8-bit pixel. Store the complete
+// key with its 12-bit code. A new phrase never has code zero.
+class LzwDictionary {
+ public:
+  explicit LzwDictionary(std::size_t pixels) {
+    // Each insertion consumes at least one pixel and one code until the
+    // next clear. Keep at least half the slots free for linear probing.
+    const auto possible = static_cast<unsigned>(std::min<std::size_t>(pixels, kMaxCodes));
+    const unsigned slots = std::bit_ceil(2 * std::max(1u, possible));
+    mask_ = slots - 1;
+    std::fill_n(entries_.begin(), slots, 0);
+  }
+
+  std::uint32_t find(std::uint32_t key) const { return entries_[slot(key)] & (kMaxCodes - 1); }
+  void set(std::uint32_t key, std::uint32_t code) {
+    const unsigned i = slot(key);
+    if (count_ < touched_.size()) touched_[count_] = i;
+    ++count_;
+    entries_[i] = (key << 12) | code;
+  }
+
+  void clear() {
+    // Some writers clear after every pixel. For short runs just erase
+    // the affected slots. A repeated slot is harmless.
+    if (count_ > touched_.size()) {
+      std::fill_n(entries_.begin(), mask_ + 1, 0);
+    } else {
+      for (unsigned j = 0; j < count_; ++j) entries_[touched_[j]] = 0;
+    }
+    count_ = 0;
+  }
+
+ private:
+  static_assert(kMaxCodes == (1u << 12));
+  std::array<unsigned, 32> touched_;
+  unsigned count_ = 0, mask_;
+  std::array<std::uint32_t, 2 * kMaxCodes> entries_;
+
+  unsigned slot(std::uint32_t key) const {
+    // Take the top 13 bits of the product for an 8192-slot table.
+    unsigned i = ((key * 2654435769u) >> 19) & mask_;
+    while (entries_[i] && (entries_[i] >> 12) != key) i = (i + 1) & mask_;
+    return i;
+  }
+};
+
 // At each step choose the usual phrase length or an exception. The same
 // traversal compares a file's choices with ours and replays them later.
 template <typename Choose, typename Emit>
 void encode(ByteView pixels, int bits, std::uint32_t limit, Choose choose, Emit emit) {
   const LzwCodes codes(bits);
-  std::unordered_map<std::uint32_t, std::uint32_t> longer;
+  if (limit < codes.firstNew || limit > kMaxCodes) throw std::invalid_argument("invalid GIF code limit");
+  LzwDictionary longer(pixels.size());
   std::uint32_t next = codes.firstNew;
   emit(codes.clear, bits + 1);
   std::size_t phrases = 0;
@@ -115,8 +163,8 @@ void encode(ByteView pixels, int bits, std::uint32_t limit, Choose choose, Emit 
     const auto extend = [&](std::size_t end) {
       while (length < end) {
         const auto found = longer.find(code << 8 | pixels[length]);
-        if (found == longer.end()) break;
-        code = found->second;
+        if (!found) break;
+        code = found;
         ++length;
       }
     };
@@ -137,7 +185,7 @@ void encode(ByteView pixels, int bits, std::uint32_t limit, Choose choose, Emit 
     emit(code, codes.width(phrases++));
     pixels = pixels.subspan(length);
     // A nonstandard phrase can replace an existing entry with the same key.
-    if (!pixels.empty() && next < limit) longer[code << 8 | pixels.front()] = next++;
+    if (!pixels.empty() && next < limit) longer.set(code << 8 | pixels.front(), next++);
   }
   emit(codes.end, codes.width(phrases));
 }

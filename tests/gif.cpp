@@ -1,7 +1,9 @@
 #include "suite.h"
 
 #include <algorithm>
+#include <array>
 #include <cstdint>
+#include <stdexcept>
 
 #include "core/gif/gif.h"
 #include "files/mozilla/gif.h"
@@ -61,6 +63,19 @@ bool earlyClears() {
          samba::packGif(*recorded) == file && mozilla::packGif(*preserved) == file;
 }
 
+bool replacePhrase() {
+  // The second zero uses one pixel even though code 6 already represents
+  // a pair of zeros. Its replacement, code 7, must encode the last pair.
+  const Bytes pixels(4, 0);
+  const std::array shorter{gif::LzwException{1, 1}};
+  const auto packed = gif::encodeLzw(pixels, 2, gif::kMaxCodes, shorter);
+  if (packed != Bytes{0x04, 0x5e}) return false;  // clear, 0, 0, 7, end
+  gif::LzwTrace trace;
+  const auto restored = gif::decodeLzw(packed, {4, 1, false, {}, std::nullopt, 2}, &trace);
+  return restored && *restored == pixels && trace.exceptions.size() == 1 && trace.exceptions[0].step == 1 &&
+         trace.exceptions[0].length == 1;
+}
+
 bool tableLimits() {
   // Enough distinct phrases to force multiple dictionary resets.
   Bytes pixels(20000);
@@ -70,6 +85,13 @@ bool tableLimits() {
     pixel = static_cast<std::uint8_t>(state >> 24);
   }
   const gif::Image image{pixels.size(), 1, false, {}, std::nullopt, 8};
+  for (const auto limit : {257u, 4097u}) {
+    try {
+      (void)gif::encodeLzw(pixels, 8, limit);
+      return false;
+    } catch (const std::invalid_argument&) {
+    }
+  }
   for (const auto limit : {4093u, 4095u, 4096u}) {
     const auto compressed = gif::encodeLzw(pixels, 8, limit);
     const auto decoded = gif::decodeLzw(compressed, image);
@@ -96,6 +118,7 @@ bool truncated() {
 void testGif(Suite& suite) {
   suite.check(interlaced(), "GIF interlacing, local palette and transparency");
   suite.check(earlyClears(), "GIF phrase exceptions, irregular blocks and fallback");
+  suite.check(replacePhrase(), "GIF shorter phrase replaces an existing dictionary code");
   suite.check(tableLimits(), "GIF LZW dictionary limits");
   suite.check(truncated(), "GIF overlapping phrases and truncated input");
 }

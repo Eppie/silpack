@@ -79,6 +79,7 @@ struct LzwTrace {
 
 /// Returns pixels in file order. Recording exceptions requires an initial clear.
 std::optional<Bytes> decodeLzw(ByteView packed, const Image& image, LzwTrace* trace = nullptr);
+/// The dictionary limit includes the literal colors, clear and end codes, up to kMaxCodes.
 Bytes encodeLzw(ByteView pixels, int lzwMinimumCodeSize, std::uint32_t limit = kMaxCodes,
                 std::span<const LzwException> exceptions = {});
 
