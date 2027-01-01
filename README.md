@@ -814,6 +814,3 @@ can use standard library logarithms because the archive carries the resulting co
 of the 12 files is compressed, with examples from the files themselves. Add a file name to link
 to its section, such as [`#sao`](https://eppie.github.io/silpack/#sao). The source is
 `docs/index.html`, a single file that also works offline.
-
-Its component costs and examples were measured at commit 53c0007, unless the page says otherwise,
-so they don't add up to the archive sizes.
