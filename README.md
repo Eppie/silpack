@@ -6,8 +6,8 @@ same built-in rules and learn as they go. No external model, dictionary or other
 file is needed to decode an archive. The source is available under the
 [MIT License](LICENSE).
 
-**[How silpack works](https://eppie.github.io/silpack/)** explains the v0.2.0
-models with interactive examples. The sections below describe the code in this repository.
+**[How silpack works](https://eppie.github.io/silpack/)** explains the models with
+interactive examples.
 The [development history](https://eppie.github.io/silpack/history.html) shows how the sizes came down,
 and [EXPERIMENTS.md](EXPERIMENTS.md) is a lab record of the trials behind the current models.
 
@@ -26,12 +26,12 @@ calculates the hash in each record from the molecule.
 | `nci` | 33,553,445 | 142,924 | 0.43% | 0:19 | 0:19 |
 | `ooffice` | 6,152,192 | 975,564 | 15.86% | 2:31 | 2:27 |
 | `osdb` | 10,085,684 | 76 | 0.00% | 0:00 | 0:00 |
-| `reymont` | 6,627,202 | 487,393 | 7.35% | 2:20 | 2:08 |
+| `reymont` | 6,627,202 | 487,393 | 7.35% | 2:20 | 2:09 |
 | `samba` | 21,606,400 | 1,376,596 | 6.37% | 6:12 | 5:37 |
 | `sao` | 7,251,944 | 1,804,484 | 24.88% | 0:07 | 0:07 |
 | `webster` | 41,458,703 | 3,980,385 | 9.60% | 8:33 | 8:22 |
 | `x-ray` | 8,474,240 | 3,394,300 | 40.05% | 1:13 | 1:14 |
-| `xml` | 5,345,280 | 207,498 | 3.88% | 1:31 | 1:32 |
+| `xml` | 5,345,280 | 207,498 | 3.88% | 1:31 | 1:33 |
 | **Total** | **211,938,580** | **18,972,095** | **8.95%** | **39:46** | **38:48** |
 
 Times are in minutes and seconds, for one file at a time on one fast multi-core computer, and
@@ -815,4 +815,5 @@ of the 12 files is compressed, with examples from the files themselves. Add a fi
 to its section, such as [`#sao`](https://eppie.github.io/silpack/#sao). The source is
 `docs/index.html`, a single file that also works offline.
 
-Its sizes, times and component costs are those of v0.2.0.
+Its component costs and examples were measured at commit 53c0007, unless the page says otherwise,
+so they don't add up to the archive sizes.
