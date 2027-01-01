@@ -11,6 +11,7 @@
 
 #include "core/array.h"
 #include "core/bytes.h"
+#include "core/fail.h"
 #include "core/map.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/webster/markup_codes.h"
@@ -34,7 +35,7 @@ class CommonWords {
       word.resize(n + 1);
       for (std::size_t i = 0; i < n; ++i) {
         word[i] = static_cast<char>(coder.codeEvenly(static_cast<std::uint8_t>(word[i]), 7));
-        if (!letter(static_cast<std::uint8_t>(word[i]))) throw std::invalid_argument("invalid common word");
+        if (!letter(static_cast<std::uint8_t>(word[i]))) fail<std::invalid_argument>("invalid common word");
       }
       word[n] = ' ';
     }
@@ -91,7 +92,7 @@ class CommonWords {
         out.push_back(b);
       else
         out.insert(out.end(), word.begin(), word.end());
-      if ((out.size() + 1) / 2 > size) throw std::runtime_error("invalid Webster expansion");
+      if ((out.size() + 1) / 2 > size) fail("invalid Webster expansion");
     }
     return out;
   }

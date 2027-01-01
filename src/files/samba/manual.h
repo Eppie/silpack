@@ -10,6 +10,7 @@
 
 #include "core/array.h"
 #include "core/bytes.h"
+#include "core/fail.h"
 
 namespace silpack::samba {
 
@@ -40,7 +41,7 @@ class Manuals {
         if (!edits.empty() && edits.size() < size) return edits;
       }
     }
-    if (bytes.size() != size) throw std::runtime_error("invalid Samba man page size");
+    if (bytes.size() != size) fail("invalid Samba man page size");
     if (prefix_.empty() && !bytes.empty()) learn(asText(bytes));
     return {bytes.begin(), bytes.end()};
   }
@@ -327,7 +328,7 @@ class Manuals {
   }
 
   static Bytes applyEditScript(View guess, ByteView edits, std::size_t size) {
-    const auto invalid = []() { return std::runtime_error("bad Samba man page edits"); };
+    constexpr auto invalid = "bad Samba man page edits";
     auto readUleb128 = [&]() {
       std::size_t n = 0;
       for (unsigned shift = 0; shift <= 21 && !edits.empty(); shift += 7) {
@@ -336,11 +337,11 @@ class Manuals {
         n |= std::size_t(b & 127) << shift;
         if (b < 128) return n;
       }
-      throw invalid();
+      fail(invalid);
     };
     Bytes out;
     auto copy = [&](std::size_t n) {
-      if (n > guess.size() || n > size - out.size()) throw invalid();
+      if (n > guess.size() || n > size - out.size()) fail(invalid);
       const auto part = guess.substr(0, n);
       out.insert(out.end(), part.begin(), part.end());
       guess.remove_prefix(n);
@@ -349,13 +350,13 @@ class Manuals {
       copy(match - 1);
       const auto drop = readUleb128(), add = readUleb128();
       if ((!drop && !add) || drop > guess.size() || add > edits.size() || add > size - out.size())
-        throw invalid();
+        fail(invalid);
       guess.remove_prefix(drop);
       const auto part = edits.first(add);
       out.insert(out.end(), part.begin(), part.end());
       edits = edits.subspan(add);
     }
-    if (!edits.empty() || guess.size() != size - out.size()) throw invalid();
+    if (!edits.empty() || guess.size() != size - out.size()) fail(invalid);
     copy(guess.size());
     return out;
   }

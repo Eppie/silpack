@@ -8,6 +8,7 @@
 #include <type_traits>
 
 #include "core/array.h"
+#include "core/fail.h"
 #include "core/model/context_mixing_predictor.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
@@ -31,11 +32,11 @@ Bytes withoutCarriageReturns(ByteView input) {
 Bytes withCarriageReturns(ByteView text, std::size_t size) {
   const auto breaks = static_cast<std::size_t>(std::ranges::count(text, '\n'));
   if (!breaks || text.size() > size || breaks != size - text.size())
-    throw std::runtime_error("invalid Dickens line count");
+    fail("invalid Dickens line count");
   Bytes input;
   input.reserve(size);
   for (const std::uint8_t c : text) {
-    if (c == '\r') throw std::runtime_error("unexpected Dickens carriage return");
+    if (c == '\r') fail("unexpected Dickens carriage return");
     if (c == '\n') input.push_back('\r');
     input.push_back(c);
   }
@@ -113,13 +114,13 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   // At most four bytes per character (capital, class, two number bytes).
   // The original text also contains at least one removed carriage return.
   if (!codedSize || (std::uint64_t{codedSize} + 3) / 4 >= size)
-    throw std::runtime_error("invalid Dickens word stream size");
+    fail("invalid Dickens word stream size");
   Bytes coded(decoder.checkedSize(codedSize));
   codeText<false>(coded, decoder);
   const Bytes normalized = decodeWords(coded, size - 1);
   const Bytes unwrapped =
       book::transform(normalized, true, [&](ByteView) { return symbols.codeEvenly(0, 4); });
-  if (unwrapped.size() >= size) throw std::runtime_error("invalid Dickens body length");
+  if (unwrapped.size() >= size) fail("invalid Dickens body length");
   return withCarriageReturns(WrapCoder(symbols).code(unwrapped, {}, size - 1), size);
 }
 

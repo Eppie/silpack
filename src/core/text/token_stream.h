@@ -7,6 +7,7 @@
 #include <type_traits>
 
 #include "core/coding/byte_stream.h"
+#include "core/fail.h"
 #include "core/model/context_mixing_predictor.h"
 #include "core/progress.h"
 #include "core/text/section.h"
@@ -25,7 +26,7 @@ void codeTokens(Bytes& bytes, ModelFactoryRef model, std::span<const Section> se
   TokenCorrection correction;
   std::size_t at = 0;
   for (const auto& section : sections) {
-    if (section.end < at || section.end > bytes.size()) throw std::runtime_error("bad text section");
+    if (section.end < at || section.end > bytes.size()) fail("bad text section");
     correction.beginFile(at);
     while (at < section.end) {
       correction.beginByte(ByteView(bytes).first(at));
@@ -48,7 +49,7 @@ void codeTokens(Bytes& bytes, ModelFactoryRef model, std::span<const Section> se
       progress.advance();
     }
   }
-  if (at != bytes.size()) throw std::runtime_error("incomplete text sections");
+  if (at != bytes.size()) fail("incomplete text sections");
 }
 
 }  // namespace silpack::text

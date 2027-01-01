@@ -4,6 +4,7 @@
 #include <stdexcept>
 
 #include "core/coding/byte_stream.h"
+#include "core/fail.h"
 #include "core/input/tar.h"
 #include "files/xml/member_order.h"
 #include "files/xml/xml_model.h"
@@ -33,7 +34,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   std::size_t blocks = 0;
   for (auto mask = std::bit_floor(size / kTarBlock); mask; mask >>= 1)
     if (decoder.decode(BitProbability32{1} << 31)) blocks |= mask;
-  if (blocks > size / kTarBlock) throw std::runtime_error("invalid XML archive length");
+  if (blocks > size / kTarBlock) fail("invalid XML archive length");
   Bytes ordered = decodeBytes(decoder, size - blocks * kTarBlock, makeModel<XmlModel>);
   expandLeaves(ordered, leaves, size);
   expandPlayers(ordered, (size - ordered.size()) / kTarBlock);

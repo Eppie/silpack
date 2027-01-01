@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/ooffice/pe_image.h"
 #include "files/ooffice/program_coder.h"
@@ -19,7 +20,7 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
-  if (!PeImage::validFileSize(size)) throw std::runtime_error("invalid PE file size");
+  if (!PeImage::validFileSize(size)) fail("invalid PE file size");
   SymbolDecoder symbols(decoder);
   Bytes image(size);
   ProgramCoder(symbols, image).decode();

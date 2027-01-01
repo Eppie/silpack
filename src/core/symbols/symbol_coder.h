@@ -10,6 +10,7 @@
 
 #include "core/bytes.h"
 #include "core/coding/arithmetic_coder.h"
+#include "core/fail.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_model.h"
 
@@ -100,7 +101,7 @@ class SymbolEncoder final : public SymbolCoder {
   /// Store an already compressed stream with a 32-bit length prefix.
   void writeStream(ByteView bytes) {
     if (bytes.size() > std::numeric_limits<std::uint32_t>::max())
-      throw std::length_error("embedded stream too large");
+      fail<std::length_error>("embedded stream too large");
     codeEvenly(static_cast<std::uint32_t>(bytes.size()), 32);
     for (const auto byte : bytes) codeEvenly(byte, 8);
     progress::addCoded(-static_cast<std::int64_t>(bytes.size()));
@@ -125,7 +126,7 @@ class SymbolDecoder final : public SymbolCoder {
     const auto size = decoder_.checkedSize(codeEvenly(0, 32));
     // Each literal uses eight equiprobable bits. Up to eight bytes can
     // already be in the decoder's register.
-    if (size > decoder_.unread() + 8) throw std::runtime_error("truncated literal stream");
+    if (size > decoder_.unread() + 8) fail("truncated literal stream");
     Bytes bytes(size);
     for (auto& byte : bytes) byte = static_cast<std::uint8_t>(codeEvenly(0, 8));
     progress::addCoded(-static_cast<std::int64_t>(bytes.size()));

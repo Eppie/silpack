@@ -8,6 +8,7 @@
 #include <string>
 
 #include "core/array.h"
+#include "core/fail.h"
 #include "core/map.h"
 #include "files/dickens/word_classes.h"
 
@@ -139,29 +140,29 @@ Bytes decodeWords(ByteView coded, std::size_t maxSize) {
   // Keep spellings in the input so references need no temporary copies.
   std::array<Array<ByteView>, kClasses + kSingles> lexicon;
   const auto take = [&] {
-    if (coded.empty()) throw std::runtime_error("truncated Dickens word code");
+    if (coded.empty()) fail("truncated Dickens word code");
     const auto byte = coded.front();
     coded = coded.subspan(1);
     return byte;
   };
   const auto digit = [&]() -> std::size_t {
     const auto byte = take();
-    if (byte < kCodeStart) throw std::runtime_error("invalid Dickens word number");
+    if (byte < kCodeStart) fail("invalid Dickens word number");
     return byte - kCodeStart;
   };
   while (!coded.empty()) {
-    if (out.size() == maxSize) throw std::runtime_error("Dickens text too long");
+    if (out.size() == maxSize) fail("Dickens text too long");
     auto c = take();
     if (c == kEscape) {
       c = take();
-      if (!needsEscape(c)) throw std::runtime_error("invalid Dickens escape");
+      if (!needsEscape(c)) fail("invalid Dickens escape");
       out.push_back(c);
       continue;
     }
     const bool capital = c == kCapital;
     if (capital) {
       c = take();
-      if (c < kCodeStart) throw std::runtime_error("missing Dickens word after capital");
+      if (c < kCodeStart) fail("missing Dickens word after capital");
     }
     if (c < kCodeStart) {
       out.push_back(c);
@@ -178,22 +179,22 @@ Bytes decodeWords(ByteView coded, std::size_t maxSize) {
       coded = coded.subspan(length);
       if (cls != kLiteralClass) {
         const std::size_t capacity = cls < kClasses ? kMaxMembers : 1;
-        if (members.size() == capacity) throw std::runtime_error("Dickens word class full");
+        if (members.size() == capacity) fail("Dickens word class full");
         members.push_back(word);
       }
     } else {
-      if (cls == kLiteralClass) throw std::runtime_error("missing Dickens literal spelling");
+      if (cls == kLiteralClass) fail("missing Dickens literal spelling");
       std::size_t number = 0;
       if (cls < kClasses) {
         number = digit();
         if (number >= kShortNumbers) number = kShortNumbers + (number - kShortNumbers) * 128 + digit();
       }
-      if (number >= members.size()) throw std::runtime_error("unknown Dickens word");
+      if (number >= members.size()) fail("unknown Dickens word");
       word = members[number];
     }
-    if (word.size() > maxSize - out.size()) throw std::runtime_error("Dickens text too long");
+    if (word.size() > maxSize - out.size()) fail("Dickens text too long");
     if (capital) {
-      if (isUpper(word.front())) throw std::runtime_error("invalid Dickens capital");
+      if (isUpper(word.front())) fail("invalid Dickens capital");
       out.push_back(static_cast<std::uint8_t>(word.front() & ~0x20));
       word = word.subspan(1);
     }

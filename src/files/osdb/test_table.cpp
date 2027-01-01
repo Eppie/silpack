@@ -10,6 +10,8 @@
 #include <unordered_map>
 #include <vector>
 
+#include "core/fail.h"
+
 namespace silpack::osdb {
 namespace {
 
@@ -261,7 +263,7 @@ std::optional<TableParameters> findTableParameters(ByteView input) {
 
 Bytes makeTable(const TableParameters& parameters, std::size_t limit) {
   // Even an empty row needs a block header and two flag bytes, padded to four bytes.
-  if (limit / 8 < kRows) throw std::runtime_error("declared OSDB table too short");
+  if (limit / 8 < kRows) fail("declared OSDB table too short");
   std::vector<ColumnValues> values;
   std::array<std::vector<std::uint32_t>, kColumns> ranks;
   for (std::size_t column = 0; column < kColumns; ++column) {
@@ -280,7 +282,7 @@ Bytes makeTable(const TableParameters& parameters, std::size_t limit) {
 
     const std::size_t size = row.size() + 2;
     const auto blockSize = (size + 3 + 3) / 4 * 4;
-    if (blockSize > limit - table.size()) throw std::runtime_error("OSDB row exceeds output size");
+    if (blockSize > limit - table.size()) fail("OSDB row exceeds output size");
     const auto end = table.size() + blockSize;
     const auto sizeHigh = static_cast<std::uint8_t>(size >> 8);
     const auto sizeLow = static_cast<std::uint8_t>(size);

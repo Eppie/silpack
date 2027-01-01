@@ -7,6 +7,7 @@
 
 #include "core/array.h"
 #include "core/coding/byte_stream.h"
+#include "core/fail.h"
 #include "core/little_endian.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
@@ -57,13 +58,13 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder coder(decoder);
   const auto headerSize = coder.codeEvenly(0, kSizeBits);
   if (headerSize < ImageLayout::kMinHeaderSize || headerSize > size)
-    throw std::runtime_error("invalid MR header size");
+    fail("invalid MR header size");
   Bytes output = decodeBytes(decoder, headerSize);
   const auto layout = readHeader(output);
-  if (!layout || layout->start != headerSize) throw std::runtime_error("invalid MR header");
+  if (!layout || layout->start != headerSize) fail("invalid MR header");
 
   const auto bits = static_cast<int>(coder.codeEvenly(0, kBitsBits));
-  if (bits > 16) throw std::runtime_error("invalid MR pixel depth");
+  if (bits > 16) fail("invalid MR pixel depth");
   Pixels pixels((size - headerSize) / 2);
   codePixels(coder, *layout, pixels, bits);
   output.reserve(size);

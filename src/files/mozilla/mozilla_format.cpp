@@ -10,6 +10,7 @@
 
 #include "core/array.h"
 #include "core/coding/byte_stream.h"
+#include "core/fail.h"
 #include "core/model/context_mixing_predictor.h"
 #include "core/parallel.h"
 #include "core/progress.h"
@@ -105,8 +106,8 @@ Bytes takeOther(const Array<File*>& files) {
 void putOther(ByteView stream, const Array<File*>& files) {
   for (File* file : files) {
     if (file->extension() == "png") {
-      if (stream.empty()) throw std::runtime_error("missing PNG flag");
-      if (stream.front() > 1) throw std::runtime_error("invalid PNG flag");
+      if (stream.empty()) fail("missing PNG flag");
+      if (stream.front() > 1) fail("invalid PNG flag");
       const bool expanded = stream.front() != 0;
       stream = stream.subspan(1);
       if (expanded) {
@@ -115,11 +116,11 @@ void putOther(ByteView stream, const Array<File*>& files) {
       }
     }
     const auto size = file->contents.size();
-    if (size > stream.size()) throw std::runtime_error("truncated Mozilla file");
+    if (size > stream.size()) fail("truncated Mozilla file");
     std::ranges::copy(stream.first(size), file->contents.begin());
     stream = stream.subspan(size);
   }
-  if (!stream.empty()) throw std::runtime_error("extra Mozilla file data");
+  if (!stream.empty()) fail("extra Mozilla file data");
 }
 
 // The manifest tells us where each file ends, and whether to expect code or markup.
@@ -219,7 +220,7 @@ void decodePictures(MozillaPackage& package, ArithmeticDecoder& outlinePart, Ari
       for (GifFrame& frame : picture.frames) coder.code(frame);
       file->contents = packGif(picture);
     }
-    if (!rest.empty()) throw std::runtime_error("extra GIF outlines");
+    if (!rest.empty()) fail("extra GIF outlines");
   });
 }
 
@@ -382,13 +383,13 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
     progress::Stream progress(left);
     ContextMixingPredictor predictor(makeModel<NameModel>, methods);
     const auto read = [&](std::span<std::uint8_t> section) {
-      if (left < section.size()) throw std::runtime_error("missing Mozilla symbol names");
+      if (left < section.size()) fail("missing Mozilla symbol names");
       left -= section.size();
       for (auto& byte : section) byte = order.code(reader, predictor, 0);
       progress.advance(section.size());
     };
     decodeStage(parts[kSymbolPart], [&](SymbolCoder& coder) { objects.codeSymbols(coder, read, completed); });
-    if (left != 0) throw std::runtime_error("extra Mozilla symbol names");
+    if (left != 0) fail("extra Mozilla symbol names");
   };
   pipeline(objectFiles.size(), namesAndSymbols, [&](auto& tables) {
     decodeStage(parts[kCodePart], [&](SymbolCoder& coder) { objects.codeInstructions(coder, tables); });

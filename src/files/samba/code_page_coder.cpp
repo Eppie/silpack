@@ -6,6 +6,7 @@
 #include <span>
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/hash.h"
 #include "core/model/stretch_squash.h"
 
@@ -133,7 +134,7 @@ struct Partition {
     const int groupId = group(entry.code);
     if (groupId < 0) return false;
     const auto g = static_cast<unsigned>(groupId);
-    if (at[g] >= lists[g].size()) throw std::runtime_error("short character partition");
+    if (at[g] >= lists[g].size()) fail("short character partition");
     entry.character = lists[g][at[g]++];
     return true;
   }

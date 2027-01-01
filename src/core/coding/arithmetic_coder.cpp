@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/progress.h"
 
 namespace silpack {
@@ -40,7 +41,7 @@ void ArithmeticEncoder::finish() {
 }
 
 ArithmeticDecoder::ArithmeticDecoder(ByteView input, std::size_t limit) : input_(input), limit_(limit) {
-  if (input.empty() || input.back() == 0) throw std::runtime_error("missing arithmetic terminator");
+  if (input.empty() || input.back() == 0) fail("missing arithmetic terminator");
   for (int i = 0; i < 8; ++i) code_ = (code_ << 8) | nextByte();
 }
 
@@ -65,13 +66,13 @@ std::uint8_t ArithmeticDecoder::nextByte() {
     progress::addCoded(1);
     return input_[position_++];
   }
-  if (position_ - input_.size() >= 7) throw std::runtime_error("truncated arithmetic stream");
+  if (position_ - input_.size() >= 7) fail("truncated arithmetic stream");
   ++position_;
   return 0;
 }
 
 std::size_t ArithmeticDecoder::checkedSize(std::size_t bytes) const {
-  if (bytes > limit_) throw std::runtime_error("decoded size exceeds limit");
+  if (bytes > limit_) fail("decoded size exceeds limit");
   return bytes;
 }
 
@@ -80,7 +81,7 @@ void ArithmeticDecoder::finish() const {
   // exactly the byte from ArithmeticEncoder::finish followed by seven zeros.
   const auto expected = ((low_ >> 56) + 1) << 56;
   if (position_ != input_.size() + 7 || code_ != expected)
-    throw std::runtime_error("invalid arithmetic terminator or trailing data");
+    fail("invalid arithmetic terminator or trailing data");
 }
 
 }  // namespace silpack

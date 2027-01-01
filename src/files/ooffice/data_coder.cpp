@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/hash.h"
 #include "files/ooffice/import_ordinals.h"
 #include "files/ooffice/x86_instruction_state.h"
@@ -38,7 +39,7 @@ const PeImage& DataCoder::codeHeader(const PeImage* parsed) {
   codeBytes(0, PeImage::kHeaderSize);
   if (parsed) return layout_ = *parsed;
   const auto decoded = PeImage::parse(outline_, outline_.size());
-  if (!decoded) throw std::runtime_error("invalid PE header");
+  if (!decoded) fail("invalid PE header");
   return layout_ = *decoded;
 }
 
@@ -153,7 +154,7 @@ void DataCoder::codePointer(std::uint32_t position) {
   std::uint32_t address = 0;
   if (isFunction) {
     const std::uint32_t number = codeFunction(position, static_cast<std::uint32_t>(found - places_.begin()));
-    if (number >= places_.size()) throw std::runtime_error("invalid PE function pointer");
+    if (number >= places_.size()) fail("invalid PE function pointer");
     address = places_[number].address;
   } else {
     address = codeAddress(position, old);

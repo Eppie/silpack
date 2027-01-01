@@ -235,6 +235,9 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND
    (CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" OR
     (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")))
   include(cmake/Compact.cmake)
+  if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+    add_subdirectory(cmake/small small EXCLUDE_FROM_ALL)
+  endif()
 endif()
 
 enable_testing()

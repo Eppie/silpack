@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/hash.h"
 
 namespace silpack::ooffice {
@@ -179,7 +180,7 @@ std::uint32_t CallCoder::codeReference(std::uint32_t reference, Manner manner) {
 CallCoder::Id CallCoder::codeChoice(FieldModel& model, CandidateScorer& scorer, const Array<Id>& ids, Id id,
                                     uint64_t kind, std::uint32_t& last) {
   // Count from the end, where most are.
-  if (ids.empty()) throw std::runtime_error("missing PE function candidates");
+  if (ids.empty()) fail("missing PE function candidates");
   const auto size = static_cast<std::uint32_t>(ids.size());
   const auto place = static_cast<std::uint32_t>(std::find(ids.begin(), ids.end(), id) - ids.begin());
   const std::uint32_t rank = size - 1 - std::min(place, size - 1), lastRank = size - std::min(last, size);
@@ -192,7 +193,7 @@ CallCoder::Id CallCoder::codeChoice(FieldModel& model, CandidateScorer& scorer, 
                                         .guesses = {},
                                         .sets = {static_cast<std::size_t>(i)}});
   }
-  if (result >= size) throw std::runtime_error("invalid PE function rank");
+  if (result >= size) fail("invalid PE function rank");
   last = size - 1 - result;
   return ids[last];
 }

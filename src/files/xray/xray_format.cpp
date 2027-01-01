@@ -6,6 +6,7 @@
 #include <span>
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/little_endian.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
@@ -73,12 +74,12 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
-  if (!validSize(size)) throw std::runtime_error("invalid X-ray image size");
+  if (!validSize(size)) fail("invalid X-ray image size");
   SymbolDecoder symbols(decoder);
   Bytes output(kHeaderSize);
   codeHeader(symbols, output);
   const auto width = imageWidth(output, size);
-  if (!width) throw std::runtime_error("invalid X-ray header or image size");
+  if (!width) fail("invalid X-ray header or image size");
   output.reserve(size);
   ImageCoder image(symbols, *width);
   progress::Stream progress(size - kHeaderSize);

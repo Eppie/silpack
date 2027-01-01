@@ -4,13 +4,14 @@
 #include <functional>
 #include <limits>
 
+#include "core/fail.h"
 #include "core/memory.h"
 
 namespace silpack::detail {
 namespace {
 
 std::size_t bytesFor(std::size_t count, std::size_t itemSize) {
-  if (count > std::numeric_limits<std::ptrdiff_t>::max() / itemSize) throw std::length_error("array");
+  if (count > std::numeric_limits<std::ptrdiff_t>::max() / itemSize) fail<std::length_error>("array");
   return count * itemSize;
 }
 
@@ -21,11 +22,11 @@ void* RawArray::newItems(std::size_t bytes, std::size_t alignment) {
   // also divides the size in bytes, as required by aligned_alloc.
   if (alignment > 128) {
     if (void* items = std::aligned_alloc(alignment, bytes)) return items;
-    throw std::bad_alloc();
+    fail<std::bad_alloc>();
   }
   if (alignment) return allocateAligned(bytes);
   void* const items = std::malloc(bytes);
-  if (!items) throw std::bad_alloc();
+  if (!items) fail<std::bad_alloc>();
   return items;
 }
 
@@ -38,7 +39,7 @@ void RawArray::grow(std::size_t room, std::size_t itemSize, std::size_t alignmen
     items_ = items;
   } else {
     void* const items = std::realloc(items_, bytes);
-    if (!items) throw std::bad_alloc();
+    if (!items) fail<std::bad_alloc>();
     items_ = items;
   }
   room_ = room;
@@ -49,7 +50,7 @@ void RawArray::resizeBytes(std::size_t size, std::size_t itemSize, std::size_t a
     if (!items_ && !alignment) {  // The system may know of memory that is all zeros already.
       bytesFor(size, itemSize);
       items_ = std::calloc(size, itemSize);
-      if (!items_) throw std::bad_alloc();
+      if (!items_) fail<std::bad_alloc>();
       room_ = size;
     } else {
       if (size > room_) grow(size_ == 0 ? size : roomFor(size - size_), itemSize, alignment);
@@ -97,14 +98,18 @@ void RawArray::growWith(std::size_t room, std::size_t itemSize, std::size_t alig
                         void (*move)(void*, void*), Destroy destroy) {
   auto* const items = static_cast<std::byte*>(newItems(bytesFor(room, itemSize), alignment));
   std::size_t done = 0;
+#if defined(__cpp_exceptions)
   try {
+#endif
     for (; done < size_; ++done)
       move(items + done * itemSize, static_cast<std::byte*>(items_) + done * itemSize);
+#if defined(__cpp_exceptions)
   } catch (...) {
     while (done) destroy(items + --done * itemSize);
     freeItems(items);
     throw;
   }
+#endif
   destroyWith(0, itemSize, destroy);
   freeItems(items_);
   items_ = items;

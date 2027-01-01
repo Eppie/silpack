@@ -118,17 +118,25 @@ void EnglishModel::next(std::uint8_t byte) {
   words_.next(true, byte);
   english_.next(byte);
   // Both word readers validate item numbers. Propagate errors on the caller's thread.
+#if defined(__cpp_exceptions)
   std::exception_ptr failure;
+#endif
   extraAssistant_.together(
       [&] {
+#if defined(__cpp_exceptions)
         try {
+#endif
           extra_.next(byte);
+#if defined(__cpp_exceptions)
         } catch (...) {
           failure = std::current_exception();
         }
+#endif
       },
       [&] { assistant_.together([&] { bytes_.next(byte); }, [&] { wordForecast_.next(byte); }); });
+#if defined(__cpp_exceptions)
   if (failure) std::rethrow_exception(failure);
+#endif
   if (active_) recall_.update(byte);
   // At the start of a word, adjust the class forecast with actual continuations.
   active_ = byte == ' ' || byte == kCapital;

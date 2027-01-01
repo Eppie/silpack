@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "core/fail.h"
 #include "core/gif/gif.h"
 
 namespace silpack::mozilla {
@@ -161,7 +162,7 @@ Gif readOutline(ByteView& outlines) {
   walkOutline(reader, [&](GifFrame frame, int, const Habits&, ByteView) {
     result.frames.push_back(std::move(frame));
   });
-  if (!reader.ended()) throw std::runtime_error("invalid Mozilla GIF outline");
+  if (!reader.ended()) fail("invalid Mozilla GIF outline");
   const auto prefix = outlines.first(outlines.size() - reader.rest().size());
   result.outline.assign(prefix.begin(), prefix.end());
   outlines = reader.rest();
@@ -174,7 +175,7 @@ Bytes packGif(const Gif& image) {
   auto next = image.frames.begin();
   walkOutline(reader, [&](const GifFrame& frame, int bits, const Habits& habits, ByteView sizes) {
     if (next == image.frames.end() || next->colorIndices.size() != frame.width * frame.height)
-      throw std::runtime_error("missing Mozilla GIF pixels");
+      fail("missing Mozilla GIF pixels");
     Bytes pixels;
     for (const std::size_t row : rowOrder(frame)) {
       const auto start = next->colorIndices.begin() + static_cast<std::ptrdiff_t>(row * frame.width);

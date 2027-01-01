@@ -69,15 +69,15 @@ class DialogueCorrection {
     if (!correction_.begin(base, !skip)) return base;
     const float sign = correction_.sign();
     const unsigned strength = correction_.confidence();
-    const auto add = [&](unsigned key, float scale) { correction_.add(hash(key) & (kSize - 1), scale); };
     for (unsigned i = 0; i < kCues; ++i) {
       const unsigned key = keys_[i] * 997u;
-      add(key + partial_, 1);
+      const auto slot = hash(key + partial_) & (kSize - 1);
+      correction_.add(slot, 1);
       add(key + 256 + strength, sign);
       // Near a word start, ask how often each branch has occurred in
       // this setting, and whether the last instance was recent.
       if (role_ != 7 && role_ != 8 && role_ != 0) continue;
-      auto& row = counts_[hash(key + partial_) & (kSize - 1)];
+      auto& row = counts_[slot];
       seen_[rows_++] = &row;
       if (!row.total) continue;
       const unsigned level = std::min<unsigned>(15, static_cast<unsigned>(std::bit_width(row.total)));
@@ -175,6 +175,7 @@ class DialogueCorrection {
   }
 
  private:
+  [[gnu::always_inline]] void add(unsigned key, float scale) { correction_.add(hash(key) & (kSize - 1), scale); }
   enum Where : unsigned { kText, kNumber, kLow, kSpelling, kAfterSingle, kEscaped };
   Where where_ = kText;
   unsigned recent_ = 0, classes_ = 0, gap_ = 0, lastGap_ = 0, capitals_ = 0;
@@ -192,7 +193,7 @@ class DialogueCorrection {
   std::array<Counts*, kCues> seen_{};
   std::array<unsigned, kCues> keys_{};
   unsigned rows_ = 0, partial_ = 1, time_ = 0, role_ = 0;
-  static unsigned hash(unsigned v) {
+  [[gnu::always_inline]] static unsigned hash(unsigned v) {
     v ^= v >> 16;
     v *= 0x7feb352du;
     v ^= v >> 15;

@@ -4,6 +4,7 @@
 #include <bit>
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/little_endian.h"
 
 namespace silpack::gif {
@@ -153,7 +154,7 @@ class LzwDictionary {
 template <typename Choose, typename Emit>
 void encode(ByteView pixels, int bits, std::uint32_t limit, Choose choose, Emit emit) {
   const LzwCodes codes(bits);
-  if (limit < codes.firstNew || limit > kMaxCodes) throw std::invalid_argument("invalid GIF code limit");
+  if (limit < codes.firstNew || limit > kMaxCodes) fail<std::invalid_argument>("invalid GIF code limit");
   LzwDictionary longer(pixels.size());
   std::uint32_t next = codes.firstNew;
   emit(codes.clear, bits + 1);

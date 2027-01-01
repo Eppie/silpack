@@ -311,8 +311,8 @@ void ContextMixingPredictor::predict() {
     const float mappedProbability = apms_[i].predict(blend, apmIndexFor(i));
     opinions_[i + 1] = stretch(std::clamp(mappedProbability, kMinProbability, 1.0f - kMinProbability));
   }
-  p_ =
-      std::clamp(squash(lastMixer_.mix(opinions_, at_.partialByte)), kMinProbability, 1.0f - kMinProbability);
+  lastMixer_.mix(opinions_, at_.partialByte);
+  p_ = std::clamp(lastMixer_.probability(), kMinProbability, 1.0f - kMinProbability);
   if (calibration_) {
     const auto n = contextPredictors_.size() * ContextPredictor::kInputs;
     calibration_->begin(p_, at_.partialByte, knownLengths(), longestMatch(), std::span(inputs_).first(n),

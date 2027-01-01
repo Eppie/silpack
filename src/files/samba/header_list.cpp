@@ -8,6 +8,7 @@
 #include <string>
 #include <string_view>
 
+#include "core/fail.h"
 #include "core/hash.h"
 #include "core/input/tar.h"
 
@@ -34,12 +35,12 @@ std::uint64_t readOctal(ByteView header, Field field) {
 void writeOctal(std::span<std::uint8_t> header, Field field, std::uint64_t number) {
   for (std::size_t i = field.digits; i-- > 0; number /= 8)
     header[field.start + i] = static_cast<std::uint8_t>('0' + number % 8);
-  if (number != 0) throw std::runtime_error("Samba tar number does not fit its field");
+  if (number != 0) fail("Samba tar number does not fit its field");
 }
 
 std::string_view takeName(std::string_view& names) {
   const auto end = names.find('\n');
-  if (end == std::string_view::npos || end == 0) throw std::runtime_error("missing Samba file name");
+  if (end == std::string_view::npos || end == 0) fail("missing Samba file name");
   const auto name = names.substr(0, end);
   names.remove_prefix(end + 1);
   return name;
@@ -54,15 +55,21 @@ std::string_view folderOf(std::string_view path) {
 }  // namespace
 
 HeaderList splitHeaders(ByteView headers) {
-  if (headers.size() % kTarBlock != 0) throw std::runtime_error("incomplete Samba tar header");
+  if (headers.size() % kTarBlock != 0) fail("incomplete Samba tar header");
   HeaderList list;
   list.first.assign(headers.begin(),
                     headers.begin() + static_cast<std::ptrdiff_t>(std::min(headers.size(), kTarBlock)));
   std::string_view folder;
   for (; headers.size() >= kTarBlock; headers = headers.subspan(kTarBlock)) {
     const auto name = tarNameField(headers);
+    const auto oldFolderSize = folder.size();
     for (; !name.starts_with(folder); folder = folderOf(folder)) list.names.push_back('<');
     const std::string_view rest = name.substr(folder.size());
+    // The archive probe compares the reconstructed headers. A line break,
+    // an initial folder code or a blank line has no literal representation.
+    if (rest.find('\n') != std::string_view::npos || rest.starts_with('<') ||
+        (rest.empty() && folder.size() == oldFolderSize))
+      return {};
     list.names.insert(list.names.end(), rest.begin(), rest.end());
     list.names.push_back('\n');
     if (name.ends_with('/')) folder = name;
@@ -73,20 +80,20 @@ HeaderList splitHeaders(ByteView headers) {
 
 Bytes joinHeaders(const HeaderList& list) {
   if (!list.first.empty() && list.first.size() != kTarBlock)
-    throw std::runtime_error("invalid Samba header template");
+    fail("invalid Samba header template");
   Bytes headers;
   std::string folder;
   std::string_view names = asText(list.names);
   for (const HeaderList::Numbers& numbers : list.numbers) {
     auto rest = takeName(names);
     while (rest.starts_with('<')) {
-      if (folder.empty()) throw std::runtime_error("invalid Samba folder reference");
+      if (folder.empty()) fail("invalid Samba folder reference");
       folder.resize(folderOf(folder).size());
       rest.remove_prefix(1);
     }
     if ((folder.empty() && rest.empty()) || rest.size() > kTarNameLength - folder.size() ||
         rest.find('\0') != std::string_view::npos)
-      throw std::runtime_error("invalid Samba file name");
+      fail("invalid Samba file name");
     const std::string name = folder + std::string(rest);
     const bool isFolder = name.ends_with('/');
     if (isFolder) folder = name;
@@ -104,7 +111,7 @@ Bytes joinHeaders(const HeaderList& list) {
     header[kChecksum.start + kChecksum.digits] = 0;
     headers.insert(headers.end(), header.begin(), header.end());
   }
-  if (!names.empty()) throw std::runtime_error("extra Samba file names");
+  if (!names.empty()) fail("extra Samba file names");
   return headers;
 }
 
@@ -148,13 +155,13 @@ void codeNumbers(SymbolCoder& coder, HeaderList& list) {
     if (kind == kSame) numbers.time = last.time;
     if (kind == kLater) {
       const auto delta = times.code(coder, static_cast<std::int64_t>(numbers.time - latest), 1);
-      if (delta < 1 || delta >= 16) throw std::runtime_error("invalid Samba timestamp increment");
+      if (delta < 1 || delta >= 16) fail("invalid Samba timestamp increment");
       numbers.time = latest + static_cast<std::uint64_t>(delta);
     }
     if (kind == kEarlierOne) {
       const auto place = times.code(coder, found - earlier.begin(), 2);
       if (place < 0 || static_cast<std::uint64_t>(place) >= earlier.size())
-        throw std::runtime_error("invalid Samba timestamp reference");
+        fail("invalid Samba timestamp reference");
       numbers.time = earlier[static_cast<std::size_t>(place)];
       earlier.erase(earlier.begin() + static_cast<std::ptrdiff_t>(place));
     }
@@ -163,12 +170,12 @@ void codeNumbers(SymbolCoder& coder, HeaderList& list) {
       numbers.time = latest - static_cast<std::uint64_t>(delta);
     }
     if (numbers.time >= (std::uint64_t{1} << (3 * kTime.digits)))
-      throw std::runtime_error("invalid Samba timestamp");
+      fail("invalid Samba timestamp");
     if (kind != kSame) earlier.insert(earlier.begin(), numbers.time);
     latest = std::max(latest, numbers.time);
     last = numbers;
   }
-  if (!names.empty()) throw std::runtime_error("extra Samba file names");
+  if (!names.empty()) fail("extra Samba file names");
 }
 
 }  // namespace silpack::samba

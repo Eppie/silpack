@@ -193,7 +193,8 @@ void FieldModel::predict() {
     opinions_[i + 1] = stretch(
         std::clamp(apms_[i].predict(blend, apmIndices[i]), kMinApmProbability, 1.0f - kMinApmProbability));
   }
-  p_ = std::clamp(squash(lastMixer_.mix(opinions_, partial_)), kMinProbability, 1.0f - kMinProbability);
+  lastMixer_.mix(opinions_, partial_);
+  p_ = std::clamp(lastMixer_.probability(), kMinProbability, 1.0f - kMinProbability);
   if (calibration_) {
     const auto n = contexts_.size() * ContextPredictor::kInputs;
     calibration_->begin(p_, partial_, sets_[sets_.size() - 2], sets_.back(), std::span(inputs_).first(n),
@@ -212,8 +213,9 @@ void FieldModel::predict() {
       for (std::size_t i = 0; i < features; ++i) agreement += scorer[2 * i];
       const float odds = scorer[features * 2];
       const float uncertainty = 1 / (1 + std::abs(agreement));
-      calibration_->consider(odds, uncertainty, squash(std::abs(odds)));
-      calibration_->consider(agreement * 0.1f, uncertainty, squash(std::abs(odds)));
+      const float confidence = squash(std::abs(odds));
+      calibration_->consider(odds, uncertainty, confidence);
+      calibration_->consider(agreement * 0.1f, uncertainty, confidence);
     }
     p_ = std::clamp(calibration_->prediction(), kMinProbability, 1.0f - kMinProbability);
   }

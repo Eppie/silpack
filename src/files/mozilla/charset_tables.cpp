@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "core/fail.h"
 #include "core/hash.h"
 #include "core/little_endian.h"
 #include "core/symbols/context_mixing_symbol_model.h"
@@ -550,10 +551,10 @@ struct CharsetCoder::Models {
     }
     if (!coder.codeEvenly(matches, 1)) return false;
     selected = coder.codeEvenly(selected, 4);
-    if (selected / 2 >= available) throw std::runtime_error("invalid inverse table reference");
+    if (selected / 2 >= available) fail("invalid inverse table reference");
     const auto& back = inverseOf(selected / 2);
     auto restored = inverseTable(back, (selected & 1) != 0);
-    if (restored.ranges.size() != table.ranges.size()) throw std::runtime_error("invalid inverse table size");
+    if (restored.ranges.size() != table.ranges.size()) fail("invalid inverse table size");
     restored.hasExtraWord = table.hasExtraWord;
     table = std::move(restored);
     auto relation = std::make_unique<Relation>();
@@ -601,7 +602,7 @@ struct CharsetCoder::Models {
             coder.code(gaps, std::min(255u, value - next),
                        {0, next & 255u, last, hashOf({last, older}), next >> 8, hashOf({next & 15u, last})});
         const auto restored = gap == 255 ? coder.codeEvenly(value, 16) : next + gap;
-        if (restored < next || restored >= kCharacters) throw std::runtime_error("invalid rising map");
+        if (restored < next || restored >= kCharacters) fail("invalid rising map");
         point[axis] = static_cast<uint16_t>(restored);
         next = restored + 1;
         older = last;
@@ -611,7 +612,7 @@ struct CharsetCoder::Models {
     auto relation = std::make_unique<Relation>();
     for (const auto& p : points) relation->add(p[0], p[1]);
     auto restored = inverseTable(relation->forward, false);
-    if (restored.ranges.size() != table.ranges.size()) throw std::runtime_error("invalid rising map size");
+    if (restored.ranges.size() != table.ranges.size()) fail("invalid rising map size");
     restored.hasExtraWord = table.hasExtraWord;
     table = std::move(restored);
     remember(std::move(relation));

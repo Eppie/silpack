@@ -10,6 +10,7 @@
 #include <utility>
 
 #include "core/array.h"
+#include "core/fail.h"
 #include "core/hash.h"
 
 namespace silpack {
@@ -152,7 +153,7 @@ class HashMap : public detail::HashTable<Key, std::pair<const Key, Value>, detai
   Value& operator[](const Key& key) { return try_emplace(key).first->second; }
   Value& at(const Key& key) {
     Item* const item = this->find(key);
-    if (!item) throw std::out_of_range("map");
+    if (!item) fail<std::out_of_range>("map");
     return item->second;
   }
   const Value& at(const Key& key) const { return const_cast<HashMap*>(this)->at(key); }

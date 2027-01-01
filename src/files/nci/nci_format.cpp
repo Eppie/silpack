@@ -6,6 +6,7 @@
 #include <string_view>
 #include <utility>
 
+#include "core/fail.h"
 #include "core/progress.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
@@ -44,7 +45,7 @@ class MoleculeRecordCoder {
     auto record = writeRecord(molecule);
     if (record.size() > remaining) {
       if (record.size() - remaining != 1 || record.back() != '\n')
-        throw std::runtime_error("NCI molecule exceeds output size");
+        fail("NCI molecule exceeds output size");
       record.pop_back();
     }
     return record;
@@ -53,7 +54,7 @@ class MoleculeRecordCoder {
  private:
   std::string codeOther(std::string text, std::size_t remaining) {
     const auto length = size_.codeBounded(coder_, text.size(), remaining);
-    if (length == 0) throw std::runtime_error("empty NCI record");
+    if (length == 0) fail("empty NCI record");
     text.resize(length);
     std::uint64_t last = 0;
     for (char& c : text) {

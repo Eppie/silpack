@@ -35,7 +35,7 @@ class SparseBitCorrection {
   float sign() const { return logOdds_ > 0 ? 1.f : -1.f; }
   unsigned confidence() const { return std::min(7u, static_cast<unsigned>(std::abs(logOdds_))); }
 
-  void add(unsigned slot, float scale) {
+  [[gnu::always_inline]] void add(unsigned slot, float scale) {
     assert(slot < weights_.size() && active_ < MaxTerms);
     terms_[active_++] = {slot, scale};
     adjustment_ += weights_[slot].value * scale;

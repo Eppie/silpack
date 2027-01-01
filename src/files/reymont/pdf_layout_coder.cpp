@@ -5,6 +5,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "core/fail.h"
 #include "core/hash.h"
 #include "files/reymont/pdf_writer.h"
 
@@ -33,7 +34,7 @@ void PdfLayoutCoder::code(Array<TextBlock>& blocks) {
   count = coder_.codeEvenly(static_cast<std::uint32_t>(count), 32);
   // Each block has at least one line, and each line contributes text.
   if (!count || count > text_.size() || count > coder_.limit() / sizeof(TextBlock))
-    throw std::runtime_error("invalid Reymont block count");
+    fail("invalid Reymont block count");
   blocks.resize(count);
   auto linesLeft = std::min(text_.size(), coder_.limit() / sizeof(TextBlock::Line));
   std::size_t position = 0;
@@ -41,7 +42,7 @@ void PdfLayoutCoder::code(Array<TextBlock>& blocks) {
     if (!block.lines.empty()) position = block.lines[0].begin;
     const auto lineCount =
         numbers_.codeBounded(coder_, block.lines.size(), linesLeft, hashOf({lastLineCount_, 1}), 1);
-    if (!lineCount) throw std::runtime_error("empty Reymont text block");
+    if (!lineCount) fail("empty Reymont text block");
     linesLeft -= lineCount;
     lastLineCount_ = lineCount;
     block.lines.resize(lineCount);
@@ -77,9 +78,9 @@ void PdfLayoutCoder::codeBlock(TextBlock& block) {
       mover.next(isIndented);
     }
     const Length width = widthOfLine(isIndented);
-    if (line.begin >= text_.size()) throw std::runtime_error("missing Reymont line");
+    if (line.begin >= text_.size()) fail("missing Reymont line");
     codeEnd(line, width);
-    if (line.end <= line.begin) throw std::runtime_error("empty Reymont line");
+    if (line.end <= line.begin) fail("empty Reymont line");
     codeSkips(line, width, mover.leadX());
   }
 }

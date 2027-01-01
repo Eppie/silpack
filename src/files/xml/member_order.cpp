@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <string_view>
 
+#include "core/fail.h"
 #include "core/input/tar.h"
 #include "files/xml/tpc_data.h"
 #include "files/xml/xml_state.h"
@@ -55,7 +56,7 @@ std::optional<Bytes> reorderMembers(ByteView tar) {
 
 Bytes restoreMemberOrder(ByteView tar) {
   const auto archive = parseTar(tar);
-  if (!archive || !hasOrder(*archive, kCodedOrder)) throw std::runtime_error("unexpected XML tar members");
+  if (!archive || !hasOrder(*archive, kCodedOrder)) fail("unexpected XML tar members");
   return rebuildInOrder(*archive, kOriginalOrder);
 }
 
@@ -292,9 +293,9 @@ std::size_t compactPlayers(Bytes& tar) {
 void expandPlayers(Bytes& tar, std::size_t blocks) {
   if (!blocks) return;
   const auto archive = parseTar(tar);
-  const std::runtime_error invalid("invalid XML player projection");
+  constexpr auto invalid = "invalid XML player projection";
   if (!archive || !hasOrder(*archive, kCodedOrder) || blocks > (tar.max_size() - tar.size()) / kTarBlock)
-    throw invalid;
+    fail(invalid);
   const auto& members = archive->members;
   const auto& second = *std::ranges::find(members, "stats2.xml", &TarMember::name);
   auto source = content(*std::ranges::find(members, "stats1.xml", &TarMember::name));
@@ -302,21 +303,21 @@ void expandPlayers(Bytes& tar, std::size_t blocks) {
   const auto shorter = text.size();
   const auto size = shorter + blocks * kTarBlock;
   while (text.ends_with('\0')) text.remove_suffix(1);
-  if (shorter - text.size() >= kTarBlock) throw invalid;
+  if (shorter - text.size() >= kTarBlock) fail(invalid);
   const auto order = playerFields(text.substr(0, text.find(kProjected)));
-  if (order.empty()) throw invalid;
+  if (order.empty()) fail(invalid);
   std::string expanded;
   while (true) {
     const auto start = text.find(kProjected);
     if (start == text.npos) break;
     const auto player = projectNext(source, order);
-    if (player.empty() || start + player.size() > size - expanded.size()) throw invalid;
+    if (player.empty() || start + player.size() > size - expanded.size()) fail(invalid);
     expanded.append(text.substr(0, start)).append(player);
     text.remove_prefix(start + 1);
   }
-  if (text.size() != size - expanded.size()) throw invalid;
+  if (text.size() != size - expanded.size()) fail(invalid);
   expanded.append(text);
-  if (!replaceContent(tar, second, expanded)) throw invalid;
+  if (!replaceContent(tar, second, expanded)) fail(invalid);
 }
 
 unsigned compactLeaves(Bytes& tar) {
@@ -339,22 +340,22 @@ unsigned compactLeaves(Bytes& tar) {
 }
 
 void expandLeaves(Bytes& tar, unsigned mask, std::size_t limit) {
-  const std::runtime_error invalid("invalid XML empty element encoding");
+  constexpr auto invalid = "invalid XML empty element encoding";
   for (std::size_t i = 0; i < kShortened.size(); ++i) {
     if (!(mask & (1u << i))) continue;
     const auto archive = parseTar(tar);
-    if (!archive || !hasOrder(*archive, kCodedOrder)) throw invalid;
+    if (!archive || !hasOrder(*archive, kCodedOrder)) fail(invalid);
     const auto& member = *std::ranges::find(archive->members, kShortened[i], &TarMember::name);
     const auto rewrite = memberRewrite(kShortened[i]);
     auto text = content(member);
     const auto shorter = text.size();
     while (text.ends_with('\0')) text.remove_suffix(1);
-    if (shorter - text.size() >= kTarBlock) throw invalid;
-    if (tar.size() > limit) throw invalid;
+    if (shorter - text.size() >= kTarBlock) fail(invalid);
+    if (tar.size() > limit) fail(invalid);
     const auto expanded = rewrite(text, true, limit - tar.size() + shorter);
     if (expanded.size() <= shorter || (expanded.size() - shorter) % kTarBlock ||
         !replaceContent(tar, member, expanded))
-      throw invalid;
+      fail(invalid);
   }
 }
 

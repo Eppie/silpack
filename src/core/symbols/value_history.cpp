@@ -6,6 +6,7 @@
 #include <cmath>
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/model/activation.h"
 #include "core/model/stretch_squash.h"
 
@@ -46,7 +47,7 @@ void ValueHistory::begin(std::span<const std::uint64_t> clues, std::span<const f
   std::array<std::uint32_t, 256> support{}, confidence{};
   if (memory_.empty()) {
     const auto weightCount = votes + 2 * scale + kBins;
-    if (weightCount > UINT32_MAX) throw std::length_error("too many field clues");
+    if (weightCount > UINT32_MAX) fail<std::length_error>("too many field clues");
     memory_.resize(kSlots);
     weights_.resize(weightCount);
     probabilities_.resize(forecast.size());

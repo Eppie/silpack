@@ -169,7 +169,8 @@ void ContextMixingSymbolModel::predict() {
     const float mappedProbability = apms_[i].predict(blend, apmIndex(i));
     opinions_[i + 1] = stretch(std::clamp(mappedProbability, kMinProbability, 1.0f - kMinProbability));
   }
-  p_ = std::clamp(squash(lastMixer_.mix(opinions_, partial_)), kMinProbability, 1.0f - kMinProbability);
+  lastMixer_.mix(opinions_, partial_);
+  p_ = std::clamp(lastMixer_.probability(), kMinProbability, 1.0f - kMinProbability);
 }
 
 std::size_t ContextMixingSymbolModel::setOf(std::size_t mixer) const {

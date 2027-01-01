@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/hash.h"
 
 namespace silpack::samba {
@@ -24,12 +25,12 @@ void FrameCoder::code(Bytes& frame) {
   constexpr std::size_t kFlags = 10;
   frame.resize(sizes_.codeBounded(coder_, frame.size(), coder_.limit()));
   const std::span<std::uint8_t> bytes(frame);
-  if (bytes.size() < kStart) throw std::runtime_error("short Samba GIF header");
+  if (bytes.size() < kStart) fail("short Samba GIF header");
   codeBytes(bytes.first(kStart), 0);
   const std::size_t colors = bytes[kFlags] & 0x80 ? std::size_t{2} << (bytes[kFlags] & 7) : 0;
   const std::span<std::uint8_t> rest = bytes.subspan(kStart);
   const std::size_t palette = colors * 3;
-  if (palette > rest.size()) throw std::runtime_error("short Samba GIF palette");
+  if (palette > rest.size()) fail("short Samba GIF palette");
   codePalette(rest.first(palette));
   codeBytes(rest.subspan(palette), 1);
 }

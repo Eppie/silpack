@@ -97,8 +97,8 @@ void CdfSymbolModel::predict() {
   results_[2] = mixers_[2].mix(inputs_, set2_ * bits + position);
   const float blend = lastMixer_.mix(results_, position);
   const float mappedProbability = apm_.predict(blend, set1_ * bits + position);
-  p_ = std::clamp(squash(blend) * (1.0f - kApmWeight) + mappedProbability * kApmWeight, kMinProbability,
-                  1.0f - kMinProbability);
+  p_ = std::clamp(lastMixer_.probability() * (1.0f - kApmWeight) + mappedProbability * kApmWeight,
+                  kMinProbability, 1.0f - kMinProbability);
 }
 
 void CdfSymbolModel::update(int bit) {

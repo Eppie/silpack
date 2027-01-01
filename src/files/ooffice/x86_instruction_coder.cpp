@@ -4,6 +4,7 @@
 #include <array>
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/hash.h"
 
 namespace silpack::ooffice {
@@ -516,7 +517,7 @@ void X86InstructionCoder::codeTable(const Table& table) {
   } else {
     const std::uint32_t size = tableCoder_.codeSize(measureTable(), table.expectedSize);
     if (size == 0) return;
-    if (size > (section_.rawDataEnd - position_) / 4) throw std::runtime_error("invalid PE jump table size");
+    if (size > (section_.rawDataEnd - position_) / 4) fail("invalid PE jump table size");
     list(Kind::kTable);
     if (coder_.isDryRun()) listing_.tables[position_] = {size, isAtEnd};
     for (std::uint32_t i = 0; i < size; ++i, position_ += 4) {

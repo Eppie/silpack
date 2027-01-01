@@ -37,8 +37,8 @@ void SplitModel::begin(const Situation& at) {
   results_[2] = mixers_[2].mix(inputs_, at.node * kBrightnessLevels + at.brightness);
   const float blend = lastMixer_.mix(results_, at.node);
   const float mappedProbability = apm_.predict(blend, at.node * kErrorLevels + at.errorLevel);
-  p_ = std::clamp(squash(blend) * (1.0f - kApmWeight) + mappedProbability * kApmWeight, kMinProbability,
-                  1.0f - kMinProbability);
+  p_ = std::clamp(lastMixer_.probability() * (1.0f - kApmWeight) + mappedProbability * kApmWeight,
+                  kMinProbability, 1.0f - kMinProbability);
 }
 
 void SplitModel::update(int bit) {

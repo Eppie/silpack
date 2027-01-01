@@ -11,6 +11,7 @@
 #include <vector>
 
 #include "core/bytes.h"
+#include "core/fail.h"
 #include "core/little_endian.h"
 #include "files/mozilla/ecoff_layout.h"
 
@@ -90,11 +91,11 @@ inline void pack(Bytes& data) {
 }
 
 inline void restore(Bytes& data) {
-  if (data.empty()) throw std::runtime_error("missing glyph table count");
+  if (data.empty()) fail("missing glyph table count");
   const std::size_t count = data.back();
   data.pop_back();
   if (!count) return;
-  if (data.size() < count * kDescriptor) throw std::runtime_error("missing glyph table offsets");
+  if (data.size() < count * kDescriptor) fail("missing glyph table offsets");
   const auto end = data.size() - count * kDescriptor;
   std::size_t next = 0;
   Bytes out;
@@ -102,7 +103,7 @@ inline void restore(Bytes& data) {
     const auto p = readLittleEndian(data, pos, 4);
     const auto n = readLittleEndian(data, pos + 4, 2);
     if (p < next || n < kMinRows || n > kMaxRows || p + n * kPacked > end)
-      throw std::runtime_error("invalid glyph table extent");
+      fail("invalid glyph table extent");
     out.insert(out.end(), data.data() + next, data.data() + p);
     auto expanded = expand(ByteView(data).subspan(p, n * kPacked), n);
     out.insert(out.end(), expanded.begin(), expanded.end());

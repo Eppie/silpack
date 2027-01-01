@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "core/coding/byte_stream.h"
+#include "core/fail.h"
 #include "core/progress.h"
 
 // Compressed layout: one integer, then the arithmetic-coded payload. The lower 4 bits of the
@@ -29,19 +30,19 @@ std::uint64_t readInteger(ByteView& input) {
     const std::uint8_t byte = input.front();
     input = input.subspan(1);
     if ((shift == 63 && byte > 1) || (shift != 0 && byte == 0))
-      throw std::runtime_error("invalid archive size header");
+      fail("invalid archive size header");
     value |= std::uint64_t{byte & 0x7Fu} << shift;
     if (byte < 0x80) return value;
   }
-  throw std::runtime_error("not a compressed file");
+  fail("not a compressed file");
 }
 
 }  // namespace
 
 Bytes compress(ByteView input, FormatList formats) {
-  if (formats.size() >= (1u << kFormatBits)) throw std::invalid_argument("too many file formats");
+  if (formats.size() >= (1u << kFormatBits)) fail<std::invalid_argument>("too many file formats");
   if (input.size() > (std::numeric_limits<std::uint64_t>::max() >> kFormatBits))
-    throw std::length_error("file size does not fit the archive header");
+    fail<std::length_error>("file size does not fit the archive header");
   progress::begin(input.size());
   // Reserve the format bits in the first byte. The ID is known only after
   // a format accepts the input. Filling it in never changes the header length.
@@ -62,15 +63,15 @@ Bytes compress(ByteView input, FormatList formats) {
 Bytes decompress(ByteView input, FormatList formats, std::size_t limit) {
   const std::uint64_t header = readInteger(input);
   const std::size_t number = header % (1 << kFormatBits);
-  if (number > formats.size()) throw std::runtime_error("unknown file format");
+  if (number > formats.size()) fail("unknown file format");
 
-  if ((header >> kFormatBits) > limit) throw std::runtime_error("declared output size exceeds limit");
+  if ((header >> kFormatBits) > limit) fail("declared output size exceeds limit");
   const auto size = static_cast<std::size_t>(header >> kFormatBits);
   progress::begin(size);
   ArithmeticDecoder decoder(input, limit);
   auto result = number == 0 ? decodeBytes(decoder, size) : formats[number - 1].decode(decoder, size);
   decoder.finish();
-  if (result.size() != size) throw std::runtime_error("decoded size differs from archive header");
+  if (result.size() != size) fail("decoded size differs from archive header");
   return result;
 }
 

@@ -12,6 +12,7 @@
 
 #include "core/array.h"
 #include "core/coding/byte_stream.h"
+#include "core/fail.h"
 #include "core/input/tar.h"
 #include "core/parallel.h"
 #include "core/progress.h"
@@ -86,7 +87,7 @@ class SizeCoder {
   template <typename Number>
   void code(Number& size, std::uint64_t context1, std::uint64_t context2 = 0) {
     const auto result = model_.code(coder_, static_cast<std::int64_t>(size), context1, context2);
-    if (!std::in_range<Number>(result)) throw std::runtime_error("invalid Samba size");
+    if (!std::in_range<Number>(result)) fail("invalid Samba size");
     size = static_cast<Number>(result);
   }
   template <typename List>
@@ -113,7 +114,7 @@ void codeStart(StreamCoder& coder, SambaPackage& package, std::size_t tarSize) {
   HeaderList list = splitHeaders(package.headers);
   SizeCoder sizes(coder.symbols(), coder.symbols().limit());
   sizes.codeLength(list.first, 0, 0, kTarBlock);
-  if (list.first.size() != kTarBlock) throw std::runtime_error("bad Samba tar header size");
+  if (list.first.size() != kTarBlock) fail("bad Samba tar header size");
   sizes.codeLength(list.names, 0, 0, tarSize);
   sizes.codeLength(list.numbers, 0, 0, tarSize / kTarBlock);
   const auto format = textModel({{list.first.size() + list.names.size(), text::TextKind::kPlain}});
@@ -131,7 +132,7 @@ void codeStart(StreamCoder& coder, SambaPackage& package, std::size_t tarSize) {
     int level = 0;
     for (PdfStream& stream : pdf.streams) {
       sizes.code(stream.level, 4, static_cast<unsigned>(level));
-      if (stream.level != 1 && stream.level != 6) throw std::runtime_error("bad Samba PDF level");
+      if (stream.level != 1 && stream.level != 6) fail("bad Samba PDF level");
       level = stream.level;
       sizes.codeLength(stream.content, 5, static_cast<unsigned>(level));
     }
@@ -192,12 +193,12 @@ void codeGifs(StreamCoder& coder, SambaPackage& package) {
     if (gif.pictures.empty()) {
       auto decoded = readGifFrame(gif.frame);
       if (!decoded || decoded->frame.size() != gif.frame.size())
-        throw std::runtime_error("bad Samba GIF frame");
+        fail("bad Samba GIF frame");
       gif = std::move(*decoded);
     }
     for (GifPicture& picture : gif.pictures) {
       if (!picture.height || !picture.width || picture.width > coder.symbols().limit() / picture.height)
-        throw std::runtime_error("bad Samba GIF dimensions");
+        fail("bad Samba GIF dimensions");
       screenshots.code(picture.screenshot, picture.width, picture.height);
       pictures.code(picture);
     }

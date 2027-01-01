@@ -5,6 +5,8 @@
 #include <limits>
 #include <stdexcept>
 
+#include "core/fail.h"
+
 namespace silpack::samba {
 
 void ScreenshotCoder::code(std::optional<Screenshot>& screenshot, std::size_t width, std::size_t height) {
@@ -19,7 +21,7 @@ void ScreenshotCoder::code(std::optional<Screenshot>& screenshot, std::size_t wi
     for (std::size_t i = 0; i < shades.size(); ++i) shades[i] = screenshot->palette[screenshot->pixels[i]];
   }
   codePalette(screenshot->palette);
-  if (screenshot->palette.empty() && !shades.empty()) throw std::runtime_error("missing screenshot palette");
+  if (screenshot->palette.empty() && !shades.empty()) fail("missing screenshot palette");
   pixels_.codeScreenshot(shades, screenshot->width, screenshot->palette);
 
   std::array<std::uint8_t, 256> positions{};

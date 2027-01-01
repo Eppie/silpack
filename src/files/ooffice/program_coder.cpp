@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "core/fail.h"
 #include "files/ooffice/code_listing.h"
 #include "files/ooffice/relocations.h"
 #include "files/ooffice/stack_analysis.h"
@@ -57,7 +58,7 @@ void ProgramCoder::code(const PeImage* parsed) {
   std::sort(places.begin(), places.end());
   places = codeExceptions(places, relocations.value_or(Places{}), tableSize);
   const Bytes table = writeRelocations(places);
-  if (table.size() != tableSize) throw std::runtime_error("invalid PE relocation table size");
+  if (table.size() != tableSize) fail("invalid PE relocation table size");
   std::copy(table.begin(), table.end(), image_.begin() + tableStart);
 }
 
@@ -94,20 +95,20 @@ ProgramCoder::Places ProgramCoder::codeExceptions(const Places& found, const Pla
   codePlaces(missing, tableSize / 2);
   codePlaces(wrong, found.size());
   std::set_difference(found.begin(), found.end(), wrong.begin(), wrong.end(), std::back_inserter(result));
-  if (result.size() > tableSize / 2 - missing.size()) throw std::runtime_error("too many PE relocations");
+  if (result.size() > tableSize / 2 - missing.size()) fail("too many PE relocations");
   std::merge(result.begin(), result.end(), missing.begin(), missing.end(), std::back_inserter(corrected));
   return corrected;
 }
 
 void ProgramCoder::codePlaces(Places& places, std::size_t maxCount) {
   const auto count = numbers_.code(coder_, static_cast<std::int64_t>(places.size()), 1);
-  if (count < 0 || std::cmp_greater(count, maxCount)) throw std::runtime_error("invalid PE relocation count");
+  if (count < 0 || std::cmp_greater(count, maxCount)) fail("invalid PE relocation count");
   places.resize(static_cast<std::size_t>(count));
   std::int64_t last = 0, step = 0;
   for (std::uint32_t& place : places) {
     step = numbers_.code(coder_, place - last, 2, static_cast<std::uint64_t>(step));
     if (step < 0 || step > std::numeric_limits<std::uint32_t>::max() - last)
-      throw std::runtime_error("invalid PE relocation offset");
+      fail("invalid PE relocation offset");
     last += step;
     place = static_cast<std::uint32_t>(last);
   }

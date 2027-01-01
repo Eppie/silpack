@@ -1,14 +1,20 @@
 #include "core/parallel.h"
 
+#include "core/fail.h"
+
 namespace silpack {
 
 WorkerPool::WorkerPool(std::size_t threads) {
+#if defined(__cpp_exceptions)
   try {
+#endif
     for (std::size_t i = 1; i < threads; ++i) threads_.emplace_back([this] { serve(); });
+#if defined(__cpp_exceptions)
   } catch (...) {
     stop();
     throw;
   }
+#endif
 }
 
 WorkerPool::~WorkerPool() { stop(); }
@@ -44,7 +50,9 @@ void WorkerPool::run(std::size_t count, const Work& work) {
       patience.wait();
   }
   work_ = nullptr;
+#if defined(__cpp_exceptions)
   if (failure_) std::rethrow_exception(std::exchange(failure_, nullptr));
+#endif
 }
 
 void WorkerPool::serve() {
@@ -78,8 +86,11 @@ void WorkerPool::serve() {
 void WorkerPool::takeParts() {
   const Busy busy;
   for (std::size_t part; (part = next_.fetch_add(1, std::memory_order_relaxed)) < count_;) {
+#if defined(__cpp_exceptions)
     try {
+#endif
       (*work_)(part);
+#if defined(__cpp_exceptions)
     } catch (...) {
       const std::lock_guard lock(mutex_);
       if (!failure_ || part < failedPart_) {
@@ -87,17 +98,22 @@ void WorkerPool::takeParts() {
         failure_ = std::current_exception();
       }
     }
+#endif
   }
 }
 
 AnyTask::AnyTask(std::unique_ptr<Job> job) : job_(std::move(job)) {
   thread_ = std::thread([&job = *job_] {
     const Busy busy;
+#if defined(__cpp_exceptions)
     try {
+#endif
       job.run();
+#if defined(__cpp_exceptions)
     } catch (...) {
       job.failure = std::current_exception();
     }
+#endif
     job.isDone.store(true, std::memory_order_release);
     job.isDone.notify_all();
   });
@@ -116,9 +132,11 @@ AnyTask::~AnyTask() {
 }
 
 void AnyTask::await() const {
-  if (!job_) throw std::future_error(std::future_errc::no_state);
+  if (!job_) fail<std::future_error>(std::future_errc::no_state);
   job_->isDone.wait(false, std::memory_order_acquire);
+#if defined(__cpp_exceptions)
   if (job_->failure) std::rethrow_exception(job_->failure);
+#endif
 }
 
 }  // namespace silpack

@@ -251,7 +251,8 @@ bool PixelCoder::isAtLeast(int threshold, int pixel, std::size_t step, std::size
                                                  step * 8 + situations_[4],
                                                  step * Stage::kMirrors + situations_[5]};
   for (std::size_t i = 0; i < kMixers; ++i) results_[i] = mixers_[i].mix(inputs_, sets[i]);
-  const auto p = static_cast<double>(squash(lastMixer_.mix(results_, step)));
+  lastMixer_.mix(results_, step);
+  const auto p = static_cast<double>(lastMixer_.probability());
   const bool answer =
       coder_.codeBit(pixel >= threshold,
                      static_cast<BitProbability32>(std::clamp(p, kMinProbability, 1.0 - kMinProbability) *

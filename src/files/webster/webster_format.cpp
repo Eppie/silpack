@@ -11,6 +11,7 @@
 #include <type_traits>
 
 #include "core/array.h"
+#include "core/fail.h"
 #include "core/model/context_mixing_predictor.h"
 #include "core/parallel.h"
 #include "core/progress.h"
@@ -79,7 +80,7 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input, cons
     cursor.accept(input[i]);
   }
   const auto length = coder.codeEvenly(static_cast<std::uint32_t>(result.spelling.size()), kSizeBits);
-  if (length > size) throw std::invalid_argument("too many headword bytes");
+  if (length > size) fail<std::invalid_argument>("too many headword bytes");
   result.spelling.resize(length);
   // A section can begin partway through a spelling. Its offset and one bit
   // suffice to find the next byte without waiting for another section.
@@ -88,7 +89,7 @@ Headings codeHeadings(SymbolCoder& coder, std::size_t size, ByteView input, cons
     start.offset = coder.codeEvenly(static_cast<std::uint32_t>(start.offset), kSizeBits);
     start.inside = coder.codeEvenly(start.inside, 1) != 0;
     if (start.offset > length || start.offset < result.starts[i - 1].offset)
-      throw std::runtime_error("invalid headword offset");
+      fail("invalid headword offset");
   }
   if (!length) return result;
   progress::Stream progress(length, std::size_t{0});
@@ -148,13 +149,17 @@ class Sections {
     }
     if (count_ > 1) {
       runTogether(count_, [this](std::size_t i) {
+#if defined(__cpp_exceptions)
         try {
+#endif
           codeRest(i);
+#if defined(__cpp_exceptions)
         } catch (...) {
           failed_.store(true);
           gate_.arrive_and_drop();
           throw;
         }
+#endif
         gate_.arrive_and_drop();
       });
     }
@@ -185,7 +190,7 @@ class Sections {
         correction.beginByte(local.first(at - origin));
         // The separately coded headwords train both predictors for free.
         const bool supplied = cursor.inside;
-        if (supplied && cursor.offset >= spelling.size()) throw std::invalid_argument("missing headword");
+        if (supplied && cursor.offset >= spelling.size()) fail<std::invalid_argument>("missing headword");
         std::uint8_t byte = 0;
         for (int bit = 7; bit >= 0; --bit) {
           const BitProbability32 base = predictor.p1();
@@ -319,7 +324,7 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   SymbolDecoder coder(decoder);
   const auto length = decoder.checkedSize(coder.codeEvenly(0, kSizeBits));
   // A literal can acquire at most one escape during line joining or markup coding.
-  if ((length + 1) / 2 > size) throw std::runtime_error("invalid Webster text size");
+  if ((length + 1) / 2 > size) fail("invalid Webster text size");
   CommonWords common;
   common.code(coder);
   Bytes text(length);

@@ -84,6 +84,30 @@ an ad hoc signature. It checks the code, data, addresses, retained symbols and
 loader fixups against the normal build before publishing the smaller file.
 Keep `build/silpack` for debugging. The compact executable has its own UUID.
 
+For a smaller standalone CLI on Apple silicon with Apple Clang, build the optional
+`silpack_small` target. The following commands use a Release build with
+SME enabled.
+
+```
+cmake -S . -B build -DSILPACK_SME=ON
+cmake --build build --target silpack_small -j
+python3 tests/check_cli.py build/small/silpack
+```
+
+Use **`build/small/silpack` only on trusted inputs**. It trades debugging and
+hardening features for size. It disables C++ exceptions, stack protectors and
+unwind tables, and allows the linker to place constant pointers in writable
+data. A fatal codec error reports a message and exits immediately, even on a
+worker thread. An ordinary format mismatch can still select the generic codec.
+The normal CLI, library and tests retain their usual error handling.
+
+The [small build](cmake/small/CMakeLists.txt) uses full link-time optimization.
+Most files use `-Oz`, with higher optimization levels on frequently executed
+model and arithmetic code. The final executable is stripped, signed locally and
+checked with `codesign --verify --strict`. Its length depends on the compiler,
+SDK, build type and processor options. The CLI test checks error exits, output
+limits, format selection and round trips without requiring the corpus.
+
 The decoder defaults to a 1 GiB limit on the declared output and individual
 decoded streams. Some formats also apply it to expanded contents or metadata.
 Pass a byte count as the last argument to change it for one archive.
@@ -181,6 +205,9 @@ treatment.
 | `parallel` | Threads for larger work: worker pools, independent loops, cooperating tasks and producer/consumer tasks |
 | `assistant` | A thread that does a job while its owner goes on |
 | `memory` | Aligned arrays, and large pages for large tables |
+| `array`, `map.h`, `sort.h` | Shared storage, hash tables and sorting |
+| `callback.h` | Owning callbacks and borrowed function references |
+| `fail.h` | Typed exceptions or immediate CLI failure, according to the build |
 | `progress` | Counts finished work, for the display of `-v` |
 | `bytes.h`, `little_endian.h` | Borrowed byte and text views, and unsigned fields up to eight bytes wide |
 | `hash.h`, `lcg32.h` | Context hashes and the deterministic generator step for initialization and replay |

@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "core/array.h"
+#include "core/fail.h"
 #include "core/hash.h"
 
 namespace silpack::dickens {
@@ -71,7 +72,7 @@ std::int64_t WrapCoder::width() const {
 }
 
 Bytes WrapCoder::code(ByteView unwrapped, ByteView original, std::size_t maxSize) {
-  if (unwrapped.size() > maxSize) throw std::runtime_error("Dickens text too long");
+  if (unwrapped.size() > maxSize) fail("Dickens text too long");
   auto extraBreaks = maxSize - unwrapped.size();
   Bytes result;
   result.reserve(unwrapped.size());
@@ -114,11 +115,11 @@ Bytes WrapCoder::code(ByteView unwrapped, ByteView original, std::size_t maxSize
       continue;
     }
     if (choice == kBreakAfter) {
-      if (!extraBreaks) throw std::runtime_error("too many Dickens line breaks");
+      if (!extraBreaks) fail("too many Dickens line breaks");
       --extraBreaks;
       result.push_back(c);
     } else if (choice != kBreakInstead || c != ' ') {
-      throw std::runtime_error("invalid Dickens line break");
+      fail("invalid Dickens line break");
     }
     lastBreak_ = choice;
     recentLengths_[lines_++ % recentLengths_.size()] =

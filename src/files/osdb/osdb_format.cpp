@@ -2,6 +2,7 @@
 
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/symbols/number_model.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/osdb/test_table.h"
@@ -18,7 +19,7 @@ void codeTableParameters(SymbolCoder& coder, TableParameters& parameters) {
     auto& length = parameters.addressLengths[i];
     const std::int64_t longest = i == 0 ? kFirstAddress.size() : kMaxAddress;
     const auto delta = growth.code(coder, length - last);
-    if (delta < -last || delta > longest - last) throw std::runtime_error("invalid OSDB address length");
+    if (delta < -last || delta > longest - last) fail("invalid OSDB address length");
     last += delta;
     length = static_cast<std::uint8_t>(last);
   }

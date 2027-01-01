@@ -12,6 +12,7 @@
 #endif
 
 #include "core/array.h"
+#include "core/fail.h"
 #include "core/model/stretch_squash.h"
 
 namespace silpack {
@@ -61,7 +62,7 @@ struct BitHistories {
     const auto found = std::find(states.begin(), states.end(), state);
     const auto result = found - states.begin();
     if (found == states.end()) states.push_back(state);
-    if (result > 255) throw std::logic_error("too many bit histories");
+    if (result > 255) fail<std::logic_error>("too many bit histories");
     return static_cast<std::uint8_t>(result);
   }
 };
@@ -245,7 +246,7 @@ struct ContextPredictor::SharedTable {
 std::shared_ptr<ContextPredictor::SharedTable> ContextPredictor::sharedTable(int bits, std::size_t ways) {
   // A record has 24 bits for its index into the pool of full slots.
   if (bits < 1 || bits > 24 || ways > (std::size_t{1} << bits) || !std::has_single_bit(ways))
-    throw std::invalid_argument("invalid shared context table size");
+    fail<std::invalid_argument>("invalid shared context table size");
   return std::make_shared<SharedTable>(bits, ways);
 }
 

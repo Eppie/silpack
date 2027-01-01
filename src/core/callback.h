@@ -10,6 +10,8 @@
 #include <type_traits>
 #include <utility>
 
+#include "core/fail.h"
+
 namespace silpack {
 
 // Contexts own small, trivially copyable closures. Their captures are typically
@@ -41,7 +43,7 @@ class Callback {
   Result operator()() const { return call_(held_); }
 
  private:
-  static Result empty(const std::byte*) { throw std::bad_function_call(); }
+  static Result empty(const std::byte*) { fail<std::bad_function_call>(); }
   Result (*call_)(const std::byte*) = empty;
   alignas(void*) std::byte held_[3 * sizeof(void*)]{};
 };
@@ -81,7 +83,7 @@ class FunctionRef<Result(Args...)> {
 
   explicit operator bool() const { return call_ != nullptr; }
   Result operator()(Args... args) const {
-    if (!call_) throw std::bad_function_call();
+    if (!call_) fail<std::bad_function_call>();
     return call_(target_, std::forward<Args>(args)...);
   }
 

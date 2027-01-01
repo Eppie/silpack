@@ -39,6 +39,9 @@ class Mixer {
   /// Returns the combined log-odds.
   float mix(std::span<const float> inputs, std::size_t set);
 
+  /// Probability corresponding to the log-odds returned by the last mix().
+  float probability() const { return p_; }
+
   /// Scale for the first layer when large inputs would amplify a shared error.
   static float inputScale(std::span<const float> inputs);
 

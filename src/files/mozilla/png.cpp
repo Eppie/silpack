@@ -6,6 +6,7 @@
 #include <stdexcept>
 
 #include "core/deflate/deflate.h"
+#include "core/fail.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -117,15 +118,15 @@ std::optional<Bytes> expandPng(ByteView file) {
 Bytes restorePng(ByteView& stream, size_t originalSize) {
   const auto image = findImage(stream);
   if (!image || image->start + image->length + 8 > originalSize)
-    throw std::runtime_error("invalid PNG header");
+    fail("invalid PNG header");
   const size_t expanded = originalSize - image->length + image->size();
-  if (expanded > stream.size()) throw std::runtime_error("truncated PNG pixels");
+  if (expanded > stream.size()) fail("truncated PNG pixels");
   const auto raw = stream.subspan(image->start, image->size());
   // One block. There can be at most one token per input byte.
   rfc1951::Inflated rows = {Bytes(raw.begin(), raw.end()), {raw.size()}};
   convert(*image, rows.contents, true);
   Bytes coded = rfc1951::encodeBlocks(rows, true);
-  if (coded.size() != image->length) throw std::runtime_error("wrong PNG length");
+  if (coded.size() != image->length) fail("wrong PNG length");
   auto result = replaceBlock(stream.first(expanded), *image, image->size(), coded);
   stream = stream.subspan(expanded);
   return result;

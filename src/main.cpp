@@ -11,16 +11,18 @@
 
 #include "core/bytes.h"
 #include "core/codec.h"
+#include "core/fail.h"
 #include "files/all_formats.h"
 #include "progress_display.h"
 
 namespace {
 
 using silpack::Bytes;
+using silpack::fail;
 
 Bytes readFile(const char* path) {
   std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::fopen(path, "rb"), std::fclose);
-  if (!file) throw std::runtime_error(std::string("cannot open ") + path);
+  if (!file) fail(std::string("cannot open ") + path);
   // A block at a time, including for pipes that cannot report their size.
   Bytes data;
   constexpr std::size_t kBlock = 65536;
@@ -29,7 +31,7 @@ Bytes readFile(const char* path) {
     data.resize(start + kBlock);
     const auto n = std::fread(data.data() + start, 1, kBlock, file.get());
     if (n < kBlock) {
-      if (std::ferror(file.get())) throw std::runtime_error(std::string("cannot read ") + path);
+      if (std::ferror(file.get())) fail(std::string("cannot read ") + path);
       data.resize(start + n);
       return data;
     }
@@ -42,7 +44,7 @@ void writeFile(const char* path, const Bytes& data) {
     const bool written = data.empty() || std::fwrite(data.data(), 1, data.size(), file) == data.size();
     if (std::fclose(file) == 0 && written) return;
   }
-  throw std::runtime_error(std::string("cannot write ") + path);
+  fail(std::string("cannot write ") + path);
 }
 
 void printUsage() {
@@ -66,13 +68,15 @@ int main(int argc, char** argv) {
     return 2;
   }
 
+#if defined(__cpp_exceptions)
   try {
+#endif
     std::size_t limit = silpack::kDefaultDecodeLimit;
     if (count == 4) {
       const std::string_view argument(arguments[3]);
       const auto* end = argument.data() + argument.size();
       const auto parsed = std::from_chars(argument.data(), end, limit);
-      if (parsed.ec != std::errc{} || parsed.ptr != end) throw std::invalid_argument("invalid byte limit");
+      if (parsed.ec != std::errc{} || parsed.ptr != end) fail<std::invalid_argument>("invalid byte limit");
     }
     const Bytes input = readFile(arguments[1]);
     const silpack::FormatList formats = silpack::allFormats();
@@ -93,8 +97,10 @@ int main(int argc, char** argv) {
     std::printf("%zu -> %zu bytes in %.3f s (%.0f B/s)\n", input.size(), output.size(), elapsed.count(),
                 rate);
     return 0;
+#if defined(__cpp_exceptions)
   } catch (const std::exception& error) {
     std::fprintf(stderr, "silpack: %s\n", error.what());
     return 1;
   }
+#endif
 }

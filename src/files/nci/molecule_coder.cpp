@@ -7,6 +7,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "core/fail.h"
 #include "core/hash.h"
 #include "core/sort.h"
 #include "files/nci/structure_hash.h"
@@ -131,7 +132,7 @@ void MoleculeCoder::codeCatalogNumbers(Molecule& molecule) {
   const auto residual = serial_.code(coder_, molecule.serial - predicted, track, track && advance > 1);
   if (residual < std::numeric_limits<int>::min() - predicted ||
       residual > std::numeric_limits<int>::max() - predicted)
-    throw std::runtime_error("NCI serial out of range");
+    fail("NCI serial out of range");
   molecule.serial = static_cast<int>(predicted + residual);
   lastSerial_[track] = molecule.serial;
   lastNumber_[track] = molecule.number;
@@ -176,7 +177,7 @@ HeavyAtomGraph MoleculeCoder::codeHeavyAtomGraph(Molecule& molecule) {
 
   HeavyAtomGraph heavyGraph;
   const auto count = count_.codeBounded(coder_, static_cast<std::size_t>(heavyAtoms), kMaxHeavyAtoms, 1);
-  if (count == 0) throw std::runtime_error("empty NCI skeleton");
+  if (count == 0) fail("empty NCI skeleton");
   const int size = static_cast<int>(count);
   for (int i = 0; i < size; ++i) codeAtom(heavyGraph, whole, i, size - i);
 
@@ -296,7 +297,7 @@ void MoleculeCoder::codeAtom(HeavyAtomGraph& heavyGraph, const HeavyAtomGraph& w
                hashOf({place, full, u(left)}), hashOf({remaining, place, shortChain}),
                hashOf({kind(i - 1), kind(i - 2), kind(i - 3), kind(i - 4), kind(i - 5), place}),
                hashOf({ring5, ring6, place})});
-    if (back < 1 || back > before) throw std::runtime_error("invalid NCI link distance");
+    if (back < 1 || back > before) fail("invalid NCI link distance");
     link.atom = before - back;
     before = link.atom;
     ++count;
@@ -318,7 +319,7 @@ void MoleculeCoder::codeAtom(HeavyAtomGraph& heavyGraph, const HeavyAtomGraph& w
              hashOf({remaining, kind(parent), back}), hashOf({u(left), kind(parent), kind(other)}),
              hashOf({elementOf(parent), kind(i - 1), kind(i - 2), remaining})});
   if (atom.element <= kHydrogen || atom.element >= kElements)
-    throw std::runtime_error("invalid NCI heavy atom");
+    fail("invalid NCI heavy atom");
   heavyGraph.addAtom(atom);
   for (auto& link : links) {
     const std::uint64_t ends = hashOf({kind(link.atom), kind(i)});
@@ -350,7 +351,7 @@ void MoleculeCoder::codeBondList(const HeavyAtomGraph& heavyGraph, Array<Bond>& 
       if (neighbor.atom < i) left.push_back({neighbor.atom, i, neighbor.order});
     }
   }
-  if (left.size() > kMaxHeavyBonds) throw std::runtime_error("too many NCI skeleton bonds");
+  if (left.size() > kMaxHeavyBonds) fail("too many NCI skeleton bonds");
   bonds.resize(left.size());
   int rank = 0;
   int flipped = 0;
@@ -361,7 +362,7 @@ void MoleculeCoder::codeBondList(const HeavyAtomGraph& heavyGraph, Array<Bond>& 
     rank = codeSmall(
         bondRank_, static_cast<int>(found - left.begin()),
         {u(rank), hashOf({u(rank), closesRing}), hashOf({u(rank), u(static_cast<int>(left.size()))})});
-    if (std::cmp_greater_equal(rank, left.size())) throw std::runtime_error("invalid NCI bond rank");
+    if (std::cmp_greater_equal(rank, left.size())) fail("invalid NCI bond rank");
     const auto chosen = left.begin() + rank;
     flipped = codeSmall(
         bondFlipped_, bond.from > bond.to,
@@ -388,7 +389,7 @@ void MoleculeCoder::codeHydrogens(const HeavyAtomGraph& heavyGraph, const Array<
     for (int k = 0; k < count; ++k) molecule.bonds.push_back({i, heavyGraph.size() + total++, 1});
   }
   if (molecule.bonds.size() > kMaxCount || std::cmp_greater(heavyGraph.size() + total, kMaxCount))
-    throw std::runtime_error("too many NCI hydrogens");
+    fail("too many NCI hydrogens");
   molecule.atoms.resize(static_cast<std::size_t>(heavyGraph.size() + total));
   for (int i = heavyGraph.size(); i < heavyGraph.size() + total; ++i) {
     molecule.atoms[static_cast<std::size_t>(i)].element = kHydrogen;
@@ -407,7 +408,7 @@ bool MoleculeCoder::codeFragments(Molecule& molecule) {
     codeHeavyAtomGraph(piece);
     if (piece.atoms.size() > kMaxCount - molecule.atoms.size() ||
         piece.bonds.size() > kMaxCount - molecule.bonds.size())
-      throw std::runtime_error("oversized NCI fragment list");
+      fail("oversized NCI fragment list");
     const int offset = static_cast<int>(molecule.atoms.size());
     molecule.atoms.insert(molecule.atoms.end(), piece.atoms.begin(), piece.atoms.end());
     for (const auto& bond : piece.bonds)
@@ -427,7 +428,7 @@ void MoleculeCoder::codeAtoms(Molecule& molecule) {
         codeSmall(element_, atom.element,
                   {u(one.element), hashOf({u(one.element), u(two.element)}),
                    hashOf({u(one.element), u(dx), u(dy)}), hashOf({u(one.element), u(one.x), u(one.y)})});
-    if (atom.element == 0 || atom.element >= kElements) throw std::runtime_error("invalid NCI element");
+    if (atom.element == 0 || atom.element >= kElements) fail("invalid NCI element");
     atom.charge =
         codeSmall(charge_, atom.charge, {u(atom.element), hashOf({u(atom.element), u(one.element)})});
     atom.parity =
@@ -452,13 +453,13 @@ void MoleculeCoder::codeBonds(Molecule& molecule) {
   int back = 0;
   for (Bond& bond : molecule.bonds) {
     const auto change = bondTo_.code(coder_, bond.to - one.to, u(step), hashOf({u(step), u(back)}));
-    if (change < -one.to || change >= atoms - one.to) throw std::runtime_error("invalid NCI bond target");
+    if (change < -one.to || change >= atoms - one.to) fail("invalid NCI bond target");
     step = static_cast<int>(change);
     bond.to = one.to + step;
     const auto distance = bondFrom_.code(coder_, bond.to - bond.from, hashOf({u(step), element(bond.to)}),
                                          hashOf({u(step), u(back)}));
     if (distance <= bond.to - atoms || distance > bond.to || distance == 0)
-      throw std::runtime_error("invalid NCI bond source");
+      fail("invalid NCI bond source");
     back = static_cast<int>(distance);
     bond.from = bond.to - back;
     const std::uint64_t kinds = hashOf({element(bond.from), element(bond.to)});
@@ -541,7 +542,7 @@ void MoleculeCoder::codeText(std::string& text, SymbolModel& model) {
             : coder_.code(model, static_cast<std::uint8_t>(c),
                           {contexts[0], contexts[1], contexts[2], contexts[3], contexts[4], contexts[5]}));
     if (next == kEnd) break;
-    if (remaining_ == 0) throw std::runtime_error("NCI text exceeds record size");
+    if (remaining_ == 0) fail("NCI text exceeds record size");
     --remaining_;
     result += next;
   }

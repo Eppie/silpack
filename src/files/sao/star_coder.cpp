@@ -6,6 +6,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "core/fail.h"
 #include "core/hash.h"
 #include "core/model/stretch_squash.h"
 #include "files/sao/angles.h"
@@ -51,13 +52,13 @@ void StarCoder::code(Star& star) {
   codePosition(star);
   // The digit model indexes a fixed set of declination bands.
   if (star.declination < -kRightAngle || star.declination > kRightAngle)
-    throw std::runtime_error("invalid SAO declination");
+    fail("invalid SAO declination");
   codeMagnitude(star);
   codeSpectrum(star);
   codeMotion(star);
   codeLastDigits(star, digits);
   if (star.declination > kRightAngle || star.rightAscension > kFullCircle)
-    throw std::runtime_error("invalid SAO position");
+    fail("invalid SAO position");
   std::move_backward(recent_.begin(), recent_.end() - 1, recent_.end());
   recent_[0] = star;
   known_ = std::min(known_ + 1, recent_.size());
@@ -130,7 +131,7 @@ void StarCoder::codePosition(Star& star) {
   const std::int64_t lastRa = recent_[0].rightAscension / 10;
   const auto step = codeStep(star.rightAscension / 10 - lastRa);
   if (step < -lastRa || step > kFullCircle / 10 - lastRa)
-    throw std::runtime_error("invalid SAO right ascension");
+    fail("invalid SAO right ascension");
   star.rightAscension = (lastRa + step) * 10;
 
   if (codeCompanion(star)) {
@@ -258,7 +259,7 @@ void StarCoder::codeMagnitude(Star& star) {
   const auto tenths = (code - kShift) & 255u;
   const auto magnitude = tenths == kOtherMagnitude ? otherMagnitude_.code(coder_, star.magnitude)
                                                    : static_cast<std::int64_t>(tenths) * 10;
-  if (!std::in_range<std::int16_t>(magnitude)) throw std::runtime_error("invalid SAO magnitude");
+  if (!std::in_range<std::int16_t>(magnitude)) fail("invalid SAO magnitude");
   star.magnitude = static_cast<std::int32_t>(magnitude);
 }
 

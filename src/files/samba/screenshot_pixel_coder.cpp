@@ -8,6 +8,7 @@
 #include <stdexcept>
 #include <utility>
 
+#include "core/fail.h"
 #include "core/hash.h"
 
 namespace silpack::samba {
@@ -62,7 +63,7 @@ class PixelRows {
     const auto allocated = std::min(height, count - 1) + 1;
     const auto stride = width + kLeft + kRight;
     if (stride < width || stride > std::numeric_limits<std::size_t>::max() / allocated)
-      throw std::length_error("image width");
+      fail<std::length_error>("image width");
     pixels_.assign(stride * allocated, kOutside);
     for (std::size_t r = 0; r < count; ++r)
       lines_[count - 1 - r] = pixels_.data() + std::min(r, allocated - 1) * stride + kLeft;

@@ -4,6 +4,7 @@
 #include <span>
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/progress.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/sao/star.h"
@@ -76,12 +77,12 @@ bool tryEncode(ByteView input, ArithmeticEncoder& encoder) {
 }
 
 Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
-  if (!validSize(size)) throw std::runtime_error("invalid SAO catalog size");
+  if (!validSize(size)) fail("invalid SAO catalog size");
   SymbolDecoder symbols(decoder);
   CatalogCoder catalog(symbols);
   Bytes output(kHeaderSize);
   catalog.codeBytes(output);
-  if (output[kSizeField] != kStarSize) throw std::runtime_error("invalid SAO record size");
+  if (output[kSizeField] != kStarSize) fail("invalid SAO record size");
   output.reserve(size);
   progress::Stream progress(size);
   while (output.size() < size) {

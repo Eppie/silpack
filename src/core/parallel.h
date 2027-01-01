@@ -57,9 +57,11 @@ class WorkerPool {
   alignas(kCacheLine) std::atomic<std::size_t> inside_{0};  // how many threads take parts
   std::atomic<std::uint32_t> sleepers_{0};
   std::atomic<std::uint32_t> wakeups_{0};
+#if defined(__cpp_exceptions)
   std::mutex mutex_;  // for the failure
   std::size_t failedPart_ = 0;
   std::exception_ptr failure_;
+#endif
   Array<std::thread> threads_;
 };
 
@@ -92,7 +94,9 @@ class AnyTask {
     virtual ~Job() = default;
     virtual void run() = 0;
 
+#if defined(__cpp_exceptions)
     std::exception_ptr failure;
+#endif
     std::atomic<bool> isDone{false};
   };
   explicit AnyTask(std::unique_ptr<Job> job);

@@ -73,8 +73,8 @@ void SymbolModel::predict() {
   }
   blend_ = lastMixer_.mix(results_, partial_);
   const float mappedProbability = apm_.predict(blend_, guides_[0] * 256 + partial_);
-  p_ = std::clamp(squash(blend_) * (1.0f - kApmWeight) + mappedProbability * kApmWeight, kMinProbability,
-                  1.0f - kMinProbability);
+  p_ = std::clamp(lastMixer_.probability() * (1.0f - kApmWeight) + mappedProbability * kApmWeight,
+                  kMinProbability, 1.0f - kMinProbability);
 }
 
 void SymbolModel::update(int bit) {

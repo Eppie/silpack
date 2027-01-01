@@ -3,6 +3,8 @@
 #include <algorithm>
 #include <stdexcept>
 
+#include "core/fail.h"
+
 namespace silpack::samba {
 namespace {
 
@@ -34,7 +36,7 @@ Array<int> Screenshot::Axis::samples(std::size_t pictureSize) const {
 void Screenshot::resizeFor(std::size_t pictureWidth, std::size_t pictureHeight, std::size_t limit) {
   width = sizeFor(across.samples(pictureWidth));
   height = sizeFor(down.samples(pictureHeight));
-  if (height && width > limit / height) throw std::runtime_error("Samba screenshot too large");
+  if (height && width > limit / height) fail("Samba screenshot too large");
   pixels.assign(width * height, 0);
 }
 

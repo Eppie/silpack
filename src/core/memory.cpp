@@ -8,6 +8,8 @@
 #include <sys/mman.h>
 #endif
 
+#include "core/fail.h"
+
 namespace silpack::detail {
 namespace {
 
@@ -34,7 +36,7 @@ void askForLargePages([[maybe_unused]] void* memory, [[maybe_unused]] std::size_
 void* allocateAligned(std::size_t bytes) {
   const std::size_t alignment = bytes >= kLargePage ? kLargePage : kAlignment;
   void* const memory = std::aligned_alloc(alignment, roundUp(bytes == 0 ? 1 : bytes, alignment));
-  if (!memory) throw std::bad_alloc();
+  if (!memory) fail<std::bad_alloc>();
   if (bytes >= kLargePage) askForLargePages(memory, roundUp(bytes, alignment));
   return memory;
 }
@@ -44,7 +46,7 @@ void freeAligned(void* memory) { std::free(memory); }
 void* allocateZeros(std::size_t bytes, void*& block) {
   const std::size_t alignment = bytes >= kLargePage ? kLargePage : kAlignment;
   block = std::calloc(bytes + alignment, 1);
-  if (!block) throw std::bad_alloc();
+  if (!block) fail<std::bad_alloc>();
   void* const memory = reinterpret_cast<void*>(roundUp(reinterpret_cast<std::uintptr_t>(block), alignment));
   if (bytes >= kLargePage) askForLargePages(memory, bytes);
   return memory;

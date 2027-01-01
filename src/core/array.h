@@ -21,6 +21,8 @@
 #pragma GCC diagnostic ignored "-Wsign-conversion"
 #endif
 
+#include "core/fail.h"
+
 namespace silpack {
 namespace detail {
 
@@ -50,7 +52,7 @@ class RawArray {
   }
   std::size_t roomFor(std::size_t more) const {
     if (more > static_cast<std::size_t>(std::numeric_limits<std::ptrdiff_t>::max()) - size_)
-      throw std::length_error("array");
+      fail<std::length_error>("array");
     return std::max(size_ + more, 2 * room_);
   }
 
@@ -133,7 +135,7 @@ class Array : private detail::RawArray {
   T& operator[](std::size_t i) { return data()[i]; }
   const T& operator[](std::size_t i) const { return data()[i]; }
   T& at(std::size_t i) {
-    if (i >= size_) throw std::out_of_range("array");
+    if (i >= size_) fail<std::out_of_range>("array");
     return data()[i];
   }
   const T& at(std::size_t i) const { return const_cast<Array*>(this)->at(i); }

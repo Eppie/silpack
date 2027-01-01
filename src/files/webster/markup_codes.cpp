@@ -3,6 +3,7 @@
 #include <array>
 #include <stdexcept>
 
+#include "core/fail.h"
 #include "core/packed_texts.h"
 
 namespace silpack::webster {
@@ -94,7 +95,7 @@ Bytes expandMarkup(ByteView shortened) {
   for (std::size_t i = 0; i < shortened.size(); ++i) {
     if (shortened[i] == kEscape) {
       if (i + 1 == shortened.size() || !needsEscape(shortened[i + 1]))
-        throw std::runtime_error("invalid Webster markup escape");
+        fail("invalid Webster markup escape");
       text.push_back(shortened[++i]);
     } else if (shortened[i] >= kFirstCode) {
       const std::string_view meaning = kMeanings[shortened[i] - kFirstCode];
