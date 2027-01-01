@@ -116,6 +116,17 @@ void RawArray::growWith(std::size_t room, std::size_t itemSize, std::size_t alig
   room_ = room;
 }
 
+// The caller materializes the new item before growth in case it refers to an old item.
+// Commit the new size only after the final construction succeeds.
+[[gnu::noinline]] void* RawArray::growAndAppend(void* value, std::size_t itemSize, std::size_t alignment,
+                                                void (*move)(void*, void*), Destroy destroy) {
+  growWith(roomFor(1), itemSize, alignment, move, destroy);
+  void* const added = static_cast<std::byte*>(items_) + size_ * itemSize;
+  move(added, value);
+  ++size_;
+  return added;
+}
+
 void RawArray::destroyWith(std::size_t from, std::size_t itemSize, void (*destroy)(void*)) {
   for (std::size_t i = from; i < size_; ++i) destroy(static_cast<std::byte*>(items_) + i * itemSize);
 }

@@ -107,8 +107,8 @@ class Configure {
     std::string text;
     std::size_t start;
     std::size_t digits;
-    std::string at(std::size_t number) const {
-      return text.substr(0, start) + std::to_string(number) + text.substr(start + digits);
+    void appendTo(std::string& out, std::size_t number) const {
+      out.append(text, 0, start).append(std::to_string(number)).append(text, start + digits);
     }
   };
   struct Hunk {
@@ -140,8 +140,9 @@ class Configure {
 
   std::string generate(Hunk hunk, std::size_t oldStart, std::size_t newStart) const {
     const auto count = std::to_string(hunk.end - hunk.begin);
-    std::string result = "@@ -" + std::to_string(oldStart) + "," + count + " +" + std::to_string(newStart) +
-                         "," + count + " @@\n";
+    std::string result = "@@ -";
+    result.append(std::to_string(oldStart)).append(",").append(count).append(" +");
+    result.append(std::to_string(newStart)).append(",").append(count).append(" @@\n");
     for (std::size_t i = hunk.begin; i < hunk.end; ++i) {
       const auto& line = lines_[i];
       if (line.start == std::string::npos) {
@@ -150,9 +151,9 @@ class Configure {
       } else {
         const std::size_t offset = i - hunk.begin + 1;
         result += '-';
-        result += line.at(oldStart + offset);
+        line.appendTo(result, oldStart + offset);
         result += '+';
-        result += line.at(newStart + offset);
+        line.appendTo(result, newStart + offset);
       }
     }
     return result;
@@ -179,8 +180,8 @@ class Configure {
       }
       if (length == 0) continue;
       result.push_back(kMarker);
-      result += std::to_string(first) + " " + std::to_string(i - first) + " " + std::to_string(oldStart) +
-                " " + std::to_string(newStart) + "\n";
+      result.append(std::to_string(first)).append(" ").append(std::to_string(i - first)).append(" ");
+      result.append(std::to_string(oldStart)).append(" ").append(std::to_string(newStart)).append("\n");
       return length;
     }
     return 0;

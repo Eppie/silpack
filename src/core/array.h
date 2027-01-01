@@ -41,6 +41,8 @@ class RawArray {
   using Destroy = void (*)(void*) noexcept;
   void growWith(std::size_t room, std::size_t itemSize, std::size_t alignment, void (*move)(void*, void*),
                 Destroy destroy);
+  void* growAndAppend(void* value, std::size_t itemSize, std::size_t alignment, void (*move)(void*, void*),
+                      Destroy destroy);
   void destroyWith(std::size_t from, std::size_t itemSize, void (*destroy)(void* item));
   void eraseBytes(std::size_t begin, std::size_t end, std::size_t itemSize);
   static void* newItems(std::size_t bytes, std::size_t alignment);
@@ -309,10 +311,15 @@ class Array : private detail::RawArray {
       growWith(room, sizeof(T), alignment(), moveItem, destroyItem);
   }
   [[gnu::noinline]] T& addWithGrowth(T value) {
-    makeRoom(roomFor(1));
-    T* const added = ::new (static_cast<void*>(end())) T(std::move_if_noexcept(value));
-    ++size_;
-    return *added;
+    if constexpr (std::is_trivially_copyable_v<T>) {
+      makeRoom(roomFor(1));
+      T* const added = ::new (static_cast<void*>(end())) T(std::move_if_noexcept(value));
+      ++size_;
+      return *added;
+    } else {
+      return *static_cast<T*>(
+          growAndAppend(std::addressof(value), sizeof(T), alignment(), moveItem, destroyItem));
+    }
   }
   T* insertOne(const T* at, T value) {
     const std::size_t index = static_cast<std::size_t>(at - begin());

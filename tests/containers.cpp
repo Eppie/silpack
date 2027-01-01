@@ -44,6 +44,43 @@ bool owners() {
   return false;
 }
 
+bool failedGrowth() {
+  struct Failure {};
+  struct Item {
+    int& live;
+    int& copies;
+    Item(int& liveCount, int& remaining) : live(liveCount), copies(remaining) { ++live; }
+    Item(const Item& other) : live(other.live), copies(other.copies) {
+      if (!copies--) throw Failure{};
+      ++live;
+    }
+    ~Item() { --live; }
+  };
+
+  // Force a failure both while relocating an existing item and while adding
+  // its successor. Either way the two original items must still be usable.
+  for (int copies : {1, 2}) {
+    int live = 0;
+    {
+      Array<Item> items;
+      items.reserve(2);
+      items.emplace_back(live, copies);
+      items.emplace_back(live, copies);
+      try {
+        items.emplace_back(live, copies);
+        return false;
+      } catch (const Failure&) {
+        if (items.size() != 2 || live != 2) return false;
+      }
+      copies = 5;
+      items.push_back(items.front());
+      if (live != 3 || items.size() != 3) return false;
+    }
+    if (live != 0) return false;
+  }
+  return true;
+}
+
 bool callbacks() {
   silpack::Callback<int> copy;
   int value = 5;
@@ -123,6 +160,7 @@ void testContainers(Suite& suite) {
   suite.check(stableOrder(), "stable sort preserves ties across incomplete runs");
   suite.check(hashTables(), "hash growth, pointer stability, copying and removal");
   suite.check(inserts(), "overlapping array inserts and assignment");
+  suite.check(failedGrowth(), "array growth rolls back on failed element construction");
   suite.check(owners(), "array ownership, alignment and size limits");
 }
 

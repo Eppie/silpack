@@ -106,10 +106,10 @@ class Manuals {
 
   std::string format(View source, std::size_t size) const {
     auto field = [&](View key) {
-      const auto begin = source.find("<" + std::string(key) + ">");
+      const auto begin = source.find(std::string("<").append(key).append(">"));
       if (begin == View::npos) return std::string{};
       const auto from = begin + key.size() + 2;
-      const auto end = source.find("</" + std::string(key) + ">", from);
+      const auto end = source.find(std::string("</").append(key).append(">"), from);
       if (end == View::npos || end - from > 1024) return std::string{};
       auto text = literal(source.substr(from, end - from), false);
       std::replace(text.begin(), text.end(), '\n', ' ');
@@ -119,8 +119,13 @@ class Manuals {
     if (start == View::npos) return {};
     auto name = field("refentrytitle");
     capitalize(name);
-    std::string out = prefix_ + name + "\" \"" + field("manvolnum") + suffix_ + ".SH NAME\n" +
-                      field("refname") + " \\- " + field("refpurpose") + "\n";
+    std::string out = prefix_;
+    out.append(name).append("\" \"").append(field("manvolnum")).append(suffix_);
+    out.append(".SH NAME\n")
+        .append(field("refname"))
+        .append(" \\- ")
+        .append(field("refpurpose"))
+        .append("\n");
     source.remove_prefix(start);
     // Cap the prediction even for a damaged source. The actual decoded
     // bytes below are bounded separately by the original tar member size.
@@ -211,7 +216,8 @@ class Manuals {
           auto& list = lists.back();
           ++list.count;
           if (list.name == "itemizedlist") out += ".TP 0.2i\n\\(bu\n";
-          if (list.name == "orderedlist") out += ".IP " + std::to_string(list.count) + ". \n";
+          if (list.name == "orderedlist")
+            out.append(".IP ").append(std::to_string(list.count)).append(". \n");
         }
       } else if (k == "term") {
         text = !closing;
