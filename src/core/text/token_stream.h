@@ -17,8 +17,7 @@ namespace silpack::text {
 // The main text stream keeps the usual predictor intact. Train the extra
 // correction separately on its final probabilities in both directions.
 template <typename Coder>
-void codeTokens(Bytes& bytes, const ModelFactory& model, std::span<const Section> sections,
-                Coder& coder) {
+void codeTokens(Bytes& bytes, ModelFactoryRef model, std::span<const Section> sections, Coder& coder) {
   constexpr bool kReading = std::is_same_v<Coder, ArithmeticDecoder>;
   if constexpr (kReading) coder.checkedSize(bytes.size());
   progress::Stream progress(bytes.size());

@@ -30,7 +30,7 @@
 namespace silpack::samba {
 namespace {
 
-ModelFactory textModel(Array<text::Section> sections) {
+auto textModel(Array<text::Section> sections) {
   return [sections = std::move(sections)](const History& history) {
     return std::make_unique<SambaTextModel>(history, sections);
   };
@@ -44,14 +44,14 @@ class StreamCoder {
   virtual ~StreamCoder() = default;
   virtual SymbolCoder& symbols() = 0;
   /// The text must have the right size.
-  virtual void codeText(Bytes& text, const ModelFactory& model, Sections sections = {}) = 0;
+  virtual void codeText(Bytes& text, ModelFactoryRef model, Sections sections = {}) = 0;
 };
 
 class StreamEncoder final : public StreamCoder {
  public:
   explicit StreamEncoder(ArithmeticEncoder& encoder) : encoder_(encoder), symbols_(encoder) {}
   SymbolCoder& symbols() override { return symbols_; }
-  void codeText(Bytes& text, const ModelFactory& model, Sections sections) override {
+  void codeText(Bytes& text, ModelFactoryRef model, Sections sections) override {
     if (sections.empty())
       encodeBytes(text, encoder_, model);
     else
@@ -67,7 +67,7 @@ class StreamDecoder final : public StreamCoder {
  public:
   explicit StreamDecoder(ArithmeticDecoder& decoder) : decoder_(decoder), symbols_(decoder) {}
   SymbolCoder& symbols() override { return symbols_; }
-  void codeText(Bytes& text, const ModelFactory& model, Sections sections) override {
+  void codeText(Bytes& text, ModelFactoryRef model, Sections sections) override {
     if (sections.empty())
       text = decodeBytes(decoder_, text.size(), model);
     else

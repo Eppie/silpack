@@ -53,26 +53,41 @@ class FunctionRef;
 
 template <typename Result, typename... Args>
 class FunctionRef<Result(Args...)> {
+  using Pointer = Result (*)(Args...);
+  union Target {
+    const void* object;
+    Pointer function;
+  };
+
  public:
   FunctionRef() = default;
+  // Copy an actual function pointer. Borrowing its address would also
+  // require the variable containing the pointer to outlive this view.
+  FunctionRef(Pointer function) : target_{.function = function} {
+    if (function) {
+      call_ = [](Target target, Args... args) -> Result {
+        return target.function(std::forward<Args>(args)...);
+      };
+    }
+  }
 
   template <typename Function>
     requires(!std::same_as<std::remove_cvref_t<Function>, FunctionRef> && std::is_class_v<Function> &&
              std::is_invocable_r_v<Result, const Function&, Args...>)
   FunctionRef(const Function& function)
-      : function_(std::addressof(function)), call_([](const void* held, Args... args) -> Result {
-          return (*static_cast<const Function*>(held))(std::forward<Args>(args)...);
+      : target_{.object = std::addressof(function)}, call_([](Target target, Args... args) -> Result {
+          return (*static_cast<const Function*>(target.object))(std::forward<Args>(args)...);
         }) {}
 
   explicit operator bool() const { return call_ != nullptr; }
   Result operator()(Args... args) const {
     if (!call_) throw std::bad_function_call();
-    return call_(function_, std::forward<Args>(args)...);
+    return call_(target_, std::forward<Args>(args)...);
   }
 
  private:
-  const void* function_ = nullptr;
-  Result (*call_)(const void*, Args...) = nullptr;
+  Target target_{};
+  Result (*call_)(Target, Args...) = nullptr;
 };
 
 }  // namespace silpack

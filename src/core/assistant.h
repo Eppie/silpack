@@ -1,8 +1,8 @@
 #pragma once
 
 #include <cstddef>
-#include <functional>
 
+#include "core/callback.h"
 #include "core/team.h"
 
 namespace silpack {
@@ -19,7 +19,7 @@ class Assistant {
   Assistant& operator=(const Assistant&) { return *this; }
 
   /// Call only when the last job is done. The job must not throw.
-  void start(std::function<void()> job);
+  void start(Callback<void> job);
   /// Returns when the last job is done. Any thread may call this.
   void wait() { team_.await(); }
 
@@ -47,7 +47,15 @@ class Assistant {
  private:
   static constexpr std::size_t kEnoughProcessors = 3;
 
-  std::function<void()> job_;
+  // Team borrows this address until wait(). Whichever thread claims the
+  // job is counted as busy for exactly the duration of the call.
+  struct Job {
+    Callback<void> run;
+    void operator()() const {
+      const Busy busy;
+      run();
+    }
+  } job_;
   Team team_{2};  // last, so that its thread is gone before the job is
 };
 

@@ -7,7 +7,7 @@
 
 namespace silpack {
 
-void encodeBytes(ByteView bytes, ArithmeticEncoder& encoder, const ModelFactory& create, ByteView example) {
+void encodeBytes(ByteView bytes, ArithmeticEncoder& encoder, ModelFactoryRef create, ByteView example) {
   progress::Stream progress(bytes.size());
   ContextMixingPredictor predictor(create, example);
   for (const std::uint8_t byte : bytes) {
@@ -20,8 +20,7 @@ void encodeBytes(ByteView bytes, ArithmeticEncoder& encoder, const ModelFactory&
   }
 }
 
-Bytes decodeBytes(ArithmeticDecoder& decoder, std::size_t size, const ModelFactory& create,
-                  ByteView example) {
+Bytes decodeBytes(ArithmeticDecoder& decoder, std::size_t size, ModelFactoryRef create, ByteView example) {
   decoder.checkedSize(size);
   progress::Stream progress(size);
   ContextMixingPredictor predictor(create, example);

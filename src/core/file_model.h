@@ -2,13 +2,13 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <functional>
 #include <memory>
 #include <span>
 #include <string_view>
 
 #include "core/array.h"
 #include "core/bytes.h"
+#include "core/callback.h"
 #include "core/contexts/context.h"
 #include "core/input/history.h"
 #include "core/model/mixer_context.h"
@@ -98,8 +98,8 @@ class FileModel {
 };
 
 // A predictor creates its model once, after its own history exists. Streams with
-// extra state (e.g. a list of text sections) can supply a capturing lambda.
-using ModelFactory = std::function<std::unique_ptr<FileModel>(const History&)>;
+// extra state can supply a capturing lambda. Keep its owner in the caller.
+using ModelFactoryRef = FunctionRef<std::unique_ptr<FileModel>(const History&)>;
 
 template <typename Model>
 std::unique_ptr<FileModel> makeModel(const History& history) {

@@ -34,7 +34,7 @@ namespace silpack {
 class ContextMixingPredictor final : public BitPredictor {
  public:
   /// The example is learned once before the first coded bit.
-  explicit ContextMixingPredictor(const ModelFactory& create, ByteView example = {});
+  explicit ContextMixingPredictor(ModelFactoryRef create, ByteView example = {});
   ContextMixingPredictor(const ContextMixingPredictor&) = delete;
   ContextMixingPredictor& operator=(const ContextMixingPredictor&) = delete;
 

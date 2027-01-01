@@ -50,7 +50,7 @@ std::size_t inputCount(std::size_t contexts, std::size_t matches, std::size_t fo
 
 }  // namespace
 
-ContextMixingPredictor::ContextMixingPredictor(const ModelFactory& create, ByteView example)
+ContextMixingPredictor::ContextMixingPredictor(ModelFactoryRef create, ByteView example)
     : model_(create(history_)),
       rates_(model_->learningRates()),
       contexts_(allContexts()),

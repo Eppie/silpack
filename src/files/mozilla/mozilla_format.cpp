@@ -65,7 +65,7 @@ enum Part : std::size_t {
   kParts
 };
 
-ModelFactory modelFor(Part part) {
+decltype(&makeModel<FileModel>) modelFor(Part part) {
   switch (part) {
     case kNamePart: return makeModel<NameModel>;
     case kConstantPart:
@@ -123,7 +123,7 @@ void putOther(ByteView stream, const Array<File*>& files) {
 }
 
 // The manifest tells us where each file ends, and whether to expect code or markup.
-ModelFactory textModel(const Array<File*>& files) {
+auto textModel(const Array<File*>& files) {
   return [&files](const History& history) { return std::make_unique<MozillaTextModel>(history, files); };
 }
 

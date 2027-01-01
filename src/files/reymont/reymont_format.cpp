@@ -9,9 +9,9 @@
 
 #include "core/coding/byte_stream.h"
 #include "core/symbols/symbol_coder.h"
-#include "files/reymont/pdf_layout_coder.h"
 #include "files/reymont/novel.h"
 #include "files/reymont/pdf_frame.h"
+#include "files/reymont/pdf_layout_coder.h"
 #include "files/reymont/reymont_text_model.h"
 
 namespace silpack::reymont {
@@ -35,13 +35,12 @@ Bytes swapLetters(Bytes text) {
   return text;
 }
 
-void encodePart(ByteView bytes, ArithmeticEncoder& encoder,
-                const ModelFactory& model = makeModel<FileModel>) {
+void encodePart(ByteView bytes, ArithmeticEncoder& encoder, ModelFactoryRef model = makeModel<FileModel>) {
   SymbolEncoder(encoder).codeEvenly(static_cast<std::uint32_t>(bytes.size()), 32);
   encodeBytes(bytes, encoder, model);
 }
 
-Bytes decodePart(ArithmeticDecoder& decoder, const ModelFactory& model = makeModel<FileModel>) {
+Bytes decodePart(ArithmeticDecoder& decoder, ModelFactoryRef model = makeModel<FileModel>) {
   const std::size_t size = SymbolDecoder(decoder).codeEvenly(0, 32);
   return decodeBytes(decoder, size, model);
 }

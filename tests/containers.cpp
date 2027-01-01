@@ -67,6 +67,11 @@ bool borrowedCallbacks() {
   const auto copy = ref;
   const silpack::FunctionRef<int(int)> empty;
   if (empty || !copy || copy(3) != 10) return false;
+  int (*pointer)(int) = [](int i) { return i * 2; };
+  const silpack::FunctionRef<int(int)> byValue = pointer;
+  pointer = nullptr;
+  const silpack::FunctionRef<int(int)> missing = pointer;
+  if (missing || !byValue || byValue(6) != 12) return false;
   try {
     empty(0);
   } catch (const std::bad_function_call&) {
