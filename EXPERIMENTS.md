@@ -241,3 +241,53 @@ On this Mac the model trains on many examples with the same layer weights. An Ar
 Changing the loop blocking alone made a training sample slower by 3–5%. The matrix version cut the mean time for 24 MR lessons on twelve workers from 0.174 seconds to 0.115. All 2,059,728 checked values matched. A single worker also benefited on batches for X-ray calibration, SAO motion and MR pixel prediction. In a separate full SAO test the accelerated encoder reproduced the archive exactly in 7.664 seconds. It decoded the earlier archive in 7.850 seconds. The accelerated decoder restored all MR bytes from the original trial archive in 297.749 seconds, compared with 364.582 earlier. On the existing X-ray archive it took 74.310 seconds, compared with 85.578. The loads on the computer varied between these runs. These changes in elapsed time cannot be attributed entirely to the matrix code.
 
 The recurrent predictors need to process one observation at a time. During training the model can collect the error vectors for up to 128 steps before adding their contributions to a matrix of gradients. This gave the same forecasts and weights on the tested shapes. On single-worker excerpts, encoding and decoding 47,996 Dickens bytes took 5.43 and 5.50 CPU seconds before and 4.93 and 4.84 after. For 48,000 Samba bytes the change was from 4.01 and 4.10 to 3.69 and 3.99. Both pairs of builds produced identical archives and decoded each other's output. These measurements include setup and do not establish full parallel speedups. The optimization does not change the compression model and receives no credit in the size total.
+
+## Executable size on Apple silicon
+
+The project has two optional packaging targets, described in [the build instructions](README.md). These numbers include the complete executable, Mach-O padding and its local signature. The archive totals above count only the twelve archives. All codecs use the same input and output rules. The standalone program contains no saved training state and needs no extra corpus file at decode time.
+
+The first step was to measure how much of the ordinary 3,261,064-byte Release executable went to symbol information, exports and signature space. Reducing these brought the packaged executable down to 2,452,992 bytes. Repeated C++ container and callback implementations were the next opportunity. The array, hash table and callback changes share allocation and dispatch code while keeping frequently exercised paths typed. The first array port ran slower when it invoked a callback to initialize each element, so the retained version lets the compiler initialize many elements at once. A custom string with heap storage lost time on short words and filenames. Keeping the system string and borrowing views only for comparisons worked better.
+
+| Revision | Change | Signed bytes with SME |
+| --- | --- | ---: |
+| 06a0fda | First compact baseline | 2,452,992 |
+| 45d3fa3 | Arrays, hash tables and callbacks | 2,147,600 |
+| b3cf000 | Generate SAO position tables on first use | 1,983,440 |
+| 76334f6 | Shared workers, sorting, constants, I/O and initialization | 1,850,032 |
+| 070f724 | First standalone small executable | 997,856 |
+| 9f89e10 | Limit additional inlining during the final link | 965,168 |
+| 059b0f4 | Share probability preparation and GRU steps | 948,752 |
+| 486258c | MR training loops and direct error reporting | 931,072 |
+| ce465ac | Mozilla tables, Webster ranking and NCI ordering | 914,352 |
+| 7d71d1c | Keep frequently executed loops intact while sharing repeated instructions | 897,936 |
+| 1e641ef | Rebuild tar paths in place and reuse literal line endings | **897,568** |
+
+The first four rows refer to the regular compact target. The remaining rows refer to the standalone target. Use the latter only for trusted inputs. It omits exception handling, stack protection and unwind tables. A codec failure ends the process immediately. The regular compact executable retains normal error handling.
+
+Compiling everything with the strongest size setting nearly doubled elapsed time on an early sample. The standalone target optimizes frequent arithmetic and prediction loops for speed, leaving setup and format handling optimized for size. Sharing every possible sequence of machine instructions produced a 915,488-byte trial at one stage but inserted extra calls into the mixer. Seven paired samples then took 3.55% longer. The linker's 16 KiB page alignment means a code change may save no file bytes until another change lets the program fit into one fewer page.
+
+MR gives a separate example of how changing a loop affects both size and speed. The compiler emitted many copies of fixed-length operations. Each training worker also read and wrote the same gradient accumulators eight times per tile. The revised loop feeds an entire tile to the gradient calculation and preserves the original pixel order for each weight. It reuses rows without a horizontal shift and shares the same tile across output blocks. Temporary storage for gathered states grows from 12 to 96 KiB per active gradient job. At 3c1524b, seven alternating pairs of 64 lessons took 15.3% less elapsed training time in aggregate. Forecasting 2,048 pixels after each training run took 0.08% more time. The probabilities matched byte for byte. Short MR inputs can skip training, so ordinary prefix tests would have missed this change.
+
+The later link protects the mixer, prefetch and X-ray arithmetic loops from the extra calls. Compared with 3c1524b, twelve alternating encode and decode pairs took 0.62% more elapsed time and 0.38% more cycles. Results varied by file. Three short Webster pairs took 2.46% longer. Extending the exemptions to more recurrent functions kept the same file length and failed to improve Webster.
+
+The final Samba change removes two dynamic imports. The code builds the member path directly in its tar field and uses a view of a literal for each line ending. A separate component test reassembled the entire 21,606,400-byte tar identically, including 1,573 headers and 39 character tables. Over three alternating passes, median time fell from 17.98 to 13.39 ms for 72 header reconstructions and from 196.95 to 179.65 ms for six passes through the tables. These short timings cover the transforms alone.
+
+### Final checks at 1e641ef
+
+Both default and SME builds passed all 89 fast cases and the edge suite. The two compact and two standalone executables each encoded 12 short fixtures to the exact previous archive bytes and independently decoded those earlier archives. All four signatures passed strict verification.
+
+| Build | Release with symbols | Regular compact | Standalone |
+| --- | ---: | ---: | ---: |
+| Default | 2,040,520 | 1,756,928 | 897,568 |
+| SME enabled | 2,057,800 | 1,773,408 | 897,568 |
+
+On the M4 Max with Apple Clang 17 and the macOS 15.5 SDK, 11 sample encode and decode pairs took 28.638 seconds with the final standalone SME build and 28.768 with the 2,452,992-byte compact SME baseline. Both timings include startup and file I/O. Each pair uses independent reference bytes for decoding. Run order alternates by case and reverses for decode. The samples include 65,000 SAO stars, 76 full-width X-ray rows, about 800 KB of NCI records and eight smaller inputs. OSDB was checked for correctness only. Elapsed time was close overall. The standalone build used 1.36% more cycles. The Samba and Mozilla samples took 4.54% and 2.28% less elapsed time, while Webster and XML took 3.84% and 2.77% more. These are short measurements on one machine.
+
+The full SAO and NCI inputs also passed exact archive and independent decode comparisons with the measured references. Each time below covers one run in seconds. The two directions combined took 0.94% less time for SAO and 3.65% more for NCI. The shorter NCI sample had favored the standalone build by 1.37%. The full-file timing is more representative. We have not timed all twelve full files again at this revision.
+
+| Full file | Archive bytes | Baseline encode | Baseline decode | Standalone encode | Standalone decode |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| sao | 1,804,484 | 7.091 | 7.354 | 7.013 | 7.295 |
+| nci | 142,924 | 18.161 | 18.162 | 18.813 | 18.838 |
+
+The same SME executable decoded the full 3,394,300-byte X-ray reference in 73.610 seconds. All 8,474,240 restored bytes matched the original.
