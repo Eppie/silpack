@@ -56,9 +56,10 @@ void writeFile(const char* path, const Bytes& data) {
 
 void printUsage() {
   std::fputs(
-      "usage: silpack [-v] c <input> <output>   compress\n"
+      "usage: silpack [-v] [-g] c <input> <output>   compress\n"
       "       silpack [-v] d <input> <output> [max-bytes]   decompress (default limit 1 GiB)\n"
-      "  -v   show progress, time left and the compression ratio so far\n",
+      "  -v   show progress, time left and the compression ratio so far\n"
+      "  -g   use the generic model, without the models for particular files\n",
       stderr);
 }
 
@@ -66,11 +67,16 @@ void printUsage() {
 
 int main(int argc, char** argv) {
   std::span arguments(argv + 1, argv + argc);
-  const bool verbose = !arguments.empty() && std::string_view(arguments[0]) == "-v";
-  if (verbose) arguments = arguments.subspan(1);
+  bool verbose = false, generic = false;
+  for (; !arguments.empty(); arguments = arguments.subspan(1)) {
+    const std::string_view option(arguments[0]);
+    if (option == "-v") verbose = true;
+    else if (option == "-g") generic = true;
+    else break;
+  }
   const std::size_t count = arguments.size();
   const std::string_view mode = count > 0 ? arguments[0] : "";
-  if (!((mode == "c" && count == 3) || (mode == "d" && (count == 3 || count == 4)))) {
+  if (!((mode == "c" && count == 3) || (mode == "d" && !generic && (count == 3 || count == 4)))) {
     printUsage();
     return 2;
   }
@@ -86,7 +92,7 @@ int main(int argc, char** argv) {
       if (parsed.ec != std::errc{} || parsed.ptr != end) fail<std::invalid_argument>("invalid byte limit");
     }
     const Bytes input = readFile(arguments[1]);
-    const silpack::FormatList formats = silpack::allFormats();
+    const silpack::FormatList formats = generic ? silpack::FormatList{} : silpack::allFormats();
     std::optional<ProgressDisplay> display;
     if (verbose) {
       const char* slash = std::strrchr(arguments[1], '/');

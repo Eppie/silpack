@@ -58,6 +58,7 @@ ctest --test-dir build -R ^edge_cases$ --output-on-failure  # also round-trip sm
 build/silpack c ../xml xml.xpk      # compress
 build/silpack d xml.xpk xml.out     # decompress
 build/silpack -v c ../xml xml.xpk   # show progress, speed and the time left
+build/silpack -g c ../xml xml.xpk   # use the shared core alone, without the model for xml
 ```
 
 On x86, the program is built for the computer that compiles it and uses AVX2 or AVX-512

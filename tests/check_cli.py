@@ -64,6 +64,16 @@ def check(program, directory):
         if output.read_bytes() != tar:
             raise RuntimeError("round trip failed", path)
         output.unlink()
+        if kind:
+            # -g skips the specialized codecs. Decoding needs no option.
+            run("-g", "c", source, archive)
+            if archive.read_bytes()[0] & 15:
+                raise RuntimeError("-g used a specialized codec", path)
+            run("d", archive, output)
+            if output.read_bytes() != tar:
+                raise RuntimeError("generic round trip failed", path)
+            output.unlink()
+            run("-g", "d", archive, output, status=2)
         print(f"{path!r} passed with format {kind}", flush=True)
 
 
