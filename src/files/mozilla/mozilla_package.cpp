@@ -69,9 +69,11 @@ std::size_t padding(std::size_t size) { return (kTarBlock - size % kTarBlock) % 
 
 }  // namespace
 
-std::string File::extension() const {
-  const std::size_t dot = name.rfind('.');
-  return dot == std::string::npos || name.find('/', dot) != std::string::npos ? "" : name.substr(dot + 1);
+std::string_view File::extension() const {
+  const std::string_view path = name;
+  const auto dot = path.rfind('.');
+  if (dot == path.npos || path.find('/', dot) != path.npos) return {};
+  return path.substr(dot + 1);
 }
 
 void File::setContents(ByteView bytes) {

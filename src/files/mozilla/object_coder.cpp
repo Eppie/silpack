@@ -31,9 +31,9 @@ constexpr std::array<std::string_view, 9> kTables = {".dynstr", ".rconst", ".dyn
                                                      ".pdata",  ".hash",   ".msym",   ".text"};
 
 bool isData(const Section& section) {
-  return std::ranges::find(kDataSections, section.name) != kDataSections.end();
+  return std::ranges::find(kDataSections, section.name()) != kDataSections.end();
 }
-bool isTable(const Section& section) { return std::ranges::find(kTables, section.name) != kTables.end(); }
+bool isTable(const Section& section) { return std::ranges::find(kTables, section.name()) != kTables.end(); }
 
 std::span<std::uint8_t> partOf(Bytes& contents, const Section& section) {
   return std::span(contents).subspan(section.offset, section.size);
@@ -456,7 +456,7 @@ void ObjectCoder::codeSymbols(SymbolCoder& coder, const ReadNames& readNames, st
     if (readNames) readNames(partOf(object.contents, layout.section(".dynstr")));
     for (const Section& section : layout.sections()) {
       if (section.size > 0 && !isData(section) && !isTable(section))
-        records.code(partOf(object.contents, section), hashText(section.name));
+        records.code(partOf(object.contents, section), hashText(section.name()));
     }
     symbols.code(object.contents, layout);
     object.library = {.layout = layout};

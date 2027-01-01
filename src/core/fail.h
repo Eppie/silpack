@@ -39,6 +39,6 @@ template <typename Error, typename... Args>
 #endif
 }
 
-[[noreturn]] inline void allocationFailed() { failAs<std::bad_alloc>("std::bad_alloc"); }
+[[noreturn, gnu::always_inline]] inline void allocationFailed() { failAs<std::bad_alloc>("std::bad_alloc"); }
 
 }  // namespace silpack

@@ -1,7 +1,6 @@
 #include "files/mozilla/interface_coder.h"
 
 #include <algorithm>
-#include <set>
 #include <string_view>
 #include <utility>
 
@@ -280,12 +279,13 @@ bool looksLikeId(const Id& id) {
 InterfaceIdCoder::InterfaceIdCoder(SymbolCoder& coder, ByteView constants)
     : coder_(coder),
       bytes_({.name = "id", .bits = 8, .sets = {16 * 8, 16 * 2}, .tableBits = 14, .usesForecast = true}) {
-  std::set<Id> ids;
+  // Only multiplicities matter in codeId. Deduplicate directly on the
+  // original 16 bytes, which contain the same id in a different byte order.
+  HashSet<std::string_view> ids;
   for (std::size_t i = 0; i + 16 <= constants.size(); i += 4) {
-    const Id id = idFromConstants(constants.subspan(i));
-    if (looksLikeId(id)) ids.insert(id);
-  }
-  for (const Id& id : ids) {
+    const auto bytes = constants.subspan(i, 16);
+    const Id id = idFromConstants(bytes);
+    if (!looksLikeId(id) || !ids.insert(asText(bytes)).second) continue;
     uint64_t soFar = 0;
     for (const std::size_t place : kIdOrder) {
       idsAfter_[soFar].push_back(id[place]);

@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <optional>
 #include <string>
+#include <string_view>
 
 #include "core/array.h"
 #include "core/bytes.h"
@@ -23,7 +24,7 @@ struct File {
   Bytes contents;  // not compressed
 
   /// The part of the name after the last dot.
-  std::string extension() const;
+  std::string_view extension() const;
   void setContents(ByteView bytes);  // and the kind that goes with them
 };
 

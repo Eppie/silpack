@@ -456,14 +456,14 @@ uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Sectio
                                       const ClassLinks& links) {
   Target& target = targets_[relocation.symbolIndex % kSections];
   if (target.last == 0) target.last = section.address;
-  const bool isCode = section.name == ".text";
+  const bool isCode = section.name() == ".text";
   const auto& procedures = library_->procedures;
   const auto procedureAfter = [&](uint64_t address) { return std::ranges::upper_bound(procedures, address); };
   std::optional<uint64_t> next = target.last + 8;
   const auto afterLast = isCode ? procedureAfter(target.last) : procedures.end();
   if (isCode) {
     next = afterLast == procedures.end() ? std::nullopt : std::optional(*afterLast);
-  } else if (section.name == ".rconst") {
+  } else if (section.name() == ".rconst") {
     next = nextString(target.last);
   }
   std::optional<uint64_t> matched;

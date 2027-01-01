@@ -76,6 +76,12 @@ class HashTable : protected RawMap {
 
   /// Calls visit(item) for each. The order means nothing, so the result must not depend on it.
   template <typename Visit>
+  void forEach(Visit visit) {
+    for (Entry* const node : places_) {
+      if (node) visit(static_cast<Node*>(node)->item);
+    }
+  }
+  template <typename Visit>
   void forEach(Visit visit) const {
     for (const Entry* const node : places_) {
       if (node) visit(static_cast<const Node*>(node)->item);

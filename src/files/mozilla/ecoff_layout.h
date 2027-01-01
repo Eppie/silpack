@@ -3,7 +3,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <optional>
-#include <string>
 #include <string_view>
 
 #include "core/array.h"
@@ -12,11 +11,13 @@
 namespace silpack::mozilla {
 
 struct Section {
-  std::string name;
+  char nameBytes[8]{};
+  std::uint8_t nameLength = 0;
   std::uint64_t address = 0;  // in memory
   std::size_t offset = 0;     // in the file
   std::size_t size = 0;       // 0 if it is not in the file
 
+  std::string_view name() const { return {nameBytes, nameLength}; }
   bool contains(std::uint64_t place) const { return place >= address && place - address < size; }
 };
 

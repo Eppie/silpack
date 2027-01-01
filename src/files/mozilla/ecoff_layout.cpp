@@ -1,6 +1,7 @@
 #include "files/mozilla/ecoff_layout.h"
 
 #include <algorithm>
+#include <cstring>
 #include <utility>
 
 #include "core/little_endian.h"
@@ -24,10 +25,11 @@ std::optional<EcoffLayout> EcoffLayout::read(ByteView contents) {
   layout.globalPointer_ = readLittleEndian(contents, kGlobalPointerOffset, 8);
   for (std::size_t header = kFixedHeaderSize; header < headerSize(contents); header += kSectionHeaderSize) {
     const auto name = contents.subspan(header, 8);
-    Section section{.name = std::string(name.begin(), std::ranges::find(name, 0)),
-                    .address = readLittleEndian(contents, header + 16, 8),
+    Section section{.address = readLittleEndian(contents, header + 16, 8),
                     .offset = readLittleEndian(contents, header + 32, 8),
                     .size = readLittleEndian(contents, header + 24, 8)};
+    std::memcpy(section.nameBytes, name.data(), name.size());
+    section.nameLength = static_cast<std::uint8_t>(std::ranges::find(name, 0) - name.begin());
     if (section.offset == 0) section.size = 0;
     if (section.offset > contents.size() || section.size > contents.size() - section.offset)
       return std::nullopt;

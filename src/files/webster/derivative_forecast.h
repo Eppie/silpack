@@ -13,6 +13,7 @@
 #include "core/array.h"
 #include "core/hash.h"
 #include "core/map.h"
+#include "core/sort.h"
 #include "files/webster/entry_state.h"
 #include "files/webster/lexicon.h"
 
@@ -140,8 +141,7 @@ class DerivativeForecast {
       }
     }
     if (candidates_.size() > 64) {
-      std::stable_sort(candidates_.begin(), candidates_.end(),
-                       [](const auto& a, const auto& b) { return a.prior > b.prior; });
+      stableSort(candidates_, [](const auto& a, const auto& b) { return a.prior > b.prior; });
       candidates_.resize(64);
     }
   }

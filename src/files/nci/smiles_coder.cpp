@@ -6,6 +6,7 @@
 #include <utility>
 
 #include "core/hash.h"
+#include "core/sort.h"
 
 namespace silpack::nci {
 namespace {
@@ -179,7 +180,7 @@ Array<SmilesCoder::Option> SmilesCoder::options(const HeavyAtomGraph& heavyGraph
       }
     }
   }
-  std::ranges::sort(result, [](const Option& a, const Option& b) {
+  insertionSort(result.data(), result.size(), [](const Option& a, const Option& b) {
     return std::tie(a.reach, a.order, a.ringSteps, a.looks, a.atom) <
            std::tie(b.reach, b.order, b.ringSteps, b.looks, b.atom);
   });
