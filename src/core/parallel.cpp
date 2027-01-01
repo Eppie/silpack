@@ -106,7 +106,7 @@ void WorkerPool::takeParts() {
 
 void Completion::finish() {
   if (state_.load(std::memory_order_relaxed) != State::kPending)
-    fail<std::future_error>(std::future_errc::promise_already_satisfied);
+    failAs<std::future_error>("task finished twice", std::future_errc::promise_already_satisfied);
   state_.store(State::kReady, std::memory_order_release);
   state_.notify_all();
 }
@@ -121,7 +121,7 @@ void Completion::cancelIfPending() {
 void Completion::wait() const {
   state_.wait(State::kPending, std::memory_order_acquire);
   if (state_.load(std::memory_order_relaxed) == State::kCancelled)
-    fail<std::future_error>(std::future_errc::broken_promise);
+    failAs<std::future_error>("task cancelled", std::future_errc::broken_promise);
 }
 
 AnyTask::AnyTask(std::unique_ptr<Job> job) : job_(std::move(job)) {
@@ -153,7 +153,7 @@ AnyTask::~AnyTask() {
 }
 
 void AnyTask::await() const {
-  if (!job_) fail<std::future_error>(std::future_errc::no_state);
+  if (!job_) failAs<std::future_error>("empty task", std::future_errc::no_state);
   job_->done.wait();
 #if defined(__cpp_exceptions)
   if (job_->failure) std::rethrow_exception(job_->failure);

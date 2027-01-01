@@ -2,8 +2,8 @@
 
 #include <cstdio>
 #include <cstdlib>
+#include <new>
 #include <stdexcept>
-#include <type_traits>
 
 namespace silpack {
 
@@ -17,17 +17,28 @@ namespace silpack {
 }
 #endif
 
-// Preserve the original exception types in the library and test builds.
+// Keep the argument types intact, including the bounds of string literals.
 template <typename Error = std::runtime_error, typename... Args>
 [[noreturn, gnu::always_inline]] inline void fail(const Args&... args) {
 #if defined(__cpp_exceptions)
   throw Error(args...);
 #else
-  if constexpr (sizeof...(Args) == 1 && (std::is_convertible_v<const Args&, const char*> && ...))
-    endWith(args...);  // Literal diagnostics need no temporary exception object.
-  else
-    endWith(Error(args...).what());
+  endWith(args...);
 #endif
 }
+
+// A few exceptions take error codes or no arguments. Supply the diagnostic
+// directly so the standalone CLI need not construct them to print what().
+template <typename Error, typename... Args>
+[[noreturn, gnu::always_inline]] inline void failAs([[maybe_unused]] const char* message,
+                                                   [[maybe_unused]] const Args&... args) {
+#if defined(__cpp_exceptions)
+  fail<Error>(args...);
+#else
+  endWith(message);
+#endif
+}
+
+[[noreturn]] inline void allocationFailed() { failAs<std::bad_alloc>("std::bad_alloc"); }
 
 }  // namespace silpack

@@ -43,7 +43,7 @@ class Callback {
   Result operator()() const { return call_(held_); }
 
  private:
-  static Result empty(const std::byte*) { fail<std::bad_function_call>(); }
+  static Result empty(const std::byte*) { failAs<std::bad_function_call>("empty callback"); }
   Result (*call_)(const std::byte*) = empty;
   alignas(void*) std::byte held_[3 * sizeof(void*)]{};
 };
@@ -83,7 +83,7 @@ class FunctionRef<Result(Args...)> {
 
   explicit operator bool() const { return call_ != nullptr; }
   Result operator()(Args... args) const {
-    if (!call_) fail<std::bad_function_call>();
+    if (!call_) failAs<std::bad_function_call>("empty callback");
     return call_(target_, std::forward<Args>(args)...);
   }
 

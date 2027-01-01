@@ -79,6 +79,10 @@ set_property(SOURCE
   ${PROJECT_SOURCE_DIR}/src/files/xray/row_wave.cpp
   APPEND PROPERTY COMPILE_OPTIONS -O2)
 
+# The fixed tile sizes otherwise produce many copies of the same loop body.
+set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/files/mr/noise_network.cpp
+  APPEND PROPERTY COMPILE_OPTIONS -fno-unroll-loops)
+
 set(out "${CMAKE_CURRENT_BINARY_DIR}")
 if(CMAKE_CONFIGURATION_TYPES)
   string(APPEND out "/$<CONFIG>")

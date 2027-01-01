@@ -300,13 +300,18 @@ void NoiseNetwork::goBack(Tile& tile, std::size_t step, std::size_t first) const
       const auto [up, right] = kNeighbors[neighbor];
       const std::size_t userY = y + static_cast<std::size_t>(up);
       if (userY >= kTileSide) continue;
-      alignas(kCacheLine) std::array<float, kPartPixels * kState> slopes{};
-      const float* const from = &tile.slopes[step + 1][userY * kTileSide * kState];
-      for (std::size_t x = 0; x < kTileSide; ++x) {
-        const std::size_t userX = x - static_cast<std::size_t>(right);  // wraps around if there is none
-        if (userX < kTileSide) std::copy_n(from + userX * kState, kState, &slopes[x * kState]);
+      const float* from = &tile.slopes[step + 1][userY * kTileSide * kState];
+      alignas(kCacheLine) std::array<float, kPartPixels * kState> shifted;
+      if (right != 0) {
+        // Shift rows only when the neighbor is in a different column.
+        const std::size_t gap = static_cast<std::size_t>(std::abs(right)) * kState;
+        const std::size_t start = right > 0 ? gap : 0;
+        const std::size_t count = shifted.size() - gap;
+        std::copy_n(from + (gap - start), count, shifted.data() + start);
+        std::fill_n(shifted.data() + (start ? 0 : count), gap, 0.0f);
+        from = shifted.data();
       }
-      layers_[step + 1].accumulateInputGradients({neighbor * kState, (neighbor + 1) * kState}, slopes.data(),
+      layers_[step + 1].accumulateInputGradients({neighbor * kState, (neighbor + 1) * kState}, from,
                                                  stateSlopes.data(), kPartPixels);
     }
   }
@@ -320,29 +325,27 @@ void NoiseNetwork::findGradient(std::span<const Tile> tiles, std::size_t layer, 
   const DenseLayer& all = layers_[layer];
   const std::size_t width = layer > 0 ? kState : kInputs;
   const Range inputs = {neighbor * width, (neighbor + 1) * width};
-  constexpr std::size_t kRowsAtOnce = 2;
   for (std::size_t block = blocks.begin; block < blocks.end; ++block) {
     const std::size_t constants = inputs.end == all.inputs();
     std::fill_n(gradient + (block * (all.inputs() + 1) + inputs.begin) * DenseLayer::kBlock,
                 (width + constants) * DenseLayer::kBlock, 0.0f);
   }
+  // Visit the pixels in the same order, holding the gradient accumulators
+  // for a whole tile instead of loading and storing them every two rows.
+  alignas(kCacheLine) std::array<float, kTilePixels * kState> states;
   for (const Tile& tile : tiles) {
-    for (std::size_t y = 0; y < kTileSide; y += kRowsAtOnce) {
-      alignas(kCacheLine) std::array<float, kRowsAtOnce * kTileSide * kState> states;
-      const float* in = states.data();
-      if (layer == 0) {
-        in = &tile.pixels[y * kTileSide * kInputs];
-      } else if (layer == kOutput) {
-        in = &tile.summaries[y * kTileSide * kState];
-      } else {
-        for (std::size_t row = 0; row < kRowsAtOnce; ++row) {
-          tile.states[layer - 1].copyRow(
-              y + row, neighbor, std::span(states).subspan(row * kTileSide * kState, kTileSide * kState));
-        }
+    const float* in = states.data();
+    if (layer == 0) {
+      in = tile.pixels.data();
+    } else if (layer == kOutput) {
+      in = tile.summaries.data();
+    } else {
+      for (std::size_t y = 0; y < kTileSide; ++y) {
+        tile.states[layer - 1].copyRow(
+            y, neighbor, std::span(states).subspan(y * kTileSide * kState, kTileSide * kState));
       }
-      all.accumulateParameterGradients(blocks, inputs, in, &tile.slopes[layer][y * kTileSide * all.outputs()],
-                                       kRowsAtOnce * kTileSide, gradient);
     }
+    all.accumulateParameterGradients(blocks, inputs, in, tile.slopes[layer].data(), kTilePixels, gradient);
   }
 }
 

@@ -22,11 +22,11 @@ void* RawArray::newItems(std::size_t bytes, std::size_t alignment) {
   // also divides the size in bytes, as required by aligned_alloc.
   if (alignment > 128) {
     if (void* items = std::aligned_alloc(alignment, bytes)) return items;
-    fail<std::bad_alloc>();
+    allocationFailed();
   }
   if (alignment) return allocateAligned(bytes);
   void* const items = std::malloc(bytes);
-  if (!items) fail<std::bad_alloc>();
+  if (!items) allocationFailed();
   return items;
 }
 
@@ -39,7 +39,7 @@ void RawArray::grow(std::size_t room, std::size_t itemSize, std::size_t alignmen
     items_ = items;
   } else {
     void* const items = std::realloc(items_, bytes);
-    if (!items) fail<std::bad_alloc>();
+    if (!items) allocationFailed();
     items_ = items;
   }
   room_ = room;
@@ -50,7 +50,7 @@ void RawArray::resizeBytes(std::size_t size, std::size_t itemSize, std::size_t a
     if (!items_ && !alignment) {  // The system may know of memory that is all zeros already.
       bytesFor(size, itemSize);
       items_ = std::calloc(size, itemSize);
-      if (!items_) fail<std::bad_alloc>();
+      if (!items_) allocationFailed();
       room_ = size;
     } else {
       if (size > room_) grow(size_ == 0 ? size : roomFor(size - size_), itemSize, alignment);
