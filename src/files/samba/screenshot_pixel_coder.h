@@ -48,8 +48,6 @@ class ScreenshotPixelCoder {
   void allowShade(std::uint8_t shade);
   /// The shades should be the same as `guesses`, if there are any.
   void codeShades(Bytes& shades, std::size_t width, const Bytes& guesses = {});
-  /// Codes whether the guess for pixel `i` is right.
-  bool codeIsRight(const Bytes& shades, std::size_t width, const Bytes& guesses, std::size_t i);
 
   static constexpr std::size_t kFlatContexts = 8;
   static constexpr std::size_t kShadeContexts = 54;
@@ -72,7 +70,6 @@ class ScreenshotPixelCoder {
   std::array<Memory, 5> memories_;
   PixelNeighborIndex pixelIndex_;
 
-  Bytes isWrong_;                     // for each pixel, whether its guess was wrong
   std::array<bool, 512> possible_{};  // by the bits of a shade so far, after a leading 1
   std::uint64_t pictures_ = 0;        // how many came before
 };

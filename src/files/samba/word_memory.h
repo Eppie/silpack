@@ -173,6 +173,9 @@ class WordMemory {
                                                   hashOf({part, bucket, distance}),
                                                   hashOf({g, last_.lower})};
       float score = -2.9f;
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
       for (std::size_t i = 0; i < factors.size(); ++i) {
         auto k = static_cast<std::uint16_t>(hashOf({i, factors[i]}));
         group.keys[i] = k;
@@ -183,6 +186,9 @@ class WordMemory {
       for (std::size_t i = start; i < num_; ++i) offers_[i].mass *= group.mass / sum;
     }
     for (std::size_t i = 0; i < num_; ++i) offers_[i].mass /= total;
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
     for (auto& group : groups_) group.mass /= total;
     escape_ = 1.0f / total;
   }
@@ -205,6 +211,9 @@ class WordMemory {
         auto& group = groups_[g];
         if (group.mass > 0) {
           const float error = group.posterior / sum - group.mass;
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
           for (auto key : group.keys) {
             auto& w = weights_[key];
             w.sum += error * error;

@@ -3,8 +3,10 @@
 #include <algorithm>
 #include <bit>
 #include <charconv>
+#include <initializer_list>
 #include <numeric>
 #include <string>
+#include <string_view>
 #include <utility>
 
 #include "core/hash.h"
@@ -28,11 +30,6 @@ constexpr uint32_t kOtherSection = 255;
 constexpr uint32_t kFarStep = 255;
 constexpr std::int64_t kMaxStep = 127;
 
-std::optional<uint64_t> lookUp(const HashMap<uint64_t, uint64_t>& map, uint64_t key) {
-  const auto found = map.find(key);
-  return found == map.end() ? std::nullopt : std::optional(found->second);
-}
-
 }  // namespace
 
 // Linkages within one object. Compute only from already known symbol names,
@@ -42,7 +39,7 @@ class RelocationCoder::ClassLinks {
   ClassLinks(const Library& object, ByteView constants, ByteView code)
       : lib_(object), constants_(constants), base_(lib_.layout.section(".rconst").address) {
     for (uint32_t i = 0; i < lib_.names.size(); ++i) names_.emplace(lib_.names[i], i);
-    info_ = index("__vtbl_3std9type_info__3std");
+    info_ = index({"__vtbl_3std9type_info__3std"});
     HashMap<std::string_view, uint64_t> primary;
     for (uint32_t i = 0; i < lib_.symbols.size(); ++i) {
       const auto& sym = lib_.symbols[i];
@@ -80,15 +77,14 @@ class RelocationCoder::ClassLinks {
           break;
         last.remove_prefix(static_cast<std::size_t>(number.ptr - last.data()) + n);
       }
-      const std::string owner(last);
-      const auto rtti = address("__T_" + owner);
-      if (path == last && rtti) pointers_[table - 8] = {2, rtti - 16};
-      if (path != last && primary.contains(last)) {
-        for (unsigned j = 0; j < 3; ++j) secondary_[table + j * 8] = primary.at(last) + j * 8;
-      } else if (path == last) {
-        pointers_[table] = {3, address("QueryInterface__" + owner + "XRC4nsIDPPv")};
-        pointers_[table + 8] = {4, address("AddRef__" + owner + "Xv")};
-        pointers_[table + 16] = {5, address("Release__" + owner + "Xv")};
+      if (path == last) {
+        const auto rtti = address({"__T_", last});
+        if (rtti) pointers_[table - 8] = {2, rtti - 16};
+        pointers_[table] = {3, address({"QueryInterface__", last, "XRC4nsIDPPv"})};
+        pointers_[table + 8] = {4, address({"AddRef__", last, "Xv"})};
+        pointers_[table + 16] = {5, address({"Release__", last, "Xv"})};
+      } else if (const auto entry = primary.find(last); entry != primary.end()) {
+        for (unsigned j = 0; j < 3; ++j) secondary_[table + j * 8] = entry->second + j * 8;
       }
     }
   }
@@ -102,9 +98,9 @@ class RelocationCoder::ClassLinks {
       const std::string_view pool(reinterpret_cast<const char*>(constants_.data()) + offset,
                                   std::min<std::size_t>(constants_.size() - offset, 256));
       const auto owner = pool.substr(0, pool.find('\0'));
-      const auto id = std::to_string(owner.size()) + std::string(owner);
-      symbols_[r.relocationAddress + 8] = index("__cxxexsig" + id);
-      const auto dtor = address("__dt__" + id + "Xv");
+      const auto length = std::to_string(owner.size());
+      symbols_[r.relocationAddress + 8] = index({"__cxxexsig", length, owner});
+      const auto dtor = address({"__dt__", length, owner, "Xv"});
       if (dtor) pointers_[r.relocationAddress + 16] = {6, dtor};
     }
     // The third section symbol is normally .text.
@@ -137,14 +133,18 @@ class RelocationCoder::ClassLinks {
   }
 
  private:
-  uint32_t index(const std::string& name) const {
-    const auto it = names_.find(name);
+  // The map keys still refer to the library. Reuse one buffer for temporary lookup names.
+  [[gnu::noinline]] uint32_t index(std::initializer_list<std::string_view> parts) {
+    key_.clear();
+    for (const auto part : parts) key_.append(part);
+    const auto it = names_.find(key_);
     return it == names_.end() ? 0 : it->second;
   }
-  uint64_t address(const std::string& name) const {
-    const auto id = index(name);
+  uint64_t address(std::initializer_list<std::string_view> parts) {
+    const auto id = index(parts);
     return id ? lib_.symbols[id].value : 0;
   }
+  std::string key_;
   const Library& lib_;
   ByteView constants_;
   uint64_t base_ = 0, classNameAt_ = 0;
@@ -412,16 +412,15 @@ void RelocationCoder::codeUnused(Relocation& relocation) {
   constexpr std::size_t kPeriod = 16;
   const std::size_t count = unusedSoFar_.size();
   const uint32_t last = count > 0 ? unusedSoFar_.back() : 0;
-  const auto next = unusedNext_.find(last);
-  const std::optional<uint64_t> follower =
-      next == unusedNext_.end() ? std::nullopt : std::optional<uint64_t>(next->second);
+  auto [next, inserted] = unusedNext_.try_emplace(last);
+  const std::optional<uint64_t> follower = inserted ? std::nullopt : std::optional<uint64_t>(next->second);
   const std::optional<uint64_t> periodic =
       count >= kPeriod ? std::optional<uint64_t>(unusedSoFar_[count - kPeriod]) : std::nullopt;
   const auto [two, four] = unusedHistory_.predict(last);
   relocation.unused = static_cast<uint32_t>(unused_.code(
       coder_, relocation.unused, 4, {follower, periodic, 0, last, two, four}, {last != 0, hashOf({last})}));
   unusedHistory_.observe(last, relocation.unused);
-  unusedNext_[last] = relocation.unused;
+  next->second = relocation.unused;
   unusedSoFar_.push_back(relocation.unused);
 }
 
@@ -429,12 +428,11 @@ void RelocationCoder::codeValue(Relocation& relocation, const ClassLinks& links)
   if (relocation.sectionNumber == 0) return;
   if (relocation.symbolIndex >= kFirstNamed && relocation.symbolIndex < library_->symbols.size()) {
     const Symbol& symbol = library_->symbols[relocation.symbolIndex];
-    const auto found = lastValue_.find(symbol.nameId);
-    const std::optional<uint64_t> before =
-        found == lastValue_.end() ? std::nullopt : std::optional(found->second);
+    auto [entry, inserted] = lastValue_.try_emplace(symbol.nameId);
+    const std::optional<uint64_t> before = inserted ? std::nullopt : std::optional(entry->second);
     relocation.value = values_.code(coder_, relocation.value, 8, {symbol.value, before, 0},
                                     {symbol.section, relocation.symbolIndex, symbol.nameId});
-    lastValue_[symbol.nameId] = relocation.value;
+    entry->second = relocation.value;
     return;
   }
   const auto& sections = library_->layout.sections();
@@ -462,9 +460,9 @@ uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Sectio
   const auto& procedures = library_->procedures;
   const auto procedureAfter = [&](uint64_t address) { return std::ranges::upper_bound(procedures, address); };
   std::optional<uint64_t> next = target.last + 8;
+  const auto afterLast = isCode ? procedureAfter(target.last) : procedures.end();
   if (isCode) {
-    const auto found = procedureAfter(target.last);
-    next = found == procedures.end() ? std::nullopt : std::optional(*found);
+    next = afterLast == procedures.end() ? std::nullopt : std::optional(*afterLast);
   } else if (section.name == ".rconst") {
     next = nextString(target.last);
   }
@@ -475,28 +473,34 @@ uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Sectio
   }
   const uint64_t about = hashOf({relocation.symbolIndex, current_.gap});
   const auto [kind, hint] = links.pointer(relocation.relocationAddress);
+  // Read the old predictions once, then replace them after coding the value.
+  auto [two, newPair] = target.nextAfter2.try_emplace(hashOf({target.last, target.beforeLast}));
+  auto [one, newSingle] = target.next.try_emplace(target.last);
   std::optional<uint64_t> guess;
   if (hint && bias_[kind].code(coder_, hint == relocation.value))
     guess = hint;
   else
     guess = pointers_.codeGuess(
         coder_, relocation.value,
-        {lookUp(target.nextAfter2, hashOf({target.last, target.beforeLast})),
-         lookUp(target.next, target.last), next, matched, relocation.relocationAddress + target.distance,
-         target.last, target.beforeLast,
+        {newPair ? std::nullopt : std::optional(two->second),
+         newSingle ? std::nullopt : std::optional(one->second), next, matched,
+         relocation.relocationAddress + target.distance, target.last, target.beforeLast,
          relocation.symbolIndex == 7 ? std::optional(relocation.relocationAddress + 8) : std::nullopt},
         {about, hashOf({about, recent_[1]}), hashOf({about, recent_[2]}), hashOf({about, recent_[3]}),
          hashOf({relocation.symbolIndex, pointers_.lastChoice()})});
   uint64_t value = guess.value_or(0);
   if (!guess) {
     // Not one of the guesses, but probably close to the last one.
-    const auto indexOf = [&](uint64_t address) {
-      return isCode ? procedureAfter(address) - procedures.begin() : static_cast<std::ptrdiff_t>(address / 8);
-    };
-    const std::int64_t base = indexOf(target.last);
-    const std::int64_t step = indexOf(relocation.value) - base;
+    // The upper bound supplies both the procedure index and an exact-match test,
+    // even if more than one procedure has the same address.
+    const auto after = isCode ? procedureAfter(relocation.value) : procedures.end();
+    const std::int64_t base =
+        isCode ? afterLast - procedures.begin() : static_cast<std::int64_t>(target.last / 8);
+    const auto indexOfValue =
+        isCode ? after - procedures.begin() : static_cast<std::int64_t>(relocation.value / 8);
+    const std::int64_t step = indexOfValue - base;
     const bool exact =
-        isCode ? std::ranges::binary_search(procedures, relocation.value) : relocation.value % 8 == 0;
+        isCode ? after != procedures.begin() && after[-1] == relocation.value : relocation.value % 8 == 0;
     const bool isNear = exact && step >= -kMaxStep && step <= kMaxStep;
     const uint32_t coded = codeUnit(steps_, isNear ? static_cast<uint32_t>(step + kMaxStep) : kFarStep,
                                     {relocation.symbolIndex, about, hashOf({about, recent_[1]}),
@@ -513,8 +517,8 @@ uint64_t RelocationCoder::codePointer(const Relocation& relocation, const Sectio
               places_.code(coder_, relocation.value - section.address, 8, {}, {relocation.symbolIndex});
     }
   }
-  target.nextAfter2[hashOf({target.last, target.beforeLast})] = value;
-  target.next[target.last] = value;
+  two->second = value;
+  one->second = value;
   target.beforeLast = target.last;
   target.last = value;
   target.distance = value - relocation.relocationAddress;

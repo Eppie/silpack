@@ -2,6 +2,7 @@
 
 #include <algorithm>
 #include <bit>
+#include <cassert>
 #include <limits>
 #include <optional>
 #include <stdexcept>
@@ -48,22 +49,56 @@ class Shades {
   std::array<std::uint8_t, 256> colorOf_{};
 };
 
+// Keep a border of the outside shade around the rows that can still be used.
+// The longest runs look 40 pixels left, 24 right and 24 rows up. The rendered
+// image also looks two rows ahead. Reuse the oldest row for each new one.
+class PixelRows {
+ public:
+  PixelRows(std::size_t width, std::size_t count, std::size_t height = 25) : count_(count) {
+    assert(count && count <= lines_.size());
+    if (!width || !height) return;
+    // A short, wide screenshot may need far fewer rows. Advance takes the
+    // last pointer first, so all earlier, never-written rows can share one.
+    const auto allocated = std::min(height, count - 1) + 1;
+    const auto stride = width + kLeft + kRight;
+    if (stride < width || stride > std::numeric_limits<std::size_t>::max() / allocated)
+      throw std::length_error("image width");
+    pixels_.assign(stride * allocated, kOutside);
+    for (std::size_t r = 0; r < count; ++r)
+      lines_[count - 1 - r] = pixels_.data() + std::min(r, allocated - 1) * stride + kLeft;
+  }
+
+  // During decoding only rows above and already written pixels to the
+  // left are read. Rendered rows, which look ahead, are filled in advance.
+  void advance() {
+    auto* oldest = lines_[count_ - 1];
+    for (auto i = count_ - 1; i; --i) lines_[i] = lines_[i - 1];
+    lines_[0] = oldest;
+  }
+
+  void append(ByteView guesses, std::size_t width) {
+    advance();
+    std::copy(guesses.begin(), guesses.end(), lines_[0]);
+    std::fill(lines_[0] + guesses.size(), lines_[0] + width, kOutside);
+  }
+
+  std::uint8_t* current() { return lines_[0]; }
+  const std::uint8_t* const* lines() const { return lines_.data(); }
+
+ private:
+  static constexpr std::size_t kLeft = 40, kRight = 24;
+  Bytes pixels_;
+  std::size_t count_;
+  std::array<std::uint8_t*, 25> lines_{};
+};
+
 // The pixels around the one that comes next, named by where they are: n for north, w for
 // west, and so on. All of those are known already.
 struct Neighbors {
-  Neighbors(const Bytes& shades, std::size_t width, std::size_t x, std::size_t y)
-      : shades_(shades),
-        width_(width),
-        x_(static_cast<std::ptrdiff_t>(x)),
-        y_(static_cast<std::ptrdiff_t>(y)) {}
+  Neighbors(const std::uint8_t* const* rows, std::size_t x)
+      : rows_(rows), x_(static_cast<std::ptrdiff_t>(x)) {}
 
-  uint64_t at(std::ptrdiff_t right, std::ptrdiff_t up) const {
-    const std::ptrdiff_t x = x_ + right;
-    const std::ptrdiff_t y = y_ - up;
-    if (x < 0 || y < 0 || x >= static_cast<std::ptrdiff_t>(width_)) return kOutside;
-    const std::size_t i = static_cast<std::size_t>(y) * width_ + static_cast<std::size_t>(x);
-    return i < shades_.size() ? shades_[i] : kOutside;
-  }
+  uint64_t at(std::ptrdiff_t right, std::ptrdiff_t up) const { return rows_[up][x_ + right]; }
 
   /// How many pixels in a row are the same as `w`, up to `limit`, in one direction.
   uint64_t run(std::ptrdiff_t right, std::ptrdiff_t up, std::ptrdiff_t stepRight, std::ptrdiff_t stepUp,
@@ -78,9 +113,8 @@ struct Neighbors {
   }
 
  private:
-  const Bytes& shades_;
-  std::size_t width_;
-  std::ptrdiff_t x_, y_;
+  const std::uint8_t* const* rows_;  // rows_[0] is the current row, rows_[1] the previous one
+  std::ptrdiff_t x_;
 
  public:
   uint64_t w = at(-1, 0), ww = at(-2, 0), www = at(-3, 0), wwww = at(-4, 0);
@@ -120,6 +154,31 @@ uint64_t averageOf(const PixelNeighborIndex::Matches& matches, uint64_t ifNone) 
     weights += weight;
   }
   return weights == 0 ? ifNone : sum / weights;
+}
+
+// Code whether the rendered shade agrees with the current pixel.
+bool codeIsRight(SymbolCoder& coder, SymbolModel& isRight, uint64_t shade, uint64_t guess, const Neighbors& p,
+                 const Neighbors& g, const Neighbors& e) {
+  const uint64_t east = g.at(1, 0);
+  const uint64_t south = g.at(0, -1);
+  const uint64_t look = hashOf({guess, g.w, g.n, east, south});
+  const uint64_t widerLook =
+      hashOf({look, g.nw, g.ne, g.ww, g.nn, g.at(2, 0), g.at(0, -2), g.at(1, -1), g.at(-1, -1)});
+  const bool isPlain = guess == g.w && guess == g.n && guess == east && guess == south;
+
+  // Where one is wrong, others are too.
+  const auto isWrong = [&](std::ptrdiff_t right, std::ptrdiff_t up) { return e.at(right, up) == 1; };
+  const uint64_t closest = hashOf({isWrong(-1, 0), isWrong(0, 1), isWrong(-1, 1), isWrong(1, 1),
+                                   isWrong(-2, 0), isWrong(0, 2), isWrong(2, 1)});
+  uint64_t count = 0;
+  for (std::ptrdiff_t right = -5; right < 0; ++right) count += isWrong(right, 0);
+  for (std::ptrdiff_t right = -5; right <= 5; ++right) count += isWrong(right, 1);
+  for (std::ptrdiff_t right = -4; right <= 4; ++right) count += isWrong(right, 2);
+
+  return coder.code(isRight, shade == guess,
+                    {hashOf({closest, isPlain}), hashOf({count, isPlain}), hashOf({look, count > 0}),
+                     widerLook, hashOf({count, guess, isWrong(-1, 0), isWrong(0, 1)}),
+                     hashOf({p.w == g.w, p.n == g.n, guess, p.w, p.n, p.nw, p.ne})});
 }
 
 }  // namespace
@@ -175,43 +234,32 @@ void ScreenshotPixelCoder::codePacking(GifPicture& picture) {
   }
 }
 
-bool ScreenshotPixelCoder::codeIsRight(const Bytes& shades, std::size_t width, const Bytes& guesses,
-                                       std::size_t i) {
-  const std::size_t x = i % width;
-  const std::size_t y = i / width;
-  const Neighbors p(shades, width, x, y);
-  // The guesses are known in all directions.
-  const Neighbors g(guesses, width, x, y);
-  const uint64_t guess = guesses[i];
-  const uint64_t east = g.at(1, 0);
-  const uint64_t south = g.at(0, -1);
-  const uint64_t look = hashOf({guess, g.w, g.n, east, south});
-  const uint64_t widerLook =
-      hashOf({look, g.nw, g.ne, g.ww, g.nn, g.at(2, 0), g.at(0, -2), g.at(1, -1), g.at(-1, -1)});
-  const bool isPlain = guess == g.w && guess == g.n && guess == east && guess == south;
-
-  // Where one is wrong, others are too.
-  const Neighbors e(isWrong_, width, x, y);
-  const auto isWrong = [&](std::ptrdiff_t right, std::ptrdiff_t up) { return e.at(right, up) == 1; };
-  const uint64_t closest = hashOf({isWrong(-1, 0), isWrong(0, 1), isWrong(-1, 1), isWrong(1, 1),
-                                   isWrong(-2, 0), isWrong(0, 2), isWrong(2, 1)});
-  uint64_t count = 0;
-  for (std::ptrdiff_t right = -5; right < 0; ++right) count += isWrong(right, 0);
-  for (std::ptrdiff_t right = -5; right <= 5; ++right) count += isWrong(right, 1);
-  for (std::ptrdiff_t right = -4; right <= 4; ++right) count += isWrong(right, 2);
-
-  return coder_.code(isRight_, shades[i] == guess,
-                     {hashOf({closest, isPlain}), hashOf({count, isPlain}), hashOf({look, count > 0}),
-                      widerLook, hashOf({count, guess, isWrong(-1, 0), isWrong(0, 1)}),
-                      hashOf({p.w == g.w, p.n == g.n, guess, p.w, p.n, p.nw, p.ne})});
-}
-
 void ScreenshotPixelCoder::codeShades(Bytes& shades, std::size_t width, const Bytes& guesses) {
   const bool hasGuesses = !guesses.empty();
-  isWrong_.assign(guesses.size(), 0);
+  const auto height = shades.empty() ? 0 : 1 + (shades.size() - 1) / width;
+  PixelRows past(width, 25, height);
+  PixelRows renderedRows(hasGuesses ? width : 0, 5), errors(hasGuesses ? width : 0, 3);
+  // The center of the five rendered rows is the current row.
+  ByteView remaining = guesses;
+  const auto loadRenderedRow = [&] {
+    auto row = remaining.first(std::min(remaining.size(), width));
+    renderedRows.append(row, width);
+    remaining = remaining.subspan(row.size());
+  };
+  if (hasGuesses) {
+    loadRenderedRow();
+    loadRenderedRow();
+  }
   for (std::size_t i = 0; i < shades.size(); ++i) {
-    const uint64_t x = i % width;
-    const Neighbors p(shades, width, x, i / width);
+    const std::size_t x = i % width;
+    if (x == 0) {
+      past.advance();
+      if (hasGuesses) {
+        loadRenderedRow();
+        errors.advance();
+      }
+    }
+    const Neighbors p(past.lines(), x);
     const uint64_t near = hashOf({p.w, p.n, p.nw, p.ne});
     const uint64_t middle = hashOf({near, p.ww, p.nn, p.nww, p.nee});
     const uint64_t far = hashOf({middle, p.nnw, p.nne, p.www, p.nnww, p.nnee, p.at(3, 1)});
@@ -246,9 +294,10 @@ void ScreenshotPixelCoder::codeShades(Bytes& shades, std::size_t width, const By
     bool isDone = false;
     const uint64_t rendered = hasGuesses ? guesses[i] : 0;
     if (hasGuesses) {
-      isDone = codeIsRight(shades, width, guesses, i);
+      const Neighbors g(renderedRows.lines() + 2, x), e(errors.lines(), x);
+      isDone = codeIsRight(coder_, isRight_, shades[i], guesses[i], p, g, e);
       if (isDone) shades[i] = guesses[i];
-      isWrong_[i] = !isDone;
+      errors.current()[x] = !isDone;
     } else if (isFlat) {
       const uint64_t up = p.run(0, 1, 0, 1, 24);
       const uint64_t left = p.run(-1, 0, -1, 0, 40);
@@ -430,6 +479,7 @@ void ScreenshotPixelCoder::codeShades(Bytes& shades, std::size_t width, const By
       if (lev < 17) ++rounding_[background][lev][shades[i] + 1 - tone(lev)];
       pixelIndex_.add(surroundings, keys, shades[i]);
     }
+    past.current()[x] = shades[i];
     const auto shade = static_cast<std::uint16_t>(shades[i] + 1);
     for (std::uint16_t* memory : seen) *memory = shade;
     seenRough = seenVeryRough = shade;

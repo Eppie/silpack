@@ -329,6 +329,9 @@ class ScopeForecast {
     for (std::size_t i = 0; i < count_; ++i) {
       const auto& item = offers_[i];
       if (!item.possible || item.name.size != name_.size) continue;
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
       for (auto key : keys(item)) {
         auto found = stops_.find(key);
         if (found == stops_.end()) continue;
@@ -376,6 +379,9 @@ class ScopeForecast {
     }
     if (start) {
       const float reset = 1.0f / std::max(available, 0.001f);
+#ifdef __clang__
+#pragma clang loop unroll(disable)
+#endif
       for (auto& p : outside_) p *= reset;
     }
     float mass = 0.0f, end = 0.0f;
