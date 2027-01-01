@@ -13,10 +13,11 @@
 namespace silpack::nci {
 namespace {
 
+// The largest entry is 3671. Widen to 64 bits before multiplying the entries.
 constexpr auto kPrimes = [] {
-  std::array<std::uint64_t, 512> primes{};
+  std::array<std::uint16_t, 512> primes{};
   std::size_t count = 0;
-  for (std::uint64_t n = 2; count < primes.size(); ++n) {
+  for (std::uint16_t n = 2; count < primes.size(); ++n) {
     bool isPrime = true;
     for (std::size_t i = 0; isPrime && i < count && primes[i] * primes[i] <= n; ++i)
       isPrime = n % primes[i] != 0;

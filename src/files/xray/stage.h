@@ -2,6 +2,7 @@
 
 #include <array>
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <span>
 
@@ -22,20 +23,20 @@ struct Estimate {
 // One way to correct an estimate.
 struct ExpertOptions {
   // What to learn from: the pixels nearby, or all of similar brightness, or all.
-  enum class Kind { kLocal, kByClass, kNetwork };
+  enum class Kind : std::uint8_t { kLocal, kByClass, kNetwork };
   Kind kind = Kind::kLocal;
 
   // What the correction is based on:
-  std::size_t pixels = 12;  // this many of the nearest pixels
-  std::size_t blocks = 21;  // the averages of this many blocks of pixels farther away
-  std::size_t errors = 8;   // how far off the estimates of the last pixels were
-  float limit = 5.0f;       // for all of these, relative to the spread
+  std::uint8_t pixels = 12;  // this many of the nearest pixels
+  std::uint8_t blocks = 21;  // the averages of this many blocks of pixels farther away
+  std::uint8_t errors = 8;   // how far off the estimates of the last pixels were
+  float limit = 5.0f;        // for all of these, relative to the spread
 
   LocalRegression::Options local{};
 
   // For kByClass:
-  std::size_t levels = 16;  // of brightness
-  bool byMirror = false;    // learn only from rows that were scanned by the same mirror
+  std::uint8_t levels = 16;  // of brightness
+  bool byMirror = false;     // learn only from rows that were scanned by the same mirror
   float memory = 100000.0f;
   float ridge = 300.0f;
 };

@@ -1,6 +1,7 @@
 #include "files/reymont/roman_font.h"
 
 #include <array>
+#include <cstdint>
 #include <cstdlib>
 #include <string_view>
 
@@ -49,9 +50,10 @@ constexpr std::array kWidths = {
 };
 
 constexpr auto kWidthOf = [] {
-  std::array<Length, 256> widths{};
+  std::array<std::int32_t, 256> widths{};
   for (const Letters& letters : kWidths) {
-    for (const char c : letters.characters) widths[static_cast<std::uint8_t>(c)] = scaled(letters.width);
+    const auto width = static_cast<std::int32_t>(scaled(letters.width));
+    for (const char c : letters.characters) widths[static_cast<std::uint8_t>(c)] = width;
   }
   return widths;
 }();

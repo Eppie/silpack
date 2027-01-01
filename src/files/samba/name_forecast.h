@@ -9,6 +9,7 @@
 #include "core/hash.h"
 #include "core/model/word_prefix_predictor.h"
 #include "core/text/text_state.h"
+#include "files/samba/forecast_correction.h"
 #include "files/samba/scope_forecast.h"
 #include "files/samba/word_memory.h"
 
@@ -90,12 +91,7 @@ class NameForecast {
 
  public:
   std::span<const float> probabilities() const {
-    static constexpr auto uniform = [] {
-      std::array<float, 256> values{};
-      values.fill(1.0f / 256);
-      return values;
-    }();
-    return hidden_ ? std::span<const float>(uniform) : network_.probabilities();
+    return hidden_ ? std::span<const float>(kNeutralOdds) : network_.probabilities();
   }
 
   std::span<const float> scopeProbabilities() const { return scope_.probabilities(); }
