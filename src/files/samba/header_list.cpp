@@ -94,14 +94,14 @@ Bytes joinHeaders(const HeaderList& list) {
     if ((folder.empty() && rest.empty()) || rest.size() > kTarNameLength - folder.size() ||
         rest.find('\0') != std::string_view::npos)
       fail("invalid Samba file name");
-    const std::string name = folder + std::string(rest);
-    const bool isFolder = name.ends_with('/');
-    if (isFolder) folder = name;
-
     Bytes header = list.first;
     header.resize(kTarBlock);
     std::fill_n(header.begin(), kTarNameLength, std::uint8_t{0});
-    std::ranges::copy(name, header.begin());
+    // Reconstruct the path directly in the fixed-width tar field.
+    const auto end = std::ranges::copy(folder, header.begin()).out;
+    std::ranges::copy(rest, end);
+    const bool isFolder = rest.empty() || rest.ends_with('/');
+    if (isFolder) folder.append(rest);
     writeOctal(header, kMode, numbers.mode);
     writeOctal(header, kSize, numbers.size);
     writeOctal(header, kTime, numbers.time);

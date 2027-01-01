@@ -45,7 +45,8 @@ class Style {
     appendHex(line, entry.code, entry.code > 0xFF ? 4 : 2);
     line.append(between_).append("0x");
     appendHex(line, entry.character, 4);
-    return line.append(beforeName_).append(names.nameOf(entry.character)).append(end_);
+    line.append(beforeName_).append(names.nameOf(entry.character)).append(end_);
+    return line;
   }
 
   /// Reads the numbers of a line. The rest may be different from how we would write it.
@@ -74,7 +75,7 @@ class Style {
 
   std::string between_;
   std::string beforeName_;
-  std::string end_;
+  std::string_view end_;
   bool isSmall_ = false;
 };
 
