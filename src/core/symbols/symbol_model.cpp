@@ -25,7 +25,6 @@ std::size_t roundUp(std::size_t n) { return (n + Mixer::kLanes - 1) / Mixer::kLa
 
 SymbolModel::SymbolModel(const Options& options)
     : bits_(options.bits),
-      trust_(options.contexts),
       inputs_(roundUp(options.contexts * ContextPredictor::kInputs + 1)),
       results_(Mixer::kLanes),
       lastMixer_(Mixer::kLanes, 256, 1.0f / static_cast<float>(2 + options.guides)),
@@ -58,12 +57,8 @@ BitProbability32 SymbolModel::p1() const {
 }
 
 void SymbolModel::predict() {
-  float* next = inputs_.data();
-  ContextPredictor::predictAll(contexts_, partial_, trust_.data(), next);
-  next += contexts_.size() * ContextPredictor::kInputs;
-  stretchInPlace(std::span(inputs_).first(trust_.size() * ContextPredictor::kInputs));
-  for (std::size_t i = 0; i < trust_.size(); ++i) inputs_[i * ContextPredictor::kInputs] *= trust_[i];
-  *next = kBias;
+  ContextPredictor::prepareInputs(contexts_, {0, contexts_.size()}, partial_, inputs_.data());
+  inputs_[contexts_.size() * ContextPredictor::kInputs] = kBias;
 
   const auto position = static_cast<std::size_t>(bitsSeen_);
   results_[0] = mixers_[0].mix(inputs_, partial_);

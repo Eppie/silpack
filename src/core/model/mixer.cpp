@@ -58,7 +58,9 @@ float Mixer::mix(std::span<const float> inputs, std::size_t set) {
     std::copy(initialWeights_.begin(), initialWeights_.end(), &weights_[set * inputs_]);
     isReady_[set] = 1;
   }
-  const float total = dotProduct(&weights_[set * inputs_], inputs.data(), inputs_);
+  const float* const weights = &weights_[set * inputs_];
+  const float total = inputs_ == kLanes ? dotProduct(weights, inputs.data(), kLanes)
+                                        : dotProduct(weights, inputs.data(), inputs_);
   const float result = std::clamp(total, -kMaxLogOdds, kMaxLogOdds);
   p_ = squash(result);
   return result;

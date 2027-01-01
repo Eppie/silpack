@@ -43,7 +43,6 @@ class SymbolModel {
 
   int bits_;
   Array<ContextPredictor> contexts_;
-  Array<float> trust_;
   Array<float> inputs_;
   Array<Mixer> mixers_;
   Array<float> results_;

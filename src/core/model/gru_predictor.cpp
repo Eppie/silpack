@@ -157,6 +157,16 @@ void forEachRun(std::size_t group, std::size_t rows, const Use& use) {
 
 float sigmoidGate(float input) { return squash(std::clamp(input, -kMaxGateInput, kMaxGateInput)); }
 
+// The hidden size is a multiple of 16. Process full groups so each gate can
+// use the same scalar formula without a separate loop for leftovers.
+[[gnu::noinline]] void sigmoidGates(const float* input, float* output, std::size_t size) {
+  for (std::size_t i = 0; i < size; i += 4) {
+    std::array<float, 4> result;
+    for (std::size_t j = 0; j < result.size(); ++j) result[j] = sigmoidGate(input[i + j]);
+    std::copy(result.begin(), result.end(), output + i);
+  }
+}
+
 // Numbers that look random, but are always the same.
 class Scatter {
  public:
@@ -315,8 +325,8 @@ void GruPredictor::advance(std::span<const std::uint32_t> tokens) {
     addRows(hiddenState_, recurrentWeights_.values.data() + some.begin, 3 * n,
             preactivations_.data() + some.begin, some.end - some.begin);
   });
-  for (std::size_t i = 0; i < n; ++i) step.updateGate[i] = sigmoidGate(preactivations_[i]);
-  for (std::size_t i = 0; i < n; ++i) step.resetGate[i] = sigmoidGate(preactivations_[n + i]);
+  sigmoidGates(preactivations_.data(), step.updateGate.data(), n);
+  sigmoidGates(preactivations_.data() + n, step.resetGate.data(), n);
   for (std::size_t i = 0; i < n; ++i) step.gatedPreviousState[i] = step.resetGate[i] * hiddenState_[i];
   myTeam().run(timeOf(n * n), [&](std::size_t share, std::size_t shares) {
     const Range some = shareOf(n, share, shares, 32);
@@ -324,8 +334,9 @@ void GruPredictor::advance(std::span<const std::uint32_t> tokens) {
     addRows(step.gatedPreviousState, recurrentWeights_.values.data() + from, 3 * n,
             preactivations_.data() + from, some.end - some.begin);
   });
-  for (std::size_t i = 0; i < n; ++i)
-    step.candidateState[i] = 2.0f * sigmoidGate(2.0f * preactivations_[2 * n + i]) - 1.0f;
+  for (std::size_t i = 0; i < n; ++i) preactivations_[2 * n + i] *= 2.0f;
+  sigmoidGates(preactivations_.data() + 2 * n, step.candidateState.data(), n);
+  for (float& candidate : step.candidateState) candidate = 2.0f * candidate - 1.0f;
   for (std::size_t i = 0; i < n; ++i)
     hiddenState_[i] += step.updateGate[i] * (step.candidateState[i] - hiddenState_[i]);
 }

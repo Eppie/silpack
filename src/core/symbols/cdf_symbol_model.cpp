@@ -71,13 +71,8 @@ BitProbability32 CdfSymbolModel::p1() const {
 }
 
 void CdfSymbolModel::predict() {
-  float* next = inputs_.data();
-  for (ContextPredictor& predictor : predictors_) {
-    const float trust = predictor.predict(partialByte_, next);
-    stretchInPlace(std::span(next, ContextPredictor::kInputs));
-    next[0] *= trust;
-    next += ContextPredictor::kInputs;
-  }
+  ContextPredictor::prepareInputs(predictors_, {0, predictors_.size()}, partialByte_, inputs_.data());
+  float* next = inputs_.data() + predictors_.size() * ContextPredictor::kInputs;
   // The number is from `low` up to but not including `low + size`.
   const int left = options_.bits - bitsSeen_;
   const auto size = std::int32_t{1} << left;

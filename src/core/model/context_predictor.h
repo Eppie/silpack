@@ -57,11 +57,7 @@ class alignas(kCacheLine) ContextPredictor {
     findCounter(partialByte);
     return judge(partialByte, probabilities);
   }
-  /// The same for several, each of which writes its result to `trust`. This is faster, since
-  /// it asks for the memory that the next few need.
-  static void predictAll(std::span<ContextPredictor> predictors, std::uint32_t partialByte, float* trust,
-                         float* probabilities);
-  /// The same for some of the predictors, turned into inputs for a mixer. Different threads can do
+  /// Predictions for some of the contexts, converted to mixer inputs. Different threads can do
   /// different ones. `inputs` are those of all predictors.
   static void prepareInputs(std::span<ContextPredictor> predictors, Range some, std::uint32_t partialByte,
                             float* inputs);
@@ -122,6 +118,10 @@ class alignas(kCacheLine) ContextPredictor {
   /// The two parts of predict().
   void findCounter(std::uint32_t partialByte);
   float judge(std::uint32_t partialByte, float* probabilities);
+
+  /// Prepare one batch, fetching the counters for the next few contexts ahead of time.
+  static void prepareLogOdds(std::span<ContextPredictor> predictors, std::uint32_t partialByte, float* trust,
+                             float* inputs);
 
   /// The bits so far, with a small letter turned into a capital one if case does not matter.
   std::uint32_t foldCase(std::uint32_t bits, std::uint32_t caseBit, std::uint32_t letterBit) const;

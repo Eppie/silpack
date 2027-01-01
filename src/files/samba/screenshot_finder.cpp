@@ -11,6 +11,7 @@
 
 #include "core/array.h"
 #include "core/callback.h"
+#include "core/sort.h"
 #include "files/samba/screenshot_solver.h"
 
 namespace silpack::samba {
@@ -224,8 +225,14 @@ void unifyCharacters(Screenshot& shot, const Bytes& picture, size_t width, std::
       if (variants.size() > 512 || cells.size() > 4096) return;
     }
   }
-  Array<std::pair<Glyph, size_t>> candidates(variants.begin(), variants.end());
-  std::ranges::stable_sort(candidates, [](const auto& a, const auto& b) { return a.second > b.second; });
+  // Keep the glyphs in the map. Sort at most 512 pointers, retaining
+  // the map's lexicographic order for equal frequencies.
+  using Entry = decltype(variants)::value_type;
+  Array<const Entry*> candidates;
+  candidates.reserve(variants.size());
+  for (const auto& entry : variants) candidates.push_back(&entry);
+  insertionSort(candidates.data(), candidates.size(),
+                [](const Entry* a, const Entry* b) { return a->second > b->second; });
   const auto xs = shot.across.samples(width), ys = shot.down.samples(picture.size() / width);
   // Only use output pixels entirely inside this character's rectangle.
   auto interior = [](const Array<int>& samples, size_t begin, size_t size) {
@@ -242,7 +249,8 @@ void unifyCharacters(Screenshot& shot, const Bytes& picture, size_t width, std::
     const auto col = interior(xs, x, dx), row = interior(ys, y, dy);
     const Glyph* selected = nullptr;
     int best = 7;
-    for (const auto& [g, count] : candidates) {
+    for (const auto* entry : candidates) {
+      const auto& g = entry->first;
       int miss = 0;
       for (const auto j : row) {
         for (const auto i : col) {

@@ -476,8 +476,8 @@ std::uint32_t ContextPredictor::foldCase(std::uint32_t bits, std::uint32_t caseB
   return ignoresCase_ && (bits & ~(caseBit | (caseBit - 1))) == letterBit ? bits & ~caseBit : bits;
 }
 
-void ContextPredictor::predictAll(std::span<ContextPredictor> predictors, std::uint32_t partialByte,
-                                  float* trust, float* probabilities) {
+void ContextPredictor::prepareLogOdds(std::span<ContextPredictor> predictors, std::uint32_t partialByte,
+                                      float* trust, float* inputs) {
   constexpr std::size_t kAhead = 8;
   const std::size_t count = predictors.size();
   if (partialByte >= 16 && partialByte < 32) {
@@ -486,7 +486,13 @@ void ContextPredictor::predictAll(std::span<ContextPredictor> predictors, std::u
   for (std::size_t i = 0; i < std::min(kAhead, count); ++i) predictors[i].findCounter(partialByte);
   for (std::size_t i = 0; i < count; ++i) {
     if (i + kAhead < count) predictors[i + kAhead].findCounter(partialByte);
-    trust[i] = predictors[i].judge(partialByte, probabilities + i * kInputs);
+    float* const next = inputs + i * kInputs;
+    trust[i] = predictors[i].judge(partialByte, next);
+    // Zero trust means no bit history. All four probabilities are 0.5, with log-odds +0.
+    if (trust[i] == 0.0f)
+      std::fill_n(next, kInputs, 0.0f);
+    else
+      stretchInPlace({next, kInputs});
   }
 }
 
@@ -566,8 +572,8 @@ void ContextPredictor::prepareInputs(std::span<ContextPredictor> predictors, Ran
   }
   std::array<float, kMost> trust;
   inputs += some.begin * kInputs;
-  predictAll(predictors.subspan(some.begin, count), partialByte, trust.data(), inputs);
-  stretchInPlace({inputs, count * kInputs});
+  prepareLogOdds(predictors.subspan(some.begin, count), partialByte, trust.data(), inputs);
+  // Keep the four log-odds together above, then scale the first of each group.
   for (std::size_t i = 0; i < count; ++i) inputs[i * kInputs] *= trust[i];
 }
 

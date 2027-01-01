@@ -37,9 +37,12 @@ set_property(SOURCE
   ${PROJECT_SOURCE_DIR}/src/core/coding/arithmetic_coder.cpp
   ${PROJECT_SOURCE_DIR}/src/core/input/history.cpp
   ${PROJECT_SOURCE_DIR}/src/core/model/byte_network.cpp
+  ${PROJECT_SOURCE_DIR}/src/core/model/context_predictor.cpp
   ${PROJECT_SOURCE_DIR}/src/core/model/dense_network.cpp
   ${PROJECT_SOURCE_DIR}/src/core/model/log_odds_correction.cpp
   ${PROJECT_SOURCE_DIR}/src/core/model/match_model.cpp
+  ${PROJECT_SOURCE_DIR}/src/core/model/mixer.cpp
+  ${PROJECT_SOURCE_DIR}/src/core/model/mixer_layer.cpp
   ${PROJECT_SOURCE_DIR}/src/core/parallel.cpp
   ${PROJECT_SOURCE_DIR}/src/core/symbols/candidate_scorer.cpp
   ${PROJECT_SOURCE_DIR}/src/core/symbols/cdf_symbol_model.cpp
@@ -69,11 +72,8 @@ set_property(SOURCE
   APPEND PROPERTY COMPILE_OPTIONS -O3)
 set_property(SOURCE
   ${PROJECT_SOURCE_DIR}/src/core/model/context_mixing_predictor.cpp
-  ${PROJECT_SOURCE_DIR}/src/core/model/context_predictor.cpp
   ${PROJECT_SOURCE_DIR}/src/core/model/dense_layer.cpp
   ${PROJECT_SOURCE_DIR}/src/core/model/gru_predictor.cpp
-  ${PROJECT_SOURCE_DIR}/src/core/model/mixer.cpp
-  ${PROJECT_SOURCE_DIR}/src/core/model/mixer_layer.cpp
   ${PROJECT_SOURCE_DIR}/src/files/mozilla/instruction_forecast.cpp
   ${PROJECT_SOURCE_DIR}/src/files/mozilla/register_forecast.cpp
   ${PROJECT_SOURCE_DIR}/src/files/xray/row_wave.cpp

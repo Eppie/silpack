@@ -184,10 +184,21 @@ void ScreenshotSolver::solveRows(Screenshot& screenshot, const Plan& plan, int r
 
     Array<BeamEntry>& beam = beams_[x];
     beam.clear();
-    std::ranges::copy_if(found, std::back_inserter(beam),
-                         [&](const BeamEntry& entry) { return entry.cost <= best + kMargin; });
-    std::ranges::stable_sort(beam, {}, &BeamEntry::cost);
-    if (beam.size() > beamWidth_) beam.resize(beamWidth_);
+    // Keep just the cheapest paths. A new path follows earlier paths
+    // of equal cost, including at the cutoff when the beam is full.
+    for (const auto& entry : found) {
+      if (entry.cost > best + kMargin) continue;
+      if (beam.size() < beamWidth_)
+        beam.push_back(entry);
+      else if (beam.empty() || entry.cost >= beam.back().cost)
+        continue;
+      auto i = beam.size() - 1;
+      while (i && entry.cost < beam[i - 1].cost) {
+        beam[i] = beam[i - 1];
+        --i;
+      }
+      beam[i] = entry;
+    }
   }
 
   size_t i = 0;
