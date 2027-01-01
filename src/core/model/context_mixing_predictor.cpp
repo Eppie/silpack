@@ -2,8 +2,11 @@
 
 #include <algorithm>
 #include <cmath>
+#include <initializer_list>
 #include <iterator>
+#include <utility>
 
+#include "core/attributes.h"
 #include "core/contexts/shared_contexts.h"
 #include "core/hash.h"
 #include "core/model/float32x16.h"
@@ -31,14 +34,18 @@ std::size_t apmIndex(std::uint64_t situation, std::uint32_t partialByte) {
 
 Array<ContextPredictor> makePredictors(const Array<Context>& contexts, const FileModel& model) {
   Array<ContextPredictor> predictors;
+  predictors.reserve(contexts.size());
   for (const Context& context : contexts)
     predictors.emplace_back(context.ignoresCase, model.tableBitsOf(context.name), model.tableWays());
   return predictors;
 }
 
-Array<MatchModel> makePlainTextMatches(const FileModel& model) {
-  if (!model.plainText()) return {};
-  return {MatchModel(12, 2), MatchModel(6, 1)};
+// Construct the large per-model tables in place.
+Array<MatchModel> makeMatches(std::initializer_list<std::pair<std::size_t, int>> settings) {
+  Array<MatchModel> matches;
+  matches.reserve(settings.size());
+  for (auto [length, misses] : settings) matches.emplace_back(length, misses);
+  return matches;
 }
 
 std::size_t inputCount(std::size_t contexts, std::size_t matches, std::size_t forecasts) {
@@ -50,13 +57,13 @@ std::size_t inputCount(std::size_t contexts, std::size_t matches, std::size_t fo
 
 }  // namespace
 
-ContextMixingPredictor::ContextMixingPredictor(ModelFactoryRef create, ByteView example)
+SILPACK_MINSIZE ContextMixingPredictor::ContextMixingPredictor(ModelFactoryRef create, ByteView example)
     : model_(create(history_)),
       rates_(model_->learningRates()),
       contexts_(allContexts()),
       contextPredictors_(makePredictors(contexts_, *model_)),
-      matches_{MatchModel(5, 2), MatchModel(12, 2), MatchModel(24, 2)},
-      plainTextMatches_(makePlainTextMatches(*model_)),
+      matches_(makeMatches({{5, 2}, {12, 2}, {24, 2}})),
+      plainTextMatches_(model_->plainText() ? makeMatches({{12, 2}, {6, 1}}) : Array<MatchModel>{}),
       forecasts_(model_->byteForecasts()),
       contextValues_(contexts_.size()),
       inputs_(inputCount(contexts_.size(), matches_.size() + plainTextMatches_.size(),
@@ -67,8 +74,8 @@ ContextMixingPredictor::ContextMixingPredictor(ModelFactoryRef create, ByteView 
                    1.0f / static_cast<float>(firstLayer_.size())),
       apmContexts_(model_->apmContexts()),
       apmContextValues_(apmContexts_.size()),
-      apms_(kApmCount + apmContexts_.size(),
-            AdaptiveProbabilityMap(std::size_t{1} << kApmContextBits, rates_.apmRate)),
+      apms_(makeProbabilityMaps(kApmCount + apmContexts_.size(), std::size_t{1} << kApmContextBits,
+                                rates_.apmRate)),
       lastMixer_(Mixer::kLanes, 256, 1.0f / static_cast<float>(1 + apms_.size())) {
   if (model_->calibrate()) calibration_.emplace(forecasts_.size());
   beginByte();
@@ -78,7 +85,7 @@ ContextMixingPredictor::ContextMixingPredictor(ModelFactoryRef create, ByteView 
   }
 }
 
-Array<Context> ContextMixingPredictor::allContexts() const {
+SILPACK_MINSIZE Array<Context> ContextMixingPredictor::allContexts() const {
   Array<Context> contexts;
   bindContexts(lastBytesContexts(), history_, contexts);  // first: knownLengths() counts on it
   bindContexts(patternContexts(), history_, contexts);
@@ -89,7 +96,7 @@ Array<Context> ContextMixingPredictor::allContexts() const {
 
 // The match models say themselves how far to trust them, going by how long the repeat is. In
 // these contexts, that depends on what they expect.
-Array<Context> ContextMixingPredictor::matchContexts() const {
+SILPACK_MINSIZE Array<Context> ContextMixingPredictor::matchContexts() const {
   const auto expected = [this]() -> std::uint64_t {
     const MatchModel* match = activeMatch();
     return match ? 1u + *match->expectedByte() : 0u;
@@ -113,7 +120,7 @@ Array<Context> ContextMixingPredictor::matchContexts() const {
   };
 }
 
-Array<MixerContext> ContextMixingPredictor::firstLayerMixerContexts() const {
+SILPACK_MINSIZE Array<MixerContext> ContextMixingPredictor::firstLayerMixerContexts() const {
   using Detail = MixerContext::Detail;
   Array<MixerContext> mixerContexts = {
       {"always the same", 1, [] { return std::size_t{0}; }, Detail::kNone},
@@ -132,7 +139,7 @@ Array<MixerContext> ContextMixingPredictor::firstLayerMixerContexts() const {
   return mixerContexts;
 }
 
-Array<MixerContext> ContextMixingPredictor::secondLayerMixerContexts() const {
+SILPACK_MINSIZE Array<MixerContext> ContextMixingPredictor::secondLayerMixerContexts() const {
   Array<MixerContext> mixerContexts = {
       {"length of the match", MatchModel::kLengthLevels, [this] { return longestMatch(); },
        MixerContext::Detail::kMatchAndPosition},
@@ -142,7 +149,7 @@ Array<MixerContext> ContextMixingPredictor::secondLayerMixerContexts() const {
   return mixerContexts;
 }
 
-void ContextMixingPredictor::share(std::span<ContextMixingPredictor*> models) {
+SILPACK_MINSIZE void ContextMixingPredictor::share(std::span<ContextMixingPredictor*> models) {
   auto& base = *models[0];
   for (auto layer : {&ContextMixingPredictor::firstLayer_, &ContextMixingPredictor::secondLayer_}) {
     Array<MixerLayer*> peers;
@@ -166,7 +173,7 @@ void ContextMixingPredictor::share(std::span<ContextMixingPredictor*> models) {
   }
 }
 
-void ContextMixingPredictor::continueFrom(const ContextMixingPredictor& other) {
+SILPACK_MINSIZE void ContextMixingPredictor::continueFrom(const ContextMixingPredictor& other) {
   const auto each = [](auto& own, const auto& others) {
     for (std::size_t i = 0; i < own.size(); ++i) own[i].continueFrom(others[i]);
   };

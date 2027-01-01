@@ -5,6 +5,7 @@
 #include <cstdint>
 #include <span>
 
+#include "core/attributes.h"
 #include "core/hash.h"
 #include "core/model/activation.h"
 #include "core/model/stretch_squash.h"
@@ -142,8 +143,8 @@ void NoiseNetwork::Grid::copyRow(std::size_t y, std::size_t neighbor, std::span<
   std::copy_n(from, to.size(), to.begin());
 }
 
-NoiseNetwork::NoiseNetwork(const Placement& placement, std::size_t width, std::size_t slices,
-                           std::size_t lessons)
+SILPACK_MINSIZE NoiseNetwork::NoiseNetwork(const Placement& placement, std::size_t width, std::size_t slices,
+                                           std::size_t lessons)
     : offsets_(nearestBefore(kPixels, width)),
       width_(width),
       states_(kSteps + 1, Grid(width, kRows)),

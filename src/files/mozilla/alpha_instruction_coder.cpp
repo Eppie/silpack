@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include "core/attributes.h"
 #include "core/hash.h"
 #include "files/mozilla/alpha.h"
 
@@ -15,7 +16,7 @@ constexpr int kMatchTableBits = 22;
 
 }  // namespace
 
-AlphaInstructionCoder::AlphaInstructionCoder(SymbolCoder& coder) : coder_(coder) {
+SILPACK_MINSIZE AlphaInstructionCoder::AlphaInstructionCoder(SymbolCoder& coder) : coder_(coder) {
   matches_[0].minLength = 4;
   matches_[1].minLength = 12;
   matches_[2].minLength = 6;

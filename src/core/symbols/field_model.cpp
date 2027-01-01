@@ -38,7 +38,7 @@ std::size_t roundUp(std::size_t n) { return (n + Mixer::kLanes - 1) / Mixer::kLa
 
 FieldModel::FieldModel(Options options)
     : options_(std::move(options)),
-      apms_(kApmCount, AdaptiveProbabilityMap(std::size_t{1} << kApmContextBits)),
+      apms_(makeProbabilityMaps(kApmCount, std::size_t{1} << kApmContextBits)),
       opinions_(Mixer::kLanes),
       lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kApmCount)) {
   if (options_.usesForecast || options_.scorer) calibration_.emplace(4);

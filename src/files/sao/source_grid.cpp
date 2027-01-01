@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/attributes.h"
 #include "core/model/float32x16.h"
 #include "core/model/stretch_squash.h"
 #include "files/sao/angles.h"
@@ -195,7 +196,7 @@ void SourceGrid::DigitDistribution::set(const std::array<float, 10>& probabiliti
   }
 }
 
-SourceGrid::SourceGrid()
+SILPACK_MINSIZE SourceGrid::SourceGrid()
     : zones_(2 * kZones),
       wideYears_(static_cast<std::size_t>(180 / kWideYearZone) + 1, Years(kYears, 1.0f / kYears)),
       years_(static_cast<std::size_t>(180 / kYearZone) + 1, Years(kYears, 1.0f / kYears)) {

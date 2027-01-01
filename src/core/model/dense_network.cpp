@@ -4,6 +4,7 @@
 #include <cmath>
 #include <utility>
 
+#include "core/attributes.h"
 #include "core/model/activation.h"
 #include "core/team.h"
 
@@ -15,7 +16,7 @@ constexpr std::size_t kWeightsPerNanosecond = 40;  // roughly what one thread ca
 
 }  // namespace
 
-DenseNetwork::DenseNetwork(const Array<std::size_t>& widths, std::uint64_t seed) {
+SILPACK_MINSIZE DenseNetwork::DenseNetwork(const Array<std::size_t>& widths, std::uint64_t seed) {
   for (std::size_t i = 0; i + 1 < widths.size(); ++i) {
     const bool isLast = i + 2 == widths.size();
     const float initialScale = isLast ? kOutputWeightScale : std::sqrt(3.0f / static_cast<float>(widths[i]));
@@ -23,7 +24,7 @@ DenseNetwork::DenseNetwork(const Array<std::size_t>& widths, std::uint64_t seed)
   }
 }
 
-DenseNetwork::BatchShard DenseNetwork::makeBatchShard(std::size_t examples) const {
+SILPACK_MINSIZE DenseNetwork::BatchShard DenseNetwork::makeBatchShard(std::size_t examples) const {
   BatchShard shard;
   shard.examples_ = examples;
   shard.activations_.emplace_back(examples * inputs());

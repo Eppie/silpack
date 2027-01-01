@@ -3,8 +3,9 @@
 #include <algorithm>
 #include <array>
 #include <cstddef>
-#include <vector>
 
+#include "core/array.h"
+#include "core/attributes.h"
 #include "core/memory.h"
 #include "core/model/stretch_squash.h"
 
@@ -17,14 +18,8 @@ class AdaptiveProbabilityMap {
  public:
   static constexpr float kDefaultRate = 0.02f;
 
-  explicit AdaptiveProbabilityMap(std::size_t contextCount, float rate = kDefaultRate)
-      : rate_(rate), curves_(contextCount) {
-    for (Curve& curve : curves_) {
-      for (std::size_t i = 0; i < kPoints; ++i) {
-        curve[i] = squash((static_cast<float>(i) - kCenter) * kSpacing);
-      }
-    }
-  }
+  [[gnu::noinline]] explicit AdaptiveProbabilityMap(std::size_t contextCount, float rate = kDefaultRate)
+      : rate_(rate), curves_(contextCount, initialCurve()) {}
 
   /// Asks for the memory that predict() is going to need.
   void prefetch(std::size_t context) const {
@@ -60,6 +55,14 @@ class AdaptiveProbabilityMap {
   static constexpr float kSpacing = 0.75f;
 
   using Curve = std::array<float, kPoints>;
+  static Curve initialCurve() {
+    Curve curve;
+    for (std::size_t i = 0; i < kPoints; ++i) {
+      curve[i] = squash((static_cast<float>(i) - kCenter) * kSpacing);
+    }
+    return curve;
+  }
+
   float rate_;
   AlignedVector<Curve> curves_;
   // Keep the pending update relative to its curve when copying a trained model.
@@ -67,5 +70,14 @@ class AdaptiveProbabilityMap {
   std::size_t lowerIndex_ = 0;
   float interpolationWeight_ = 0.0f;
 };
+
+/// Construct each map in place so that the large tables never need a temporary copy.
+SILPACK_MINSIZE [[gnu::noinline]] inline Array<AdaptiveProbabilityMap> makeProbabilityMaps(
+    std::size_t count, std::size_t contexts, float rate = AdaptiveProbabilityMap::kDefaultRate) {
+  Array<AdaptiveProbabilityMap> maps;
+  maps.reserve(count);
+  for (std::size_t i = 0; i < count; ++i) maps.emplace_back(contexts, rate);
+  return maps;
+}
 
 }  // namespace silpack

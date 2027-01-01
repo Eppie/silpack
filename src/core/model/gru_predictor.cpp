@@ -4,6 +4,8 @@
 #include <array>
 #include <cmath>
 
+#include "core/attributes.h"
+#include "core/callback.h"
 #include "core/lcg32.h"
 #include "core/model/activation.h"
 #include "core/model/apple_sme.h"
@@ -170,7 +172,7 @@ class Scatter {
 
 }  // namespace
 
-GruPredictor::GruPredictor(const Options& options)
+SILPACK_MINSIZE GruPredictor::GruPredictor(const Options& options)
     : hiddenSize_(options.hiddenSize),
       recurrentLearningRate_(options.recurrentLearningRate),
       outputLearningRate_(options.outputLearningRate),
@@ -199,7 +201,7 @@ GruPredictor::GruPredictor(const Options& options)
   }
 }
 
-std::size_t GruPredictor::addOutputHead(std::size_t classCount) {
+SILPACK_MINSIZE std::size_t GruPredictor::addOutputHead(std::size_t classCount) {
   outputHeads_.push_back(
       {classCount, AlignedVector<float>(classCount * hiddenSize_), AlignedVector<float>(classCount)});
   probabilities_.resize(std::max(probabilities_.size(), classCount));
@@ -213,7 +215,7 @@ void GruPredictor::averageParameters(std::span<GruPredictor*> networks, std::siz
   const float scale = 1.0f / static_cast<float>(networks.size());
   // Each worker handles disjoint ranges of weights in all networks. Use the same addition
   // order regardless of scheduling, and take differences so unchanged weights stay exact.
-  auto average = [&](auto weights) {
+  auto average = [&](FunctionRef<std::span<float>(GruPredictor&)> weights) {
     const auto& first = weights(*networks.front());
     const std::size_t end = first.size() * (worker + 1) / workers;
     std::array<float, 512> delta;
@@ -560,7 +562,8 @@ void GruPredictor::backpropagateStep(const Step& step, AlignedVector<float>& hid
   activeTokenIds_.insert(activeTokenIds_.end(), step.tokens.begin(), step.tokens.end());
 }
 
-void GruPredictor::updateAdamParameters(Parameters& parameters, std::size_t start, std::size_t count) {
+[[gnu::noinline]] void GruPredictor::updateAdamParameters(Parameters& parameters, std::size_t start,
+                                                          std::size_t count) {
   // Tokens only receive gradients on windows in which they occur. For a
   // rare token the older gradients can describe a much earlier network.
   // Keep the common initial learning schedule for all parameter groups.

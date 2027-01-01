@@ -5,6 +5,7 @@
 #include <cmath>
 #include <type_traits>
 
+#include "core/attributes.h"
 #include "core/model/apple_sme.h"
 #include "core/model/float32x16.h"
 #include "core/team.h"
@@ -228,7 +229,8 @@ class Noise {
 
 }  // namespace
 
-DenseLayer::DenseLayer(std::size_t inputs, std::size_t outputs, float initialScale, std::uint64_t seed)
+SILPACK_MINSIZE DenseLayer::DenseLayer(std::size_t inputs, std::size_t outputs, float initialScale,
+                                       std::uint64_t seed)
     : inputs_(inputs),
       outputs_(outputs),
       weights_((inputs + 1) * outputs),
@@ -367,7 +369,7 @@ void DenseLayer::transposeBlock(std::size_t block) {
   }
 }
 
-AdamWTrainer::Gradients AdamWTrainer::makeGradients(std::span<const DenseLayer> layers) {
+SILPACK_MINSIZE AdamWTrainer::Gradients AdamWTrainer::makeGradients(std::span<const DenseLayer> layers) {
   Gradients gradients;
   for (const DenseLayer& layer : layers) gradients.emplace_back(layer.parameterCount());
   return gradients;

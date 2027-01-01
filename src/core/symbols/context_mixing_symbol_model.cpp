@@ -42,7 +42,7 @@ ContextMixingSymbolModel::ContextMixingSymbolModel(const Options& options)
       nextInputs_(inputs_.size()),
       mixerContextIds_(options.mixerContextSizes.size()),
       results_(roundUp(options.mixerContextSizes.size() + 2)),
-      apms_(kApmCount, AdaptiveProbabilityMap(std::size_t{1} << kApmContextBits)),
+      apms_(makeProbabilityMaps(kApmCount, std::size_t{1} << kApmContextBits)),
       lastMixer_(Mixer::kLanes, 256, 1.0f / (1 + kApmCount)),
       feedbackFraction_(options.feedbackFraction),
       normalize_(options.normalize) {
