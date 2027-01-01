@@ -2,14 +2,13 @@
 #include <chrono>
 #include <cstdio>
 #include <exception>
-#include <fstream>
-#include <iterator>
+#include <memory>
 #include <optional>
+#include <span>
 #include <stdexcept>
 #include <string>
 #include <string_view>
 
-#include "core/array.h"
 #include "core/bytes.h"
 #include "core/codec.h"
 #include "files/all_formats.h"
@@ -19,17 +18,31 @@ namespace {
 
 using silpack::Bytes;
 
-Bytes readFile(const std::string& path) {
-  std::ifstream file(path, std::ios::binary);
-  if (!file) throw std::runtime_error("cannot open " + path);
-  return Bytes(std::istreambuf_iterator<char>(file), {});
+Bytes readFile(const char* path) {
+  std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::fopen(path, "rb"), std::fclose);
+  if (!file) throw std::runtime_error(std::string("cannot open ") + path);
+  // A block at a time, including for pipes that cannot report their size.
+  Bytes data;
+  constexpr std::size_t kBlock = 65536;
+  for (;;) {
+    const auto start = data.size();
+    data.resize(start + kBlock);
+    const auto n = std::fread(data.data() + start, 1, kBlock, file.get());
+    if (n < kBlock) {
+      if (std::ferror(file.get())) throw std::runtime_error(std::string("cannot read ") + path);
+      data.resize(start + n);
+      return data;
+    }
+  }
 }
 
-void writeFile(const std::string& path, const Bytes& data) {
-  std::ofstream file(path, std::ios::binary);
-  file.write(reinterpret_cast<const char*>(data.data()), static_cast<std::streamsize>(data.size()));
-  file.close();
-  if (!file) throw std::runtime_error("cannot write " + path);
+void writeFile(const char* path, const Bytes& data) {
+  std::FILE* const file = std::fopen(path, "wb");
+  if (file) {
+    const bool written = data.empty() || std::fwrite(data.data(), 1, data.size(), file) == data.size();
+    if (std::fclose(file) == 0 && written) return;
+  }
+  throw std::runtime_error(std::string("cannot write ") + path);
 }
 
 void printUsage() {
@@ -43,11 +56,11 @@ void printUsage() {
 }  // namespace
 
 int main(int argc, char** argv) {
-  silpack::Array<std::string> arguments(argv + 1, argv + argc);
-  const bool verbose = !arguments.empty() && arguments[0] == "-v";
-  if (verbose) arguments.erase(arguments.begin());
+  std::span arguments(argv + 1, argv + argc);
+  const bool verbose = !arguments.empty() && std::string_view(arguments[0]) == "-v";
+  if (verbose) arguments = arguments.subspan(1);
   const std::size_t count = arguments.size();
-  const std::string mode = count > 0 ? arguments[0] : "";
+  const std::string_view mode = count > 0 ? arguments[0] : "";
   if (!((mode == "c" && count == 3) || (mode == "d" && (count == 3 || count == 4)))) {
     printUsage();
     return 2;
@@ -64,7 +77,10 @@ int main(int argc, char** argv) {
     const Bytes input = readFile(arguments[1]);
     const silpack::FormatList formats = silpack::allFormats();
     std::optional<ProgressDisplay> display;
-    if (verbose) display.emplace(arguments[1].substr(arguments[1].find_last_of('/') + 1), mode == "c");
+    if (verbose) {
+      const std::string_view path = arguments[1];
+      display.emplace(std::string(path.substr(path.find_last_of('/') + 1)), mode == "c");
+    }
     const auto start = std::chrono::steady_clock::now();
     const Bytes output =
         mode == "c" ? silpack::compress(input, formats) : silpack::decompress(input, formats, limit);
