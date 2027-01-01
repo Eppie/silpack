@@ -5,12 +5,6 @@
 
 namespace silpack::nci {
 
-int HeavyAtomGraph::bondSum(int i) const {
-  int sum = 0;
-  for (const Neighbor& neighbor : neighbors(i)) sum += neighbor.order;
-  return sum;
-}
-
 int HeavyAtomGraph::boundedBondDistance(int from, int to, int limit) const {
   Array<bool> reached(atoms_.size());
   Array<int> frontier = {from};

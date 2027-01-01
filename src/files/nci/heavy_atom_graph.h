@@ -15,31 +15,38 @@ class HeavyAtomGraph {
     int order = 1;
   };
 
-  void addAtom(const Atom& atom) {
-    atoms_.push_back(atom);
-    neighbors_.emplace_back();
-  }
+  void addAtom(const Atom& atom) { atoms_.push_back({atom, {}}); }
   void addBond(int a, int b, int order) {
-    neighbors_[static_cast<std::size_t>(a)].push_back({b, order});
-    neighbors_[static_cast<std::size_t>(b)].push_back({a, order});
+    addNeighbor(a, b, order);
+    addNeighbor(b, a, order);
   }
 
-  void setCharge(int i, int charge) { atoms_[static_cast<std::size_t>(i)].charge = charge; }
-  void setParity(int i, int parity) { atoms_[static_cast<std::size_t>(i)].parity = parity; }
+  void setCharge(int i, int charge) { atoms_[static_cast<std::size_t>(i)].atom.charge = charge; }
+  void setParity(int i, int parity) { atoms_[static_cast<std::size_t>(i)].atom.parity = parity; }
 
   int size() const { return static_cast<int>(atoms_.size()); }
-  const Atom& atom(int i) const { return atoms_[static_cast<std::size_t>(i)]; }
-  const Array<Neighbor>& neighbors(int i) const { return neighbors_[static_cast<std::size_t>(i)]; }
+  const Atom& atom(int i) const { return atoms_[static_cast<std::size_t>(i)].atom; }
+  const Array<Neighbor>& neighbors(int i) const { return atoms_[static_cast<std::size_t>(i)].neighbors; }
   int degree(int i) const { return static_cast<int>(neighbors(i).size()); }
   /// The sum of the orders of an atom's bonds.
-  int bondSum(int i) const;
+  int bondSum(int i) const { return atoms_[static_cast<std::size_t>(i)].bondSum; }
 
   /// The number of bonds between two atoms, at most `limit`. `limit` if there is no path.
   int boundedBondDistance(int from, int to, int limit) const;
 
  private:
-  Array<Atom> atoms_;
-  Array<Array<Neighbor>> neighbors_;
+  struct Vertex {
+    Atom atom;
+    Array<Neighbor> neighbors;
+    int bondSum = 0;
+  };
+  Array<Vertex> atoms_;
+
+  void addNeighbor(int from, int to, int order) {
+    auto& vertex = atoms_[static_cast<std::size_t>(from)];
+    vertex.neighbors.push_back({to, order});
+    vertex.bondSum += order;
+  }
 };
 
 // Most molecules list their atoms and bonds in a regular way: hydrogens after all other

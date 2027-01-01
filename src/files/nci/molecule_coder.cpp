@@ -213,17 +213,18 @@ void MoleculeCoder::codeAtom(HeavyAtomGraph& heavyGraph, const HeavyAtomGraph& w
 
   // Many drawings share entire chains. Describe the last few atoms by their
   // positions relative to earlier neighbors, so a chain can match anywhere.
-  const auto chain = [&](int length) {
-    std::uint64_t hash = 0;
-    for (int j = i - 1; j >= 0 && i - j <= length; --j) {
-      hash = hashOf({hash, elementOf(j)});
-      for (const auto& link : heavyGraph.neighbors(j)) {
-        if (link.atom < j) hash = hashOf({hash, u(j - link.atom), u(link.order)});
-      }
+  // The four hashes cover prefixes of the same walk, including when the
+  // molecule has fewer than 3, 6 or 11 earlier atoms.
+  std::uint64_t shortChain = 0, middle = 0, longChain = 0, full = 0;
+  for (int j = i - 1; j >= 0; --j) {
+    full = hashOf({full, elementOf(j)});
+    for (const auto& link : heavyGraph.neighbors(j)) {
+      if (link.atom < j) full = hashOf({full, u(j - link.atom), u(link.order)});
     }
-    return hash;
-  };
-  const auto shortChain = chain(3), middle = chain(6), longChain = chain(11), full = chain(i);
+    if (i - j <= 3) shortChain = full;
+    if (i - j <= 6) middle = full;
+    if (i - j <= 11) longChain = full;
+  }
   const auto remaining = u(std::min(left, 5));
   const auto field = [&](Field which, ContextMixingSymbolModel& model, int value,
                          std::initializer_list<std::optional<std::uint64_t>> contexts) {
