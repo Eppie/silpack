@@ -3,11 +3,13 @@
 #include <array>
 #include <stdexcept>
 
+#include "core/packed_texts.h"
+
 namespace silpack::webster {
 namespace {
 
 // The order is part of the file format. Where one string starts with another, it comes first.
-constexpr std::array<std::string_view, 128> kMeanings = {
+constexpr std::array<std::string_view, 128> kMeaningViews = {
     // Elements, in the order of the enumeration.
     "<hw>", "</hw>", "<def>", "</def>", "<pos><i>", "</i></pos>", "<sn><b>", "</b></sn>", "<blockquote>",
     "</blockquote>", "<col><b>", "</b></col>", "<cd>", "</cd>", "<sd><i>", "</i></sd>", "<plw><b>",
@@ -28,10 +30,18 @@ constexpr std::array<std::string_view, 128> kMeanings = {
     "&fist;", "&radic;", "&deg;", "&sect;", "&prime;", "&lsquo;", "&frac12;", "&and;", "&bar;", "&pound;",
     "&?;", "&alpha;", "&phi;", "&frac14;", "&ssmile;", "&UPSILON;", "&flat;", "&pi;", "&DELTA;", "&theta;",
     "&sharp;", "&beta;"};
+constexpr PackedTexts<kMeaningViews> kMeanings;
 
 constexpr std::uint8_t kFirstCode = 128;
 constexpr std::uint8_t kFirstLetter = kLineBreak + 1;
 constexpr std::uint8_t kLetters = 64;
+constexpr std::size_t kEscapes = kFirstLetter - kFirstCode;
+static_assert([] {
+  for (std::size_t i = 0; i < kMeanings.size(); ++i) {
+    if (kMeanings[i].empty() || kMeanings[i].front() != (i < kEscapes ? '<' : '&')) return false;
+  }
+  return true;
+}());
 static_assert(kMeanings[kNewParagraph - kFirstCode] == "</p>\n<p>");
 static_assert(kMeanings[kFirstLetter - kFirstCode + kLetters - 1] == "&ograve;");
 
@@ -44,9 +54,13 @@ std::size_t findMeaning(std::string_view text) {
   if (text.front() != '<' && text.front() != '&') return kMeanings.size();
   // The new paragraph goes before the end of one.
   if (text.starts_with(kMeanings[kNewParagraph - kFirstCode])) return kNewParagraph - kFirstCode;
-  std::size_t i = 0;
-  while (i < kMeanings.size() && !text.starts_with(kMeanings[i])) ++i;
-  return i;
+  // Tags precede the ampersand escapes in the code table.
+  const bool tag = text.front() == '<';
+  const std::size_t end = tag ? kEscapes : kMeanings.size();
+  for (std::size_t i = tag ? 0 : kEscapes; i < end; ++i) {
+    if (text.starts_with(kMeanings[i])) return i;
+  }
+  return kMeanings.size();
 }
 
 }  // namespace

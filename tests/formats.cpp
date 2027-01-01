@@ -8,6 +8,7 @@
 #include <numeric>
 #include <stdexcept>
 #include <string>
+#include <string_view>
 
 #include "core/codec.h"
 #include "core/deflate/deflate.h"
@@ -158,6 +159,15 @@ bool scannerFade() {
     previous = strength;
   }
   return Scanner::strengthOfRow(0) < 0.5f;
+}
+
+bool elementNames() {
+  using namespace silpack::nci;
+  for (int i = 0; i < kElements; ++i) {
+    const auto name = elementName(i);
+    if (name.data()[name.size()] != '\0' || findElement(name) != i) return false;
+  }
+  return findElement(std::string_view("H\0", 2)) == 0 && findElement("Hel") == 0;
 }
 
 /// Hashes of a chain, two molecules where many atoms look the same, and two ions.
@@ -424,6 +434,7 @@ void testFormats(Suite& suite) {
   suite.check(paletteRoundTrip(), "duplicate colors in GIF palette");
   suite.check(scannerFade(), "MR scanner fade");
   suite.check(delayedNoise(), "MR delayed noise forecast");
+  suite.check(elementNames(), "NCI element names and terminating zeros");
   suite.check(structureHashes(), "NCI structure hashes");
 }
 

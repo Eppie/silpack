@@ -3,12 +3,25 @@
 #include <algorithm>
 #include <array>
 #include <charconv>
+#include <cstdint>
 #include <cstdio>
+#include <cstring>
 
 namespace silpack::nci {
 namespace {
 
-constexpr std::array<std::string_view, kElements> kNames = {
+// One or two letters and a trailing zero for writeRecord's %s.
+struct ElementSymbol {
+  char text[3]{};
+  std::uint8_t size;
+
+  template <std::size_t N>
+  consteval ElementSymbol(const char (&name)[N]) : size(N - 1) {
+    static_assert(N <= 3);
+    std::copy_n(name, N, text);
+  }
+};
+constexpr ElementSymbol kNames[kElements] = {
     "",   "H",  "He", "Li", "Be", "B",  "C",  "N",  "O",  "F",  "Ne", "Na", "Mg", "Al", "Si",
     "P",  "S",  "Cl", "Ar", "K",  "Ca", "Sc", "Ti", "V",  "Cr", "Mn", "Fe", "Co", "Ni", "Cu",
     "Zn", "Ga", "Ge", "As", "Se", "Br", "Kr", "Rb", "Sr", "Y",  "Zr", "Nb", "Mo", "Tc", "Ru",
@@ -95,11 +108,18 @@ void writeField(std::string& text, const char* name, const std::string& value) {
 
 }  // namespace
 
-std::string_view elementName(int element) { return kNames[static_cast<std::size_t>(element)]; }
+std::string_view elementName(int element) {
+  const auto& symbol = kNames[element];
+  return {symbol.text, symbol.size};
+}
 
 int findElement(std::string_view name) {
-  const auto found = std::find(kNames.begin(), kNames.end(), name);
-  return found == kNames.end() ? 0 : static_cast<int>(found - kNames.begin());
+  if (name.empty() || name.size() > 2 || name.back() == '\0') return 0;
+  const char symbol[] = {name[0], name.size() == 2 ? name[1] : '\0'};
+  for (int i = 1; i < kElements; ++i) {
+    if (std::memcmp(kNames[i].text, symbol, sizeof(symbol)) == 0) return i;
+  }
+  return 0;
 }
 
 std::string writeRecord(const Molecule& molecule) {

@@ -8,44 +8,46 @@
 #include <string_view>
 
 #include "core/map.h"
+#include "core/packed_texts.h"
+
 namespace silpack::mozilla {
 
 namespace {
 
 // How the compiler writes a type, for each kind of type in a type library, in the order of their
 // numbers. P stands for a pointer, R for a reference, C for something constant, and U for unsigned.
-struct TypeName {
-  std::string_view input;
-  std::string_view output;
+// Each pair gives the input and output spellings of one type.
+// clang-format off
+constexpr std::array<std::string_view, 2 * 26> kTypeNameViews = {
+    "c", "Pc",
+    "s", "Ps",
+    "i", "Pi",
+    "l", "Pl",
+    "Uc", "PUc",
+    "Us", "PUs",
+    "Ui", "PUi",
+    "Ul", "PUl",
+    "f", "Pf",
+    "d", "Pd",
+    "i", "Pi",
+    "c", "Pc",
+    "Us", "PUs",
+    "Pv", "PPv",
+    "RC4nsID", "PP4nsID",
+    "RC9nsAString", "R9nsAString",
+    "PCc", "PPc",
+    "PCUs", "PPUs",
+    "P", "PP",
+    "Pv", "PPv",
+    "P", "PP",
+    "PCc", "PPc",
+    "PCUs", "PPUs",
+    "RC10nsACString", "R10nsACString",
+    "RC10nsACString", "R10nsACString",
+    "RC9nsAString", "R9nsAString",
 };
-constexpr std::array<TypeName, 26> kTypeNames = {{
-    {"c", "Pc"},
-    {"s", "Ps"},
-    {"i", "Pi"},
-    {"l", "Pl"},
-    {"Uc", "PUc"},
-    {"Us", "PUs"},
-    {"Ui", "PUi"},
-    {"Ul", "PUl"},
-    {"f", "Pf"},
-    {"d", "Pd"},
-    {"i", "Pi"},
-    {"c", "Pc"},
-    {"Us", "PUs"},
-    {"Pv", "PPv"},
-    {"RC4nsID", "PP4nsID"},
-    {"RC9nsAString", "R9nsAString"},
-    {"PCc", "PPc"},
-    {"PCUs", "PPUs"},
-    {"P", "PP"},
-    {"Pv", "PPv"},
-    {"P", "PP"},
-    {"PCc", "PPc"},
-    {"PCUs", "PPUs"},
-    {"RC10nsACString", "R10nsACString"},
-    {"RC10nsACString", "R10nsACString"},
-    {"RC9nsAString", "R9nsAString"},
-}};
+// clang-format on
+constexpr PackedTexts<kTypeNameViews> kTypeNames;
 
 std::string withLength(std::string_view name) { return std::to_string(name.size()) + std::string(name); }
 
@@ -54,7 +56,7 @@ std::string nameOfType(const TypeLibrary& library, const TypeLibrary::Parameter&
   std::string result;
   for (std::size_t i = 0; i < parameter.type.size(); i += 1 + typeDetails(parameter.type[i])) {
     const std::size_t kind = parameter.type[i] & kTypeMask;
-    if (kind < kTypeNames.size()) result += isOutput ? kTypeNames[kind].output : kTypeNames[kind].input;
+    if (kind < kTypeNames.size() / 2) result += kTypeNames[2 * kind + (isOutput ? 1 : 0)];
     if (kind == kInterfaceType) {
       const std::size_t number = parameter.type[i + 1] * std::size_t{256} + parameter.type[i + 2];
       if (number > 0 && number <= library.interfaces.size())
