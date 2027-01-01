@@ -6,8 +6,11 @@
 #include <cstdint>
 #include <exception>
 #include <future>
+#include <memory>
 #include <mutex>
+#include <optional>
 #include <thread>
+#include <type_traits>
 #include <utility>
 
 #include "core/array.h"
@@ -73,14 +76,85 @@ inline void runTogether(std::size_t count, const WorkerPool::Work& work) {
   WorkerPool(count).run(count, work);
 }
 
-// A separate thread for work that overlaps its caller. get() propagates
-// failures, and destroying the future during unwinding still joins the task.
-template <typename Task>
-[[nodiscard]] auto startTask(Task task) {
-  return std::async(std::launch::async, [task = std::move(task)]() mutable {
-    const Busy busy;
-    return task();
-  });
+// Own the worker thread and its state independently of the result type.
+class AnyTask {
+ public:
+  AnyTask() = default;
+  AnyTask(AnyTask&& other) noexcept = default;
+  AnyTask& operator=(AnyTask&& other) noexcept;
+  ~AnyTask();
+
+  /// Whether there is anything to wait for, even if it is done.
+  bool isStarted() const { return job_ != nullptr; }
+
+ protected:
+  struct Job {
+    virtual ~Job() = default;
+    virtual void run() = 0;
+
+    std::exception_ptr failure;
+    std::atomic<bool> isDone{false};
+  };
+  explicit AnyTask(std::unique_ptr<Job> job);
+  /// Returns when the job is done, or throws what it threw. Any thread may call this.
+  void await() const;
+
+  std::unique_ptr<Job> job_;
+
+ private:
+  std::thread thread_;
+};
+
+// Work on a separate thread that overlaps its caller. get() propagates failures, and destroying the
+// task still waits for its thread.
+template <typename Result>
+class Task : private AnyTask {
+ public:
+  using AnyTask::isStarted;
+  Task() = default;
+  template <typename Work>
+  explicit Task(Work work) : AnyTask(std::make_unique<JobFor<Work>>(std::move(work))) {}
+
+  /// The result stays here, and any thread may ask for it.
+  const Result& get() const {
+    await();
+    return *static_cast<const JobWithResult&>(*job_).result;
+  }
+
+ private:
+  struct JobWithResult : Job {
+    std::optional<Result> result;
+  };
+  template <typename Work>
+  struct JobFor : JobWithResult {
+    explicit JobFor(Work w) : work(std::move(w)) {}
+    void run() override { this->result.emplace(work()); }
+    Work work;
+  };
+};
+
+template <>
+class Task<void> : private AnyTask {
+ public:
+  using AnyTask::isStarted;
+  Task() = default;
+  template <typename Work>
+  explicit Task(Work work) : AnyTask(std::make_unique<JobFor<Work>>(std::move(work))) {}
+
+  void get() const { await(); }
+
+ private:
+  template <typename Work>
+  struct JobFor : Job {
+    explicit JobFor(Work w) : work(std::move(w)) {}
+    void run() override { work(); }
+    Work work;
+  };
+};
+
+template <typename Work>
+[[nodiscard]] auto startTask(Work work) {
+  return Task<std::invoke_result_t<Work&>>(std::move(work));
 }
 
 // A producer signals each item when its consumer can use it. The promises

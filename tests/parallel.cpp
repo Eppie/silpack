@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <future>
 #include <thread>
+#include <utility>
 
 #include "core/array.h"
 #include "core/assistant.h"
@@ -100,6 +101,23 @@ bool failedProducer() {
   return false;
 }
 
+bool taskLifetime() {
+  unsigned finished = 0;
+  {
+    auto original = silpack::startTask([&] { ++finished; });
+    silpack::Task<void> moved;
+    moved = std::move(original);
+    if (original.isStarted() || !moved.isStarted()) return false;
+  }
+  if (finished != 1) return false;
+  const auto task = silpack::startTask([] { return 42; });
+  int second = 0;
+  auto reader = silpack::startTask([&] { second = task.get(); });
+  const int first = task.get();
+  reader.get();
+  return first == 42 && second == 42;
+}
+
 bool backgroundTask() {
   auto result = silpack::startTask([]() -> int { throw Failure{7}; });
   try {
@@ -157,6 +175,7 @@ void testParallel(Suite& suite) {
   suite.check(oneJobAtATime(), "assistant finishes each job");
   suite.check(cooperatingSections(), "barrier after one section fails");
   suite.check(failedProducer(), "pipeline wakes consumer on producer failure");
+  suite.check(taskLifetime(), "moved background task joins on destruction and shares results");
   suite.check(backgroundTask(), "background task exception");
 }
 

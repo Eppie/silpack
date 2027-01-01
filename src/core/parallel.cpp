@@ -90,4 +90,35 @@ void WorkerPool::takeParts() {
   }
 }
 
+AnyTask::AnyTask(std::unique_ptr<Job> job) : job_(std::move(job)) {
+  thread_ = std::thread([&job = *job_] {
+    const Busy busy;
+    try {
+      job.run();
+    } catch (...) {
+      job.failure = std::current_exception();
+    }
+    job.isDone.store(true, std::memory_order_release);
+    job.isDone.notify_all();
+  });
+}
+
+AnyTask& AnyTask::operator=(AnyTask&& other) noexcept {
+  if (this == &other) return *this;
+  if (thread_.joinable()) thread_.join();
+  thread_ = std::move(other.thread_);
+  job_ = std::move(other.job_);
+  return *this;
+}
+
+AnyTask::~AnyTask() {
+  if (thread_.joinable()) thread_.join();
+}
+
+void AnyTask::await() const {
+  if (!job_) throw std::future_error(std::future_errc::no_state);
+  job_->isDone.wait(false, std::memory_order_acquire);
+  if (job_->failure) std::rethrow_exception(job_->failure);
+}
+
 }  // namespace silpack

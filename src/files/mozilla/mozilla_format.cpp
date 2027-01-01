@@ -358,11 +358,10 @@ Bytes decode(ArithmeticDecoder& decoder, std::size_t size) {
   // The data model learns from the constants with their character tables
   // removed. The pointers need the complete constants, but can run while
   // the data is still being decoded. Share the compact form read-only.
-  const auto compact =
-      startTask([&] {
-        decodeText(package, parts[kTextPart]);
-        return decodeStream(parts[kConstantPart], kConstantPart, constantExamples(package, dataTables));
-      }).share();
+  const auto compact = startTask([&] {
+    decodeText(package, parts[kTextPart]);
+    return decodeStream(parts[kConstantPart], kConstantPart, constantExamples(package, dataTables));
+  });
   auto rest = startTask([&] {
     Bytes data = decodeStream(parts[kDataPart], kDataPart, compact.get());
     glyphs::restore(data);

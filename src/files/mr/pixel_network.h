@@ -3,7 +3,6 @@
 #include <array>
 #include <cstddef>
 #include <cstdint>
-#include <future>
 #include <span>
 
 #include "core/array.h"
@@ -90,7 +89,7 @@ class PixelNetwork {
   float* targetError_ = nullptr;
   Array<DenseNetwork::BatchShard> shards_;
   std::uint64_t random_ = 0;
-  std::future<void> practice_;  // comes last, so that it ends before anything it uses is gone
+  Task<void> practice_;  // comes last, so that it ends before anything it uses is gone
 };
 
 }  // namespace silpack::mr

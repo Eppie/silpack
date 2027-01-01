@@ -99,7 +99,7 @@ void PixelNetwork::learn(float value) {
 }
 
 void PixelNetwork::finishPractice() {
-  if (practice_.valid()) practice_.get();
+  if (practice_.isStarted()) practice_.get();
 }
 
 void PixelNetwork::beginRow() {
