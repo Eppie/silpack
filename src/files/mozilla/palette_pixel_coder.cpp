@@ -27,10 +27,45 @@ uint32_t difference(uint64_t a, uint64_t b) {
   return static_cast<uint32_t>(sum);
 }
 
-uint32_t distance(uint64_t a, uint64_t b) {
+[[gnu::noinline]] uint32_t distance(uint64_t a, uint64_t b) {
   if (a == b) return 0;
   if (a > 0xFFFFFF || b > 0xFFFFFF) return 12;
   return static_cast<uint32_t>(std::bit_width(difference(a, b)));
+}
+
+// Each pixel scores every entry against the same small set of palette colors.
+// Keep a row of distances per color and one more for neighbors outside the picture.
+using Distances = std::array<uint8_t, 256>;
+
+[[gnu::noinline]] Array<Distances> paletteDistances(const GifFrame& frame) {
+  const auto size = frame.palette.size();
+  Array<Distances> rows(size + 1);
+  for (std::size_t i = 0; i < size; ++i) {
+    for (std::size_t j = 0; j < i; ++j) {
+      rows[i][j] = rows[j][i] = static_cast<uint8_t>(distance(frame.palette[i], frame.palette[j]));
+    }
+    rows[size][i] = static_cast<uint8_t>(distance(kOutside, frame.palette[i]));
+  }
+  return rows;
+}
+
+// Use the same first entry for duplicate colors as the hints do.
+[[gnu::noinline]] std::optional<uint32_t> paletteIndex(const HashMap<uint32_t, uint32_t>& numberOf,
+                                                       uint64_t color) {
+  const auto found = numberOf.find(static_cast<uint32_t>(color));
+  return found == numberOf.end() ? std::nullopt : std::optional(found->second);
+}
+
+[[gnu::noinline]] uint64_t adjust(uint64_t sourceColor, uint64_t observed, uint64_t prevColor) {
+  if (observed > 0xFFFFFF || prevColor > 0xFFFFFF || sourceColor > 0xFFFFFF) return sourceColor;
+  uint64_t adjusted = 0;
+  for (int shift : {0, 8, 16}) {
+    auto channel = [&](uint64_t rgb) { return static_cast<int>((rgb >> shift) & 255); };
+    adjusted |= static_cast<uint64_t>(
+                    std::clamp(channel(sourceColor) + channel(observed) - channel(prevColor), 0, 255))
+                << shift;
+  }
+  return adjusted;
 }
 
 // Continue a gradient, but stay between the two nearest colors. Do this separately
@@ -92,6 +127,7 @@ void PalettePixelCoder::codePixels(GifFrame& frame) {
   uint64_t palette = 0;
   for (const uint32_t color : frame.palette) palette = hashOf({palette, color});
 
+  const auto distances = paletteDistances(frame);
   std::array<bool, 512> possible{};
   for (std::size_t i = 0; i < frame.palette.size(); ++i) {
     for (std::size_t j = i + 256; j; j >>= 1) possible[j] = true;
@@ -201,27 +237,26 @@ void PalettePixelCoder::codePixels(GifFrame& frame) {
                                   std::size_t{n == nw} << 2 | std::size_t{n == ne} << 3 |
                                   std::size_t{w == ww} << 4 | std::size_t{n == nn} << 5 |
                                   std::size_t{nw == nww} << 6 | std::size_t{ne == nne} << 7;
-      const auto numberFor = [&](uint64_t color) -> std::optional<uint32_t> {
-        const auto found = numberOf.find(static_cast<uint32_t>(color));
-        return found == numberOf.end() ? std::nullopt : std::optional(found->second);
-      };
       const std::array<uint64_t, kNeighborHints> neighbors = {w, n, nw, ne, ww, nn};
-      for (std::size_t i = 0; i < kNeighborHints; ++i) hints[i] = {numberFor(neighbors[i]), pattern};
-      hints[kNeighborHints] = {numberFor(old(0, 0)), std::min<std::size_t>(agreed, 31) * 4 +
-                                                         std::size_t{old(-1, 0) == w} * 2 +
-                                                         std::size_t{old(0, -1) == n}};
+      for (std::size_t i = 0; i < kNeighborHints; ++i)
+        hints[i] = {paletteIndex(numberOf, neighbors[i]), pattern};
+      hints[kNeighborHints] = {paletteIndex(numberOf, old(0, 0)), std::min<std::size_t>(agreed, 31) * 4 +
+                                                                      std::size_t{old(-1, 0) == w} * 2 +
+                                                                      std::size_t{old(0, -1) == n}};
       const std::array<uint64_t, kMemories> surroundings = {
           hashOf({w, n, nw, ne, 0}), hashOf({wide, 1}), hashOf({wider, 2}),
           hashOf(
               {wider, www, nnn, at(-3, 1), at(3, 1), at(-2, 2), at(2, 2), at(-1, 3), at(1, 3), at(-4, 0)})};
 
-      hints[kNeighborHints + 1 + kMemories] = {numberFor(repeat), likeX + 4 * distance(leftRepeat, w)};
-      hints[kNeighborHints + 2 + kMemories] = {numberFor(above), likeY + 4 * distance(topAbove, n)};
+      hints[kNeighborHints + 1 + kMemories] = {paletteIndex(numberOf, repeat),
+                                               likeX + 4 * distance(leftRepeat, w)};
+      hints[kNeighborHints + 2 + kMemories] = {paletteIndex(numberOf, above),
+                                               likeY + 4 * distance(topAbove, n)};
       std::size_t longest = 0;
       for (std::size_t i = 0; i < kMemories; ++i) {
         const auto found = memories_[i].find(surroundings[i]);
         if (found == memories_[i].end()) continue;
-        hints[kNeighborHints + 1 + i] = {numberFor(found->second.color),
+        hints[kNeighborHints + 1 + i] = {paletteIndex(numberOf, found->second.color),
                                          std::min<uint32_t>(found->second.timesRight, 15)};
         longest = (i + 1) * 16 + std::min<uint32_t>(found->second.timesRight, 15);
       }
@@ -251,33 +286,43 @@ void PalettePixelCoder::codePixels(GifFrame& frame) {
                    : static_cast<uint32_t>((((rgb >> 8) & 255) * 2 + ((rgb >> 16) & 255) + (rgb & 255)) >> 5);
       };
 
-      const auto adjust = [](uint64_t sourceColor, uint64_t observed, uint64_t prevColor) {
-        if (observed > 0xFFFFFF || prevColor > 0xFFFFFF || sourceColor > 0xFFFFFF) return sourceColor;
-        uint64_t adjusted = 0;
-        for (int shift : {0, 8, 16}) {
-          auto channel = [&](uint64_t rgb) { return static_cast<int>((rgb >> shift) & 255); };
-          adjusted |= static_cast<uint64_t>(
-                          std::clamp(channel(sourceColor) + channel(observed) - channel(prevColor), 0, 255))
-                      << shift;
-        }
-        return adjusted;
-      };
       const auto leftShift = adjust(q1, w, left1), topShift = adjust(q1, n, top1);
       const auto earlierLeft = adjust(q2, w, left2), earlierTop = adjust(q2, n, top2);
+      const auto row = [&](uint64_t color) -> const Distances& {
+        return distances[paletteIndex(numberOf, color).value_or(static_cast<uint32_t>(frame.palette.size()))];
+      };
+      const auto& fromW = row(w);
+      const auto& fromN = row(n);
+      const auto& fromNw = row(nw);
+      const auto& fromNe = row(ne);
+      const auto& fromWw = row(ww);
+      const auto& fromNn = row(nn);
+      const auto& fromRepeat = row(repeat);
+      const auto& fromAbove = row(above);
+      const auto& fromQ1 = row(q1);
+      const auto& fromQ2 = row(q2);
+      const auto& fromNww = row(nww);
+      const auto& fromNnw = row(nnw);
+      const auto& fromNne = row(nne);
+      const auto& fromNee = row(nee);
+      const auto oldLeft = old(-1, 0) == w, oldTop = old(0, -1) == n;
+      const auto westLight = light(w), northLight = light(n), gradLight = light(predicted);
+      const auto farWestLight = light(ww), farNorthLight = light(nn), cornerLight = light(nw);
+      const auto q1Light = light(q1), q2Light = light(q2);
       const auto score = [&](uint32_t i) {
         const uint64_t color = frame.palette.empty() ? kOutside : frame.palette[i];
-        const uint64_t west = distance(color, w), north = distance(color, n);
-        const uint64_t corner = distance(color, nw), aboveRight = distance(color, ne);
+        const uint64_t west = fromW[i], north = fromN[i];
+        const uint64_t corner = fromNw[i], aboveRight = fromNe[i];
         const uint64_t grad = distance(color, predicted), oldColor = distance(color, previous);
         const uint64_t uses = static_cast<uint64_t>(std::bit_width(frequency[i]));
         const uint64_t age = last[i] ? static_cast<uint64_t>(std::bit_width(place + 1 - last[i])) : 32;
         const uint64_t near = (w == color) + 2u * (n == color) + 4u * (nw == color) + 8u * (ne == color);
 
-        const auto farWest = distance(ww, color), farNorth = distance(nn, color);
+        const auto farWest = fromWw[i], farNorth = fromNn[i];
         const uint64_t dither = (ww == color) + 2u * (nn == color) + 4u * (nw == color) + 8u * (ne == color);
-        const uint64_t xdist = distance(repeat, color), ydist = distance(above, color);
+        const uint64_t xdist = fromRepeat[i], ydist = fromAbove[i];
 
-        const uint64_t d1 = distance(color, q1), d2 = distance(color, q2);
+        const uint64_t d1 = fromQ1[i], d2 = fromQ2[i];
         const uint64_t seen1 = static_cast<uint64_t>(std::bit_width(first[i]));
         const uint64_t seen2 = static_cast<uint64_t>(std::bit_width(second[i]));
         const auto l = light(color);
@@ -293,14 +338,14 @@ void PalettePixelCoder::codePixels(GifFrame& frame) {
                        hashOf({west, north}),
                        hashOf({west, contrast, north}),
                        hashOf({grad, contrast, uses}),
-                       hashOf({distance(ww, color), west}),
-                       hashOf({distance(nn, color), north}),
+                       hashOf({farWest, west}),
+                       hashOf({farNorth, north}),
                        hashOf({near, pattern}),
                        hashOf({age, paletteBits}),
                        hashOf({uses, paletteBits}),
                        hashOf({oldColor, std::min<std::size_t>(agreed, 8)}),
                        hashOf({grad, edge}),
-                       hashOf({near, oldColor, old(-1, 0) == w, old(0, -1) == n}),
+                       hashOf({near, oldColor, oldLeft, oldTop}),
                        hashOf({near, color == GifFrame::kTransparent}),
                        hashOf({uses, age, near}),
                        hashOf({color, w}),
@@ -315,15 +360,15 @@ void PalettePixelCoder::codePixels(GifFrame& frame) {
                        hashOf({west, farWest, sx, contrast}),
                        hashOf({north, farNorth, sy, contrast}),
                        hashOf({near, dither, pattern}),
-                       hashOf({l, light(w), light(n)}),
-                       hashOf({l, light(predicted)}),
-                       hashOf({l, light(ww), light(w)}),
-                       hashOf({l, light(nn), light(n)}),
-                       hashOf({l, light(nw), light(predicted)}),
+                       hashOf({l, westLight, northLight}),
+                       hashOf({l, gradLight}),
+                       hashOf({l, farWestLight, westLight}),
+                       hashOf({l, farNorthLight, northLight}),
+                       hashOf({l, cornerLight, gradLight}),
                        hashOf({i == 0, pattern, near}),
                        hashOf({aboveRight, corner, dither, near}),
-                       hashOf({distance(color, nww), distance(color, nnw), corner}),
-                       hashOf({distance(color, nne), distance(color, nee), aboveRight}),
+                       hashOf({fromNww[i], fromNnw[i], corner}),
+                       hashOf({fromNne[i], fromNee[i], aboveRight}),
                        hashOf({near, paletteBits, uses}),
                        hashOf({panel, d1, like1}),
                        hashOf({panel, d2, like2}),
@@ -335,8 +380,8 @@ void PalettePixelCoder::codePixels(GifFrame& frame) {
                        hashOf({panel, seen1, uses}),
                        hashOf({panel, seen2, uses}),
                        hashOf({panel, seen1, seen2, near}),
-                       hashOf({panel, light(q1), l}),
-                       hashOf({panel, light(q2), l}),
+                       hashOf({panel, q1Light, l}),
+                       hashOf({panel, q2Light, l}),
                        hashOf({panel, distance(color, leftShift), distance(color, topShift)}),
                        hashOf({panel, distance(color, earlierLeft), distance(color, earlierTop)}),
                        hashOf({panel, color, q1}),
@@ -364,7 +409,7 @@ void PalettePixelCoder::codePixels(GifFrame& frame) {
       if (color != w && color != n) {
         const auto update = [&](auto& scores, std::size_t& best, std::size_t available, std::size_t step) {
           for (std::size_t d = 3; d <= std::min<std::size_t>(256, available); ++d) {
-            const auto gap = distance(color, colors[place - d * step]);
+            const auto gap = distances[pixel][frame.colorIndices[place - d * step]];
             scores[d] = scores[d] * 0.999f + (gap == 0 ? 2.0f : gap <= 4 ? 1.0f : 0.0f);
             if (scores[d] > scores[best]) best = d;
           }
