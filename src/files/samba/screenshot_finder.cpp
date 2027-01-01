@@ -438,6 +438,19 @@ bool Finder::findBox() {
          findLines(screenshot_.down, height_, [&](size_t y) { return picture_[y * width_ + 2 * kMargin]; });
 }
 
+// Both searches try the most votes first, but prefer different shades on ties.
+Bytes rankedShades(const std::array<int, 256>& votes, int minimum, bool lighterFirst) {
+  Array<std::pair<int, int>> order;
+  for (size_t i = 0; i < votes.size(); ++i) {
+    const int shade = static_cast<int>(i);
+    if (votes[i] >= minimum) order.emplace_back(-votes[i], lighterFirst ? -shade : shade);
+  }
+  std::ranges::sort(order);
+  Bytes shades;
+  for (const auto& [cost, shade] : order) shades.push_back(static_cast<std::uint8_t>(std::abs(shade)));
+  return shades;
+}
+
 Bytes Finder::flatShades() const {
   constexpr size_t kSize = 3;
   constexpr int kEnough = 40;
@@ -453,13 +466,8 @@ Bytes Finder::flatShades() const {
       counts[*corner] += isFlat;
     }
   }
-  Array<std::pair<int, std::uint8_t>> found;
-  for (size_t shade = 0; shade < counts.size(); ++shade) {
-    if (counts[shade] >= kEnough) found.emplace_back(-counts[shade], static_cast<std::uint8_t>(shade));
-  }
-  std::ranges::sort(found);
   Bytes shades = {kWhite, kBlack};
-  for (const auto& [count, shade] : found) {
+  for (const auto shade : rankedShades(counts, kEnough, false)) {
     if (shades.size() < kMost && shade != kWhite && shade != kBlack) shades.push_back(shade);
   }
   return shades;
@@ -610,18 +618,8 @@ Array<std::uint8_t> Finder::missingColors() const {
     for (size_t other = 0; other < votes.size(); ++other) votes[other] += helps[other];
   }
 
-  Array<std::pair<int, std::uint8_t>> found;
-  for (size_t shade = 0; shade < votes.size(); ++shade) {
-    const auto color = static_cast<std::uint8_t>(shade);
-    if (votes[shade] >= kEnough &&
-        std::ranges::find(screenshot_.palette, color) == screenshot_.palette.end()) {
-      found.emplace_back(votes[shade], color);
-    }
-  }
-  std::ranges::sort(found);
-  Array<std::uint8_t> colors;
-  for (auto it = found.rbegin(); it != found.rend(); ++it) colors.push_back(it->second);
-  return colors;
+  for (const auto shade : screenshot_.palette) votes[shade] = 0;
+  return rankedShades(votes, kEnough, true);
 }
 
 void Finder::addColors(size_t limit, int attempts) {
