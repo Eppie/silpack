@@ -20,6 +20,7 @@ add_executable(silpack_small_link ${silpack_cli})
 target_link_libraries(silpack_small_link PRIVATE silpack_small_files)
 
 # Full LTO lets the outliner share instruction sequences across source files.
+add_compile_definitions(SILPACK_OUTLINE=1)
 target_compile_options(silpack_small_core PUBLIC
   -Oz -flto=full -fvisibility=hidden -fvisibility-inlines-hidden
   -fno-rtti -fno-exceptions -fno-stack-protector
@@ -28,6 +29,7 @@ target_link_options(silpack_small_link PRIVATE
   -Oz -flto=full -Wl,-dead_strip -Wl,-mllvm,-machine-outliner-reruns=4
   # Keep the hot inlining decisions made before the full-program link.
   -Wl,-mllvm,-inline-threshold=-5
+  -Wl,-mllvm,-enable-machine-outliner=always -Wl,-mllvm,-outliner-benefit-threshold=12
   -Wl,-mllvm,-homogeneous-prolog-epilog -Wl,-no_data_const
   -Wl,-no_function_starts -Wl,-no_exported_symbols)
 

@@ -5,6 +5,7 @@
 #include <cmath>
 #include <utility>
 
+#include "core/attributes.h"
 #include "core/hash.h"
 #include "core/model/stretch_squash.h"
 
@@ -258,7 +259,7 @@ void FieldModel::update(int bit) {
   const std::size_t time = contexts_.size() * ContextPredictor::kBitTime + 2 * mixTime() + correctionTime();
   // Each thread trains the mixers whose results it is going to work out, since it has the weights.
   const std::size_t mixShares = myTeam().sharesFor(mixTime());
-  myTeam().run(time, [&](std::size_t share, std::size_t shares) {
+  myTeam().run(time, [&](std::size_t share, std::size_t shares) SILPACK_HOT_PATH {
     const std::size_t users = std::min(mixShares, shares);
     const Range some = share < users ? shareOf(mixers_.size(), share, users) : Range{0, 0};
     for (std::size_t i = some.begin; i < some.end; ++i) {

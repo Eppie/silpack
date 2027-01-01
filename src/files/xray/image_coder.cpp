@@ -5,6 +5,7 @@
 #include <functional>
 #include <span>
 
+#include "core/attributes.h"
 #include "core/sort.h"
 
 namespace silpack::xray {
@@ -117,7 +118,7 @@ ImageCoder::ImageCoder(SymbolCoder& coder, std::size_t width)
   stableSort(regressions_, std::greater{}, &Regression::terms);
 }
 
-int ImageCoder::code(int pixel) {
+SILPACK_HOT_PATH int ImageCoder::code(int pixel) {
   // Begin with an average of the nearest pixels.
   const float start =
       (2.0f * (image_.at(0, -1) + image_.at(1, 0)) + image_.at(1, -1) + image_.at(1, 1)) / 6.0f;

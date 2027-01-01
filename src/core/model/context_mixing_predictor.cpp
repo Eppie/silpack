@@ -227,7 +227,7 @@ void ContextMixingPredictor::update(int bit) {
   // Each thread trains the mixers whose results it is going to work out, since it has the weights.
   const std::size_t mixShares = myTeam().sharesFor(mixTime());
   myTeam().run(contexts_.size() * ContextPredictor::kBitTime + 2 * mixTime(),
-               [&](std::size_t share, std::size_t shares) {
+               [&](std::size_t share, std::size_t shares) SILPACK_HOT_PATH {
                  const std::size_t users = std::min(mixShares, shares);
                  if (share < users) {
                    const Range mixers = shareOf(firstLayer_.size(), share, users);
@@ -286,7 +286,7 @@ void ContextMixingPredictor::beginByte() {
   secondLayer_.beginByte();
 }
 
-void ContextMixingPredictor::predict() {
+SILPACK_HOT_PATH void ContextMixingPredictor::predict() {
   const auto indices = apmIndices();
   const auto apmIndexFor = [&](std::size_t i) {
     return i < kApmCount ? indices[i] : apmIndex(apmContextValues_[i - kApmCount], at_.partialByte);

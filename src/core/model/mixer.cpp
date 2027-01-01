@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/attributes.h"
 #include "core/model/float32x16.h"
 #include "core/model/stretch_squash.h"
 
@@ -52,7 +53,7 @@ Mixer& Mixer::operator=(Mixer other) noexcept {
   return *this;
 }
 
-float Mixer::mix(std::span<const float> inputs, std::size_t set) {
+SILPACK_HOT_PATH float Mixer::mix(std::span<const float> inputs, std::size_t set) {
   set_ = set;
   if (!isReady_[set]) {
     std::copy(initialWeights_.begin(), initialWeights_.end(), &weights_[set * inputs_]);

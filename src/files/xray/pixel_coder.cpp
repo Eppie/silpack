@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/attributes.h"
 #include "core/model/stretch_squash.h"
 
 namespace silpack::xray {
@@ -235,7 +236,7 @@ void PixelCoder::computeProbabilities(float threshold) {
   for (const LearnedShape* shape : learned_) (range++)->belowThreshold = shape->below(z);
 }
 
-bool PixelCoder::isAtLeast(int threshold, int pixel, std::size_t step, std::size_t depth) {
+SILPACK_HOT_PATH bool PixelCoder::isAtLeast(int threshold, int pixel, std::size_t step, std::size_t depth) {
   computeProbabilities(static_cast<float>(threshold));
   for (std::size_t i = 0; i < kShapes; ++i) {
     const float above = std::max(ranges_[i].belowHigh - ranges_[i].belowThreshold, 0.0f) + kMinShare;

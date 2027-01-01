@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cmath>
 
+#include "core/attributes.h"
 #include "core/model/stretch_squash.h"
 
 namespace silpack::xray {
@@ -54,7 +55,7 @@ float ResidualScaleModel::spread(std::size_t x, std::size_t y, float predicted, 
   return std::sqrt(expectedSquare_);
 }
 
-void ResidualScaleModel::learn(float error) {
+SILPACK_HOT_PATH void ResidualScaleModel::learn(float error) {
   if (untilFactorized_-- == 0) {
     factorizeCholesky();
     untilFactorized_ = kPixelsPerUpdate - 1;
