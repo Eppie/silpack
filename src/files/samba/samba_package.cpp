@@ -11,6 +11,7 @@
 #include <utility>
 
 #include "core/input/tar.h"
+#include "core/sort.h"
 #include "files/samba/configure.h"
 #include "files/samba/header_list.h"
 #include "files/samba/manual.h"
@@ -215,8 +216,8 @@ FileLists sortFiles(ByteView headers, std::size_t tarSize) {
     offset += (dataBlocks + 1) * kTarBlock;
     (isGif(file) ? lists.gifs : isTable(file) ? lists.tables : lists.text).push_back(file);
   }
-  std::ranges::stable_sort(lists.text, {}, placeInText);
-  std::ranges::stable_sort(lists.tables, {}, placeInTables);
+  stableSort(lists.text, {}, placeInText);
+  stableSort(lists.tables, {}, placeInTables);
   return lists;
 }
 

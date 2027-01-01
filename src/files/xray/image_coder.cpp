@@ -5,6 +5,8 @@
 #include <functional>
 #include <span>
 
+#include "core/sort.h"
+
 namespace silpack::xray {
 namespace {
 
@@ -112,7 +114,7 @@ ImageCoder::ImageCoder(SymbolCoder& coder, std::size_t width)
     predictions += experts.size();
   }
   for (Stage& stage : stages_) stage.listRegressions(regressions_);
-  std::ranges::stable_sort(regressions_, std::greater{}, &Regression::terms);
+  stableSort(regressions_, std::greater{}, &Regression::terms);
 }
 
 int ImageCoder::code(int pixel) {

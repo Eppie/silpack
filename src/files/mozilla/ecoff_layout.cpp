@@ -4,6 +4,7 @@
 #include <utility>
 
 #include "core/little_endian.h"
+#include "core/sort.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -32,7 +33,7 @@ std::optional<EcoffLayout> EcoffLayout::read(ByteView contents) {
       return std::nullopt;
     layout.sections_.push_back(std::move(section));
   }
-  std::ranges::stable_sort(layout.sections_, {}, &Section::offset);
+  stableSort(layout.sections_, {}, &Section::offset);
   return layout;
 }
 

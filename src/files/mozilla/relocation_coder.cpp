@@ -10,6 +10,7 @@
 #include "core/hash.h"
 #include "core/little_endian.h"
 #include "core/map.h"
+#include "core/sort.h"
 
 namespace silpack::mozilla {
 namespace {
@@ -202,7 +203,7 @@ void RelocationCoder::codeOrder(Array<Relocation>& records, std::span<const uint
   const auto ordered = records;
   Array<uint32_t> actual(records.size()), index(records.size()), ranks(records.size());
   std::iota(actual.begin(), actual.end(), 0u);
-  std::ranges::stable_sort(actual, {}, [&](uint32_t i) { return ordered[i].symbolIndex; });
+  stableSort(actual, {}, [&](uint32_t i) { return ordered[i].symbolIndex; });
   for (uint32_t i = 0; i < actual.size(); ++i) index[actual[i]] = i;
   for (uint32_t i = 0; i < positions.size(); ++i) ranks[i] = index[positions[i]];
   for (std::size_t first = 0; first < actual.size();) {

@@ -1,5 +1,6 @@
 #include "suite.h"
 
+#include <algorithm>
 #include <cstdint>
 #include <memory>
 #include <stdexcept>
@@ -8,6 +9,7 @@
 #include "core/callback.h"
 #include "core/map.h"
 #include "core/memory.h"
+#include "core/sort.h"
 
 namespace tests {
 namespace {
@@ -80,6 +82,23 @@ bool borrowedCallbacks() {
   return false;
 }
 
+bool stableOrder() {
+  struct Entry {
+    int key;
+    int position;
+    bool operator==(const Entry&) const = default;
+  };
+  for (int n : {0, 1, 11, 12, 13, 24, 25, 97, 256}) {
+    Array<Entry> rows;
+    for (int i = 0; i < n; ++i) rows.push_back({(i * 17) % 9, i});
+    auto expected = rows;
+    std::ranges::stable_sort(expected, {}, &Entry::key);
+    silpack::stableSort(rows, {}, &Entry::key);
+    if (rows != expected) return false;
+  }
+  return true;
+}
+
 bool hashTables() {
   silpack::HashMap<unsigned, int> numbers;
   int* first = &numbers[0];
@@ -101,6 +120,7 @@ bool hashTables() {
 void testContainers(Suite& suite) {
   suite.check(borrowedCallbacks(), "borrowing a noncopyable callback");
   suite.check(callbacks(), "owning a small callback and copying its captures");
+  suite.check(stableOrder(), "stable sort preserves ties across incomplete runs");
   suite.check(hashTables(), "hash growth, pointer stability, copying and removal");
   suite.check(inserts(), "overlapping array inserts and assignment");
   suite.check(owners(), "array ownership, alignment and size limits");

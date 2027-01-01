@@ -610,9 +610,9 @@ Array<std::uint8_t> Finder::missingColors() const {
       found.emplace_back(votes[shade], color);
     }
   }
-  std::ranges::sort(found, std::greater<>());
+  std::ranges::sort(found);
   Array<std::uint8_t> colors;
-  for (const auto& [count, color] : found) colors.push_back(color);
+  for (auto it = found.rbegin(); it != found.rend(); ++it) colors.push_back(it->second);
   return colors;
 }
 

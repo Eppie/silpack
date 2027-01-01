@@ -9,7 +9,7 @@ namespace silpack::samba {
 namespace {
 
 /// All shades of gray in the order of the hash table that ppmtogif used.
-const std::array<std::uint8_t, 256> kShadesInOrder = [] {
+constexpr std::array<std::uint8_t, 256> kShadesInOrder = [] {
   const auto hash = [](std::uint32_t shade) { return shade * (33023 + 30013 + 27011) % 20023; };
   std::array<std::uint8_t, 256> shades{};
   for (std::size_t i = 0; i < shades.size(); ++i) shades[i] = static_cast<std::uint8_t>(i);
@@ -38,8 +38,8 @@ void FrameCoder::codeBytes(std::span<std::uint8_t> bytes, std::uint64_t part) {
   std::uint8_t last = 0;
   for (std::size_t i = 0; i < bytes.size(); ++i) {
     std::uint8_t& before = lastBytes_[part][i % 256];
-    bytes[i] = static_cast<std::uint8_t>(
-        coder_.code(bytes_, bytes[i], {hashOf({part, i}), hashOf({part, i, before}), hashOf({part, i, last})}));
+    bytes[i] = static_cast<std::uint8_t>(coder_.code(
+        bytes_, bytes[i], {hashOf({part, i}), hashOf({part, i, before}), hashOf({part, i, last})}));
     last = before = bytes[i];
   }
 }
@@ -63,12 +63,15 @@ void FrameCoder::codePalette(std::span<std::uint8_t> palette) {
   for (std::size_t i = 0; i < kShadesInOrder.size() && !palette.empty(); ++i) {
     const std::uint8_t shade = kShadesInOrder[i];
     const std::uint64_t before = wasUsed_[shade];
-    const auto isNearUsed = [&](int distance) { return isKnownUsed[static_cast<std::uint8_t>(shade + distance)]; };
+    const auto isNearUsed = [&](int distance) {
+      return isKnownUsed[static_cast<std::uint8_t>(shade + distance)];
+    };
     const std::uint64_t near = isNearUsed(2) * 4u + isNearUsed(4) * 2u + isNearUsed(6);
     const std::uint64_t density = known * 8 / (i + 1);
     const bool used = coder_.code(isUsed_, isUsed[shade],
-                                  {hashOf({before & 3, near}), hashOf({before & 15, density}), hashOf({shade}),
-                                   hashOf({recent & 255, 1}), hashOf({before, near, 2}), hashOf({density, near, palette.size()})}) != 0;
+                                  {hashOf({before & 3, near}), hashOf({before & 15, density}),
+                                   hashOf({shade}), hashOf({recent & 255, 1}), hashOf({before, near, 2}),
+                                   hashOf({density, near, palette.size()})}) != 0;
     isKnownUsed[shade] = used;
     if (used && shades * 3 < palette.size()) {
       std::ranges::fill(palette.subspan(shades * 3, 3), shade);

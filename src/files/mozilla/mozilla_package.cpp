@@ -7,6 +7,7 @@
 #include <utility>
 
 #include "core/input/tar.h"
+#include "core/sort.h"
 #include "files/mozilla/gif.h"
 #include "files/mozilla/object_coder.h"
 #include "files/mozilla/type_library.h"
@@ -95,7 +96,7 @@ Array<File*> MozillaPackage::filesOf(Kind kind) {
     }
   }
   if (kind == Kind::kObject) return files;
-  std::ranges::stable_sort(files, {}, [](const File* file) { return file->extension(); });
+  stableSort(files, {}, [](const File* file) { return file->extension(); });
   return files;
 }
 

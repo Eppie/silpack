@@ -6,6 +6,8 @@
 #include <tuple>
 #include <utility>
 
+#include "core/sort.h"
+
 namespace silpack::dickens {
 namespace {
 
@@ -85,8 +87,7 @@ Array<std::uint8_t> clusterWordsByExchange(const Array<std::uint32_t>& words, st
   for (const std::uint32_t w : words) ++counts[w];
   Array<std::uint32_t> byCount(vocabulary);
   std::iota(byCount.begin(), byCount.end(), 0);
-  std::stable_sort(byCount.begin(), byCount.end(),
-                   [&](std::uint32_t a, std::uint32_t b) { return counts[a] > counts[b]; });
+  stableSort(byCount, [&](std::uint32_t a, std::uint32_t b) { return counts[a] > counts[b]; });
 
   const std::size_t all = classes + singles;
   const std::size_t fixed = std::min(kRare, classes - 1);
@@ -107,16 +108,16 @@ Array<std::uint8_t> clusterWordsByExchange(const Array<std::uint32_t>& words, st
   // The neighbors of each word, with how often they follow or precede it.
   Array<Array<std::pair<std::uint32_t, std::uint32_t>>> after(vocabulary), before(vocabulary);
   {
-    Array<std::pair<std::uint64_t, std::uint32_t>> pairs;
+    Array<std::uint64_t> pairs;
     pairs.reserve(words.size());
     for (std::size_t i = 0; i + 1 < words.size(); ++i)
-      pairs.push_back({std::uint64_t{words[i]} << 32 | words[i + 1], 0});
+      pairs.push_back(std::uint64_t{words[i]} << 32 | words[i + 1]);
     std::sort(pairs.begin(), pairs.end());
     for (std::size_t i = 0; i < pairs.size();) {
       std::size_t j = i;
-      while (j < pairs.size() && pairs[j].first == pairs[i].first) ++j;
-      const auto first = static_cast<std::uint32_t>(pairs[i].first >> 32);
-      const auto second = static_cast<std::uint32_t>(pairs[i].first);
+      while (j < pairs.size() && pairs[j] == pairs[i]) ++j;
+      const auto first = static_cast<std::uint32_t>(pairs[i] >> 32);
+      const auto second = static_cast<std::uint32_t>(pairs[i]);
       const auto n = static_cast<std::uint32_t>(j - i);
       after[first].push_back({second, n});
       before[second].push_back({first, n});

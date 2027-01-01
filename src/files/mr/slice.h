@@ -4,6 +4,7 @@
 #include <cstddef>
 
 #include "core/array.h"
+#include "core/sort.h"
 
 namespace silpack::mr {
 
@@ -37,8 +38,7 @@ inline Array<Place> nearestPlaces(std::size_t count) {
     for (int right = -kReach; right <= (up == 0 ? -1 : kReach); ++right) places.push_back({up, right});
   }
   const auto distance = [](const Place& p) { return p.up * p.up + p.right * p.right; };
-  std::stable_sort(places.begin(), places.end(),
-                   [&](const Place& a, const Place& b) { return distance(a) < distance(b); });
+  stableSort(places, {}, distance);
   places.resize(count);
   return places;
 }

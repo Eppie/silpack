@@ -7,6 +7,8 @@
 #include <random>
 #include <utility>
 
+#include "core/sort.h"
+
 namespace silpack::mozilla {
 namespace {
 
@@ -161,7 +163,7 @@ LinkOrderSearch::LinkOrderSearch(std::span<const Relocation> sorted)
     : sorted_(sorted), items_(sorted.size()) {
   Array<std::uint32_t> numbers(sorted.size());
   std::iota(numbers.begin(), numbers.end(), 0);
-  std::ranges::stable_sort(numbers, {}, [&](std::uint32_t i) {
+  stableSort(numbers, {}, [&](std::uint32_t i) {
     return std::pair(sorted[i].sectionNumber, sorted[i].relocationAddress);
   });
   std::map<std::uint32_t, std::size_t> counts;
@@ -246,7 +248,7 @@ void LinkOrderSearch::findBorders() {
 Array<std::uint32_t> LinkOrderSearch::order() const {
   Array<std::size_t> numbers(others_.size());
   std::iota(numbers.begin(), numbers.end(), 0);
-  std::ranges::stable_sort(numbers, {}, [&](std::size_t i) { return others_[i].position; });
+  stableSort(numbers, {}, [&](std::size_t i) { return others_[i].position; });
   Array<std::uint32_t> result;
   result.reserve(sorted_.size());
   std::size_t next = 0;

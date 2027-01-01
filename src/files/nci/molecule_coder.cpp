@@ -8,6 +8,7 @@
 #include <utility>
 
 #include "core/hash.h"
+#include "core/sort.h"
 #include "files/nci/structure_hash.h"
 
 namespace silpack::nci {
@@ -201,7 +202,8 @@ void MoleculeCoder::codeAtom(HeavyAtomGraph& heavyGraph, const HeavyAtomGraph& w
     for (const auto& neighbor : whole.neighbors(i)) {
       if (neighbor.atom < i) links.push_back(neighbor);
     }
-    std::ranges::sort(links, [](const auto& a, const auto& b) { return a.atom > b.atom; });
+    // Regular molecules have at most kMaxLinks bonds to distinct earlier atoms.
+    insertionSort(links.data(), links.size(), [](const auto& a, const auto& b) { return a.atom > b.atom; });
   }
   const auto kind = [&](int a) {
     return a < 0 ? 0
