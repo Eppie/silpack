@@ -6,8 +6,9 @@ same built-in rules and learn as they go. No external model, dictionary or other
 file is needed to decode an archive. The source is available under the
 [MIT License](LICENSE).
 
-**[How silpack works](https://eppie.github.io/silpack/)** explains the models with
-interactive examples.
+**[How silpack works](https://eppie.github.io/silpack/)** explains the v0.2.0
+models with interactive examples. The sections below describe the code in this repository.
+[EXPERIMENTS.md](EXPERIMENTS.md) is a lab record of the trials behind the current models.
 
 ## Silesia results
 

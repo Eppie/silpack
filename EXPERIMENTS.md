@@ -1,5 +1,7 @@
 # Silesia compression experiments, December 2026
 
+This is a dated lab record of the work between v0.2.0 and v0.3.0. It describes trials in the order of the work, including ones that were set aside, and some names refer to the sources measured at the time. The [README](README.md) describes the code and its results.
+
 The selected archives save **536,580 bytes** over v0.2.0. Their total is **18,972,095 bytes**. This is **27,905 bytes below 19 million**.
 
 ## Measurement
@@ -279,7 +281,7 @@ Both default and SME builds passed all 89 fast cases and the edge suite. The two
 | Default | 2,040,520 | 1,756,928 | 897,568 |
 | SME enabled | 2,057,800 | 1,773,408 | 897,568 |
 
-On the M4 Max with Apple Clang 17 and the macOS 15.5 SDK, 11 sample encode and decode pairs took 28.638 seconds with the final standalone SME build and 28.768 with the 2,452,992-byte compact SME baseline. Both timings include startup and file I/O. Each pair uses independent reference bytes for decoding. Run order alternates by case and reverses for decode. The samples include 65,000 SAO stars, 76 full-width X-ray rows, about 800 KB of NCI records and eight smaller inputs. OSDB was checked for correctness only. Elapsed time was close overall. The standalone build used 1.36% more cycles. The Samba and Mozilla samples took 4.54% and 2.28% less elapsed time, while Webster and XML took 3.84% and 2.77% more. These are short measurements on one machine.
+With Apple Clang 17 and the macOS 15.5 SDK, 11 sample encode and decode pairs took 28.638 seconds with the final standalone SME build and 28.768 with the 2,452,992-byte compact SME baseline. Both timings include startup and file I/O. Each pair uses independent reference bytes for decoding. Run order alternates by case and reverses for decode. The samples include 65,000 SAO stars, 76 full-width X-ray rows, about 800 KB of NCI records and eight smaller inputs. OSDB was checked for correctness only. Elapsed time was close overall. The standalone build used 1.36% more cycles. The Samba and Mozilla samples took 4.54% and 2.28% less elapsed time, while Webster and XML took 3.84% and 2.77% more. These are short measurements on one machine.
 
 The full SAO and NCI inputs also passed exact archive and independent decode comparisons with the measured references. Each time below covers one run in seconds. The two directions combined took 0.94% less time for SAO and 3.65% more for NCI. The shorter NCI sample had favored the standalone build by 1.37%. The full-file timing is more representative. We have not timed all twelve full files again at this revision.
 
