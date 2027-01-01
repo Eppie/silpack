@@ -63,7 +63,8 @@ build/silpack -g c ../xml xml.xpk   # use the shared core alone, without the mod
 
 On x86, the program is built for the computer that compiles it and uses AVX2 or AVX-512
 where available. Configure with `-DSILPACK_NATIVE=OFF` for a program that has to run on
-other computers. The archive sizes above were verified on Apple silicon only.
+other computers. All 12 archives are identical on Apple silicon and on x86-64 with AVX-512,
+and each was decompressed to the exact original on both.
 
 On Apple silicon, configure with `-DSILPACK_SME=ON` to enable the optional Arm SME
 code for batches of dense predictions and recurrent training. It requires Apple
