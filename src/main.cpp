@@ -1,6 +1,7 @@
 #include <charconv>
 #include <chrono>
 #include <cstdio>
+#include <cstring>
 #include <exception>
 #include <memory>
 #include <optional>
@@ -20,9 +21,15 @@ namespace {
 using silpack::Bytes;
 using silpack::fail;
 
+[[noreturn]] void fileError(const char* message, const char* path) {
+  std::string detail(message);
+  detail += path;
+  fail(detail.c_str());
+}
+
 Bytes readFile(const char* path) {
   std::unique_ptr<std::FILE, decltype(&std::fclose)> file(std::fopen(path, "rb"), std::fclose);
-  if (!file) fail(std::string("cannot open ") + path);
+  if (!file) fileError("cannot open ", path);
   // A block at a time, including for pipes that cannot report their size.
   Bytes data;
   constexpr std::size_t kBlock = 65536;
@@ -31,7 +38,7 @@ Bytes readFile(const char* path) {
     data.resize(start + kBlock);
     const auto n = std::fread(data.data() + start, 1, kBlock, file.get());
     if (n < kBlock) {
-      if (std::ferror(file.get())) fail(std::string("cannot read ") + path);
+      if (std::ferror(file.get())) fileError("cannot read ", path);
       data.resize(start + n);
       return data;
     }
@@ -44,7 +51,7 @@ void writeFile(const char* path, const Bytes& data) {
     const bool written = data.empty() || std::fwrite(data.data(), 1, data.size(), file) == data.size();
     if (std::fclose(file) == 0 && written) return;
   }
-  fail(std::string("cannot write ") + path);
+  fileError("cannot write ", path);
 }
 
 void printUsage() {
@@ -82,8 +89,8 @@ int main(int argc, char** argv) {
     const silpack::FormatList formats = silpack::allFormats();
     std::optional<ProgressDisplay> display;
     if (verbose) {
-      const std::string_view path = arguments[1];
-      display.emplace(std::string(path.substr(path.find_last_of('/') + 1)), mode == "c");
+      const char* slash = std::strrchr(arguments[1], '/');
+      display.emplace(slash ? slash + 1 : arguments[1], mode == "c");
     }
     const auto start = std::chrono::steady_clock::now();
     const Bytes output =

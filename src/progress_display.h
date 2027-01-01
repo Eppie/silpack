@@ -3,7 +3,6 @@
 #include <condition_variable>
 #include <cstdio>
 #include <mutex>
-#include <string>
 #include <thread>
 
 // Shows how far the codec is, once a second, until destroyed. It draws on the terminal
@@ -11,16 +10,17 @@
 // stderr every 30 seconds instead.
 class ProgressDisplay {
  public:
-  ProgressDisplay(std::string name, bool compressing);
+  /// The name is borrowed from argv and must outlive this display.
+  ProgressDisplay(const char* name, bool compressing);
   ~ProgressDisplay();
   ProgressDisplay(const ProgressDisplay&) = delete;
   ProgressDisplay& operator=(const ProgressDisplay&) = delete;
 
  private:
   void run();
-  std::string describe() const;
+  void draw() const;
 
-  const std::string name_;
+  const char* const name_;
   const bool compressing_;
   std::FILE* terminal_ = nullptr;
   bool ownsTerminal_ = false;
