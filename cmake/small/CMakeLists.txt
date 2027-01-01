@@ -26,6 +26,8 @@ target_compile_options(silpack_small_core PUBLIC
   -fno-unwind-tables -fno-asynchronous-unwind-tables)
 target_link_options(silpack_small_link PRIVATE
   -Oz -flto=full -Wl,-dead_strip -Wl,-mllvm,-machine-outliner-reruns=4
+  # Keep the hot inlining decisions made before the full-program link.
+  -Wl,-mllvm,-inline-threshold=-5
   -Wl,-mllvm,-homogeneous-prolog-epilog -Wl,-no_data_const
   -Wl,-no_function_starts -Wl,-no_exported_symbols)
 
