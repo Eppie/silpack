@@ -8,30 +8,31 @@ file is needed to decode an archive. The source is available under the
 
 **[How silpack works](https://eppie.github.io/silpack/)** explains the v0.2.0
 models with interactive examples. The sections below describe the code in this repository.
-[EXPERIMENTS.md](EXPERIMENTS.md) is a lab record of the trials behind the current models.
+The [development history](https://eppie.github.io/silpack/history.html) shows how the sizes came down,
+and [EXPERIMENTS.md](EXPERIMENTS.md) is a lab record of the trials behind the current models.
 
 ## Silesia results
 
-The 12 archives total **TBD bytes**. The models are tuned to this corpus. In particular, the
+The 12 archives total **18,972,095 bytes**. The models are tuned to this corpus. In particular, the
 76-byte `osdb` archive stores the generator states and address lengths needed to reconstruct the
 synthetic table. The XML model reproduces the generator used for `tpc.xml`, and the NCI model
 calculates the hash in each record from the molecule.
 
 | File | Original bytes | Compressed bytes | Ratio | Compress | Decompress |
 |---|---:|---:|---:|---:|---:|
-| `dickens` | 10,192,446 | TBD | TBD | TBD | TBD |
-| `mozilla` | 51,220,480 | TBD | TBD | TBD | TBD |
-| `mr` | 9,970,564 | TBD | TBD | TBD | TBD |
-| `nci` | 33,553,445 | TBD | TBD | TBD | TBD |
-| `ooffice` | 6,152,192 | TBD | TBD | TBD | TBD |
-| `osdb` | 10,085,684 | TBD | TBD | TBD | TBD |
-| `reymont` | 6,627,202 | TBD | TBD | TBD | TBD |
-| `samba` | 21,606,400 | TBD | TBD | TBD | TBD |
-| `sao` | 7,251,944 | TBD | TBD | TBD | TBD |
-| `webster` | 41,458,703 | TBD | TBD | TBD | TBD |
-| `x-ray` | 8,474,240 | TBD | TBD | TBD | TBD |
-| `xml` | 5,345,280 | TBD | TBD | TBD | TBD |
-| **Total** | **211,938,580** | **TBD** | **TBD** | **TBD** | **TBD** |
+| `dickens` | 10,192,446 | 1,759,438 | 17.26% | 4:30 | 4:24 |
+| `mozilla` | 51,220,480 | 3,674,461 | 7.17% | 8:13 | 8:23 |
+| `mr` | 9,970,564 | 1,168,976 | 11.72% | 4:16 | 4:14 |
+| `nci` | 33,553,445 | 142,924 | 0.43% | 0:19 | 0:19 |
+| `ooffice` | 6,152,192 | 975,564 | 15.86% | 2:31 | 2:27 |
+| `osdb` | 10,085,684 | 76 | 0.00% | 0:00 | 0:00 |
+| `reymont` | 6,627,202 | 487,393 | 7.35% | 2:20 | 2:08 |
+| `samba` | 21,606,400 | 1,376,596 | 6.37% | 6:12 | 5:37 |
+| `sao` | 7,251,944 | 1,804,484 | 24.88% | 0:07 | 0:07 |
+| `webster` | 41,458,703 | 3,980,385 | 9.60% | 8:33 | 8:22 |
+| `x-ray` | 8,474,240 | 3,394,300 | 40.05% | 1:13 | 1:14 |
+| `xml` | 5,345,280 | 207,498 | 3.88% | 1:31 | 1:32 |
+| **Total** | **211,938,580** | **18,972,095** | **8.95%** | **39:46** | **38:48** |
 
 Times are in minutes and seconds, for one file at a time on one fast multi-core computer, and
 include reading and writing the files. They were measured with the `silpack_small` program and
