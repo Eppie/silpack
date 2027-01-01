@@ -79,10 +79,10 @@ the regular code when the required features are unavailable. The default is off.
 
 On Apple silicon, `cmake --build build --target silpack_compact` also produces
 `build/compact/silpack` for local use. This optional target uses Python 3 and
-the Mac developer tools. It limits exports, removes unused symbols and applies
-an ad hoc signature. It checks the code, data, addresses, retained symbols and
-loader fixups against the normal build before publishing the smaller file.
-Keep `build/silpack` for debugging. The compact executable has its own UUID.
+the Mac developer tools. The normal static build keeps the executable's C++
+symbols local. The compact target strips and signs a copy, then checks its
+code, data, addresses and loader fixups against the original. Keep
+`build/silpack` for debugging. Both files have the same UUID.
 
 For a smaller standalone CLI on Apple silicon with Apple Clang, build the optional
 `silpack_small` target. The following commands use a Release build with

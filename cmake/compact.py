@@ -39,8 +39,8 @@ def runtime_image(data):
             if tag == 0x80000034:
                 fixups = cmd, data[start:start + size]
             cmd = cmd[:8], data[start:start + size]
-        elif tag in (0x2, 0xb, 0x1b, 0x1d, 0x80000033):
-            # Symbol tables, UUID, signature and export trie are repackaged.
+        elif tag in (0x2, 0xb, 0x1d, 0x80000033):
+            # Symbol tables, signature and export trie are repackaged.
             cmd = cmd[:8]
         commands.append(cmd)
     require(offset == end and linkedit is not None and end < linkedit <= len(data),
@@ -50,36 +50,21 @@ def runtime_image(data):
     return data[:32], commands, data[end:linkedit], fixups
 
 
-def build(action, original, *paths):
-    output = paths[-1]
+def build(original, output):
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent) as work:
-        reference = Path(work) / "reference"
-        subprocess.run(["/usr/bin/strip", "-o", reference, original], check=True)
-        if action == "exports":
-            staged = Path(work) / "exports.txt"
-            names = subprocess.check_output(["/usr/bin/nm", "-Ugj", reference])
-            require(b"__mh_execute_header" in names.splitlines(), "missing executable header")
-            staged.write_bytes(names)
-        elif action == "package":
-            linked, output = paths
-            staged = Path(work) / "silpack"
-            subprocess.run(["/usr/bin/strip", "-o", staged, linked], check=True)
-            subprocess.run(["/usr/bin/codesign", "-s", "-", "-f", "-i", "silpack",
-                            "-P", "16384", "--signature-size", "1", staged], check=True)
-            subprocess.run(["/usr/bin/codesign", "--verify", "--strict", staged], check=True)
-            before, after = original.read_bytes(), staged.read_bytes()
-            require(runtime_image(before) == runtime_image(after),
-                    "compact link changed the code, data, layout or loader inputs")
-            symbols = ["/usr/bin/nm", "-Ugn"]
-            require(subprocess.check_output(symbols + [reference]) ==
-                    subprocess.check_output(symbols + [staged]), "retained symbols changed")
-            require(len(after) < len(before), "no size reduction")
-            print(f"silpack: {len(before):,} -> {len(after):,} bytes")
-        else:
-            sys.exit("expected exports or package")
+        staged = Path(work) / "silpack"
+        subprocess.run(["/usr/bin/strip", "-o", staged, original], check=True)
+        subprocess.run(["/usr/bin/codesign", "-s", "-", "-f", "-i", "silpack",
+                        "-P", "16384", "--signature-size", "1", staged], check=True)
+        subprocess.run(["/usr/bin/codesign", "--verify", "--strict", staged], check=True)
+        before, after = original.read_bytes(), staged.read_bytes()
+        require(runtime_image(before) == runtime_image(after),
+                "packaging changed the code, data, layout or loader inputs")
+        require(len(after) < len(before), "no size reduction")
+        print(f"silpack: {len(before):,} -> {len(after):,} bytes")
         staged.replace(output)
 
 
 if __name__ == "__main__":
-    build(sys.argv[1], *map(Path, sys.argv[2:]))
+    build(*map(Path, sys.argv[1:]))
