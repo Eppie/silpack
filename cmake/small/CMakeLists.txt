@@ -1,4 +1,4 @@
-# An opt-in, standalone executable for trusted inputs on this Mac. Recompile
+# An opt-in, standalone executable for trusted inputs on this computer. Recompile
 # the same sources in this directory so that the normal CLI, libraries and
 # tests retain their exception handling, stack checks and optimization flags.
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
@@ -26,12 +26,22 @@ target_compile_options(silpack_small_core PUBLIC
   -fno-rtti -fno-exceptions -fno-stack-protector
   -fno-unwind-tables -fno-asynchronous-unwind-tables)
 target_link_options(silpack_small_link PRIVATE
-  -Oz -flto=full -Wl,-dead_strip -Wl,-mllvm,-machine-outliner-reruns=4
+  -Oz -flto=full -Wl,-mllvm,-machine-outliner-reruns=4
   # Keep the hot inlining decisions made before the full-program link.
   -Wl,-mllvm,-inline-threshold=-5
-  -Wl,-mllvm,-enable-machine-outliner=always -Wl,-mllvm,-outliner-benefit-threshold=12
-  -Wl,-mllvm,-homogeneous-prolog-epilog -Wl,-no_data_const
-  -Wl,-no_function_starts -Wl,-no_exported_symbols)
+  -Wl,-mllvm,-enable-machine-outliner=always -Wl,-mllvm,-outliner-benefit-threshold=12)
+if(APPLE)
+  target_link_options(silpack_small_link PRIVATE
+    -Wl,-dead_strip -Wl,-mllvm,-homogeneous-prolog-epilog -Wl,-no_data_const
+    -Wl,-no_function_starts -Wl,-no_exported_symbols)
+else()
+  # A fixed load address needs no relocation for each constant pointer.
+  target_compile_options(silpack_small_core PUBLIC
+    -fno-pie -ffunction-sections -fdata-sections)
+  target_link_options(silpack_small_link PRIVATE
+    -no-pie -fuse-ld=lld -Wl,--gc-sections -Wl,--icf=all -Wl,-O2
+    -Wl,--hash-style=gnu -Wl,--build-id=none -Wl,--strip-all)
+endif()
 
 # Restore throughput in the inner loops. Source properties here are local to
 # this subdirectory and follow the default -Oz above on the command line.
@@ -89,11 +99,18 @@ set(out "${CMAKE_CURRENT_BINARY_DIR}")
 if(CMAKE_CONFIGURATION_TYPES)
   string(APPEND out "/$<CONFIG>")
 endif()
+if(APPLE)
+  set(package
+    COMMAND /usr/bin/strip -o "${out}/silpack.tmp" "$<TARGET_FILE:silpack_small_link>"
+    COMMAND /usr/bin/codesign -s - -f -i silpack -P 16384 --signature-size 1 "${out}/silpack.tmp"
+    COMMAND /usr/bin/codesign --verify --strict "${out}/silpack.tmp")
+else()
+  set(package
+    COMMAND "${CMAKE_COMMAND}" -E copy "$<TARGET_FILE:silpack_small_link>" "${out}/silpack.tmp")
+endif()
 add_custom_command(
   OUTPUT "${out}/silpack"
-  COMMAND /usr/bin/strip -o "${out}/silpack.tmp" "$<TARGET_FILE:silpack_small_link>"
-  COMMAND /usr/bin/codesign -s - -f -i silpack -P 16384 --signature-size 1 "${out}/silpack.tmp"
-  COMMAND /usr/bin/codesign --verify --strict "${out}/silpack.tmp"
+  ${package}
   COMMAND "${CMAKE_COMMAND}" -E rename "${out}/silpack.tmp" "${out}/silpack"
   DEPENDS silpack_small_link "${CMAKE_CURRENT_LIST_FILE}"
   VERBATIM)

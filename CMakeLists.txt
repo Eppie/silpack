@@ -238,6 +238,15 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND
   if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
     add_subdirectory(cmake/small small EXCLUDE_FROM_ALL)
   endif()
+elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+  # The small build passes options to LLVM through its own linker.
+  include(CheckCXXSourceCompiles)
+  set(CMAKE_REQUIRED_LINK_OPTIONS -fuse-ld=lld)
+  check_cxx_source_compiles("int main() {}" SILPACK_HAVE_LLD)
+  unset(CMAKE_REQUIRED_LINK_OPTIONS)
+  if(SILPACK_HAVE_LLD)
+    add_subdirectory(cmake/small small EXCLUDE_FROM_ALL)
+  endif()
 endif()
 
 enable_testing()

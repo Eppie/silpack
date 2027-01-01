@@ -76,9 +76,10 @@ symbols local. The compact target strips and signs a copy, then checks its
 code, data, addresses and loader fixups against the original. Keep
 `build/silpack` for debugging. Both files have the same UUID.
 
-For a smaller standalone CLI on Apple silicon with Apple Clang, build the optional
-`silpack_small` target. The following commands use a Release build with
-SME enabled.
+For a smaller standalone CLI, build the optional `silpack_small` target. It is
+available on Apple silicon with Apple Clang and on Linux with Clang and LLD. The
+following commands use a Release build. On Linux, pass `-DCMAKE_CXX_COMPILER=clang++`
+in place of the SME option.
 
 ```
 cmake -S . -B build -DSILPACK_SME=ON
@@ -88,17 +89,19 @@ python3 tests/check_cli.py build/small/silpack
 
 Use **`build/small/silpack` only on trusted inputs**. It trades debugging and
 hardening features for size. It disables C++ exceptions, stack protectors and
-unwind tables, and allows the linker to place constant pointers in writable
-data. A fatal codec error reports a message and exits immediately, even on a
-worker thread. An ordinary format mismatch can still select the generic codec.
-The normal CLI, library and tests retain their usual error handling.
+unwind tables. On a Mac it allows the linker to place constant pointers in
+writable data. On Linux the program loads at a fixed address. A fatal codec
+error reports a message and exits immediately, even on a worker thread. An
+ordinary format mismatch can still select the generic codec. The normal CLI,
+library and tests retain their usual error handling.
 
 The [small build](cmake/small/CMakeLists.txt) uses full link-time optimization.
 Most files use `-Oz`, with higher optimization levels on frequently executed
-model and arithmetic code. The final executable is stripped, signed locally and
-checked with `codesign --verify --strict`. Its length depends on the compiler,
-SDK, build type and processor options. The CLI test checks error exits, output
-limits, format selection and round trips without requiring the corpus.
+model and arithmetic code. The final executable is stripped. On a Mac it is also
+signed locally and checked with `codesign --verify --strict`. Its length depends
+on the compiler, SDK, build type and processor options. The CLI test checks
+error exits, output limits, format selection and round trips without requiring
+the corpus.
 
 The decoder defaults to a 1 GiB limit on the declared output and individual
 decoded streams. Some formats also apply it to expanded contents or metadata.
