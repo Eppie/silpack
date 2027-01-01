@@ -2,12 +2,12 @@
 
 #include <cstddef>
 #include <cstdint>
-#include <future>
 #include <span>
 
 #include "core/array.h"
-#include "core/callback.h"
 #include "core/bytes.h"
+#include "core/callback.h"
+#include "core/parallel.h"
 #include "core/symbols/symbol_coder.h"
 #include "files/mozilla/library.h"
 #include "files/mozilla/mozilla_package.h"
@@ -39,10 +39,9 @@ class ObjectCoder {
   /// The headers and the symbols, but not the addresses of procedures. When decoding, fill
   /// in the names of each library and signal as soon as its symbols can be used.
   using ReadNames = FunctionRef<void(std::span<std::uint8_t>)>;
-  void codeSymbols(SymbolCoder& coder, const ReadNames& readNames = {},
-                   std::span<std::promise<void>> ready = {});
+  void codeSymbols(SymbolCoder& coder, const ReadNames& readNames = {}, std::span<Completion> ready = {});
   /// The machine code and what follows from it. Wait for each library's symbols if necessary.
-  void codeInstructions(SymbolCoder& coder, std::span<std::future<void>> symbols = {});
+  void codeInstructions(SymbolCoder& coder, std::span<const Completion> symbols = {});
   /// Only to decompress, after codeSymbols().
   void putConstants(ByteView constants);
   /// All pointers and the tables that belong to them. Needs the constants.

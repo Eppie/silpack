@@ -1,5 +1,7 @@
 #include "core/parallel.h"
 
+#include <future>
+
 #include "core/fail.h"
 
 namespace silpack {
@@ -102,6 +104,26 @@ void WorkerPool::takeParts() {
   }
 }
 
+void Completion::finish() {
+  if (state_.load(std::memory_order_relaxed) != State::kPending)
+    fail<std::future_error>(std::future_errc::promise_already_satisfied);
+  state_.store(State::kReady, std::memory_order_release);
+  state_.notify_all();
+}
+
+void Completion::cancelIfPending() {
+  // Only the producer can change the state.
+  if (state_.load(std::memory_order_relaxed) != State::kPending) return;
+  state_.store(State::kCancelled, std::memory_order_release);
+  state_.notify_all();
+}
+
+void Completion::wait() const {
+  state_.wait(State::kPending, std::memory_order_acquire);
+  if (state_.load(std::memory_order_relaxed) == State::kCancelled)
+    fail<std::future_error>(std::future_errc::broken_promise);
+}
+
 AnyTask::AnyTask(std::unique_ptr<Job> job) : job_(std::move(job)) {
   thread_ = std::thread([&job = *job_] {
     const Busy busy;
@@ -114,8 +136,7 @@ AnyTask::AnyTask(std::unique_ptr<Job> job) : job_(std::move(job)) {
       job.failure = std::current_exception();
     }
 #endif
-    job.isDone.store(true, std::memory_order_release);
-    job.isDone.notify_all();
+    job.done.finish();
   });
 }
 
@@ -133,7 +154,7 @@ AnyTask::~AnyTask() {
 
 void AnyTask::await() const {
   if (!job_) fail<std::future_error>(std::future_errc::no_state);
-  job_->isDone.wait(false, std::memory_order_acquire);
+  job_->done.wait();
 #if defined(__cpp_exceptions)
   if (job_->failure) std::rethrow_exception(job_->failure);
 #endif

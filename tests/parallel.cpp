@@ -73,23 +73,52 @@ bool cooperatingSections() {
   return false;
 }
 
+bool publishedItems() {
+  std::array<unsigned, 64> items{};
+  bool exact = true;
+  silpack::pipeline(
+      items.size(),
+      [&](auto& signals) {
+        for (std::size_t i = items.size(); i-- > 0;) {
+          items[i] = static_cast<unsigned>(i) + 1;
+          signals[i].finish();
+        }
+      },
+      [&](auto& ready) {
+        for (std::size_t i = 0; i < items.size(); ++i) {
+          ready[i].wait();
+          exact = exact && items[i] == i + 1;
+        }
+      });
+  return exact;
+}
+
+bool shortProducer() {
+  try {
+    silpack::pipeline(1, [](auto&) {}, [](auto& ready) { ready[0].wait(); });
+  } catch (const std::future_error& error) {
+    return error.code() == std::future_errc::broken_promise;
+  }
+  return false;
+}
+
 bool failedProducer() {
   // The consumer must be able to use the first item while its producer is
   // still running. A missing second item should report the producer's error.
   std::promise<void> used;
   auto first = used.get_future();
   const auto produce = [&](auto& signals) {
-    signals[0].set_value();
+    signals[0].finish();
     first.get();
     throw Failure{1};
   };
   bool released = false;
   try {
     silpack::pipeline(2, produce, [&](auto& items) {
-      items[0].get();
+      items[0].wait();
       used.set_value();
       try {
-        items[1].get();
+        items[1].wait();
       } catch (const std::future_error&) {
         released = true;
         throw;
@@ -174,6 +203,8 @@ void testParallel(Suite& suite) {
   suite.check(smallPieces(), "team that shares small pieces of work");
   suite.check(oneJobAtATime(), "assistant finishes each job");
   suite.check(cooperatingSections(), "barrier after one section fails");
+  suite.check(publishedItems(), "pipeline publishes completed items");
+  suite.check(shortProducer(), "pipeline cancels missing items on normal exit");
   suite.check(failedProducer(), "pipeline wakes consumer on producer failure");
   suite.check(taskLifetime(), "moved background task joins on destruction and shares results");
   suite.check(backgroundTask(), "background task exception");

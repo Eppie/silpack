@@ -5,10 +5,10 @@
 #include <cstddef>
 #include <cstdint>
 #include <exception>
-#include <future>
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <thread>
 #include <type_traits>
 #include <utility>
@@ -78,6 +78,19 @@ inline void runTogether(std::size_t count, const WorkerPool::Work& work) {
   WorkerPool(count).run(count, work);
 }
 
+// A single writer publishes completed work to one or more readers. The owner
+// keeps this signal and its associated data alive until every reader finishes.
+class Completion {
+ public:
+  void finish();
+  void wait() const;
+  void cancelIfPending();
+
+ private:
+  enum class State : std::uint32_t { kPending, kReady, kCancelled };
+  std::atomic<State> state_{State::kPending};
+};
+
 // Own the worker thread and its state independently of the result type.
 class AnyTask {
  public:
@@ -97,7 +110,7 @@ class AnyTask {
 #if defined(__cpp_exceptions)
     std::exception_ptr failure;
 #endif
-    std::atomic<bool> isDone{false};
+    Completion done;
   };
   explicit AnyTask(std::unique_ptr<Job> job);
   /// Returns when the job is done, or throws what it threw. Any thread may call this.
@@ -161,20 +174,24 @@ template <typename Work>
   return Task<std::invoke_result_t<Work&>>(std::move(work));
 }
 
-// A producer signals each item when its consumer can use it. The promises
-// belong to the running producer, so any unfulfilled ones break on exit,
-// waking the consumer. Index zero gives the producer's error precedence.
+// Each item is available as soon as the producer signals it. If the producer
+// exits early, wake the consumer for every missing item. Index zero gives
+// the original producer error precedence over any cancellation.
 template <typename Produce, typename Consume>
 void pipeline(std::size_t count, Produce produce, Consume consume) {
-  Array<std::promise<void>> signals(count);
-  Array<std::future<void>> ready;
-  ready.reserve(count);
-  for (auto& signal : signals) ready.push_back(signal.get_future());
+  auto signals = std::make_unique<Completion[]>(count);
   runTogether(2, [&](std::size_t i) {
     if (i == 0) {
-      auto output = std::move(signals);
+      struct Close {
+        std::span<Completion> all;
+        ~Close() {
+          for (auto& item : all) item.cancelIfPending();
+        }
+      } close{{signals.get(), count}};
+      auto output = close.all;
       produce(output);
     } else {
+      std::span<const Completion> ready(signals.get(), count);
       consume(ready);
     }
   });

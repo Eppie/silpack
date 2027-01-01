@@ -2,7 +2,6 @@
 
 #include <algorithm>
 #include <array>
-#include <future>
 #include <optional>
 #include <string_view>
 #include <utility>
@@ -442,8 +441,7 @@ Bytes ObjectCoder::takeSections(const char* name) const {
   return all;
 }
 
-void ObjectCoder::codeSymbols(SymbolCoder& coder, const ReadNames& readNames,
-                              std::span<std::promise<void>> ready) {
+void ObjectCoder::codeSymbols(SymbolCoder& coder, const ReadNames& readNames, std::span<Completion> ready) {
   EcoffRecordCoder records(coder);
   DynamicSymbolTableCoder symbols(coder);
   NameInterner numbers;
@@ -464,7 +462,7 @@ void ObjectCoder::codeSymbols(SymbolCoder& coder, const ReadNames& readNames,
     object.library = {.layout = layout};
     object.library.readSymbols(object.contents, numbers);
     if (!ready.empty()) {
-      ready.front().set_value();
+      ready.front().finish();
       ready = ready.subspan(1);
     }
   }
@@ -478,7 +476,7 @@ void ObjectCoder::putConstants(ByteView constants) {
   }
 }
 
-void ObjectCoder::codeInstructions(SymbolCoder& coder, std::span<std::future<void>> symbols) {
+void ObjectCoder::codeInstructions(SymbolCoder& coder, std::span<const Completion> symbols) {
   // When decompressing, the size of the code in later libraries is not known yet. Use the
   // size of the whole files instead, and count the rest of each when its code is done.
   const bool knowsSizes = symbols.empty();
@@ -490,7 +488,7 @@ void ObjectCoder::codeInstructions(SymbolCoder& coder, std::span<std::future<voi
   NameInterner numbers;
   for (Object& object : objects_) {
     if (!symbols.empty()) {
-      symbols.front().get();
+      symbols.front().wait();
       symbols = symbols.subspan(1);
     }
     Library& library = object.library;
