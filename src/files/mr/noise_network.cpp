@@ -232,8 +232,10 @@ void NoiseNetwork::study(std::span<Tile> tiles, std::span<const std::ptrdiff_t> 
     const std::size_t neighbors = layer > 0 && layer < kSummary ? kNeighbors.size() : 1;
     const std::size_t blocks = layers_[layer].blocks();
     for (std::size_t neighbor = 0; neighbor < neighbors; ++neighbor) {
-      for (std::size_t block = 0; block < blocks; block += 2)
-        pieces.push_back({layer, neighbor, {block, std::min(block + 2, blocks)}});
+      // Reuse each gathered tile for all pairs of output blocks.
+      const std::size_t group = blocks % 2 == 0 ? blocks : 2;
+      for (std::size_t block = 0; block < blocks; block += group)
+        pieces.push_back({layer, neighbor, {block, std::min(block + group, blocks)}});
     }
   }
   workers.run(pieces.size(), [&](std::size_t i) {
@@ -255,12 +257,14 @@ void NoiseNetwork::takeStep(Tile& tile, std::size_t step, std::size_t first) con
   const std::span out = partOf(tile.slopes[step], first);  // there is nothing else in there yet
   layers_[step].forward(in, out.data(), kPartPixels);
   applySwish(out, partOf(tile.bends[step], first));
-  for (std::size_t i = 0; i < kPartPixels; ++i) {
-    float* const state = tile.states[step].at((first + i) / kTileSide, (first + i) % kTileSide);
-    // The first neighbor is the same pixel at the previous step.
-    for (std::size_t k = 0; k < kState; ++k)
-      state[k] = (step > 0 ? gathered[i * kGathered + k] : 0.0f) + out[i * kState + k];
-  }
+  // A part covers one contiguous row. Read the previous state directly
+  // instead of stepping over the other four neighbors in the gathered input.
+  static_assert(kPartPixels == kTileSide);
+  const std::size_t row = first / kTileSide;
+  const float* previous = step > 0 ? tile.states[step - 1].at(row, 0) : nullptr;
+  float* state = tile.states[step].at(row, 0);
+  for (std::size_t i = 0; i < kPartPixels * kState; ++i)
+    state[i] = (previous ? previous[i] : 0.0f) + out[i];
 }
 
 void NoiseNetwork::compare(Tile& tile, std::size_t first) const {
