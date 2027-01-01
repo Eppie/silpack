@@ -6,46 +6,36 @@ same built-in rules and learn as they go. No external model, dictionary or other
 file is needed to decode an archive. The source is available under the
 [MIT License](LICENSE).
 
-**[How silpack works](https://eppie.github.io/silpack/)** describes the v0.2.0
-models with interactive examples. The sections below describe the current code.
-The [terminology guide](TERMINOLOGY.md) maps earlier names to the current source.
+**[How silpack works](https://eppie.github.io/silpack/)** explains the models with
+interactive examples.
 
 ## Silesia results
 
-The December 2026 experiments brought the total to **18,972,095 bytes**, saving
-**536,580 bytes** across the twelve archives. [Experimental results](EXPERIMENTS.md)
-gives the exact sizes, round-trip times and evidence behind each change, including
-experiments we set aside. The measurements used one Apple silicon Mac, with a limit of
-ten minutes per file in each direction. They cover the individual builds used during
-development. Keep the corresponding revision with each archive for decoding.
-
-### Release v0.2.0
-
-The 12 release archives totaled **19,508,675 bytes**. The models are tuned to this corpus. In particular, the
+The 12 archives total **TBD bytes**. The models are tuned to this corpus. In particular, the
 76-byte `osdb` archive stores the generator states and address lengths needed to reconstruct the
 synthetic table. The XML model reproduces the generator used for `tpc.xml`, and the NCI model
 calculates the hash in each record from the molecule.
 
 | File | Original bytes | Compressed bytes | Ratio | Compress | Decompress |
 |---|---:|---:|---:|---:|---:|
-| `dickens` | 10,192,446 | 1,777,562 | 17.44% | 2:58 | 3:24 |
-| `mozilla` | 51,220,480 | 3,919,142 | 7.65% | 5:54 | 5:46 |
-| `mr` | 9,970,564 | 1,175,471 | 11.79% | 2:27 | 2:23 |
-| `nci` | 33,553,445 | 143,639 | 0.43% | 0:19 | 0:19 |
-| `ooffice` | 6,152,192 | 1,009,996 | 16.42% | 1:58 | 1:57 |
-| `osdb` | 10,085,684 | 76 | 0.00% | 0:00 | 0:00 |
-| `reymont` | 6,627,202 | 515,515 | 7.78% | 1:49 | 1:48 |
-| `samba` | 21,606,400 | 1,445,737 | 6.69% | 4:35 | 4:01 |
-| `sao` | 7,251,944 | 1,806,567 | 24.91% | 0:08 | 0:08 |
-| `webster` | 41,458,703 | 4,110,151 | 9.91% | 4:44 | 4:43 |
-| `x-ray` | 8,474,240 | 3,394,300 | 40.05% | 1:18 | 1:19 |
-| `xml` | 5,345,280 | 210,519 | 3.94% | 1:33 | 1:33 |
-| **Total** | **211,938,580** | **19,508,675** | **9.20%** | **27:44** | **27:21** |
+| `dickens` | 10,192,446 | TBD | TBD | TBD | TBD |
+| `mozilla` | 51,220,480 | TBD | TBD | TBD | TBD |
+| `mr` | 9,970,564 | TBD | TBD | TBD | TBD |
+| `nci` | 33,553,445 | TBD | TBD | TBD | TBD |
+| `ooffice` | 6,152,192 | TBD | TBD | TBD | TBD |
+| `osdb` | 10,085,684 | TBD | TBD | TBD | TBD |
+| `reymont` | 6,627,202 | TBD | TBD | TBD | TBD |
+| `samba` | 21,606,400 | TBD | TBD | TBD | TBD |
+| `sao` | 7,251,944 | TBD | TBD | TBD | TBD |
+| `webster` | 41,458,703 | TBD | TBD | TBD | TBD |
+| `x-ray` | 8,474,240 | TBD | TBD | TBD | TBD |
+| `xml` | 5,345,280 | TBD | TBD | TBD | TBD |
+| **Total** | **211,938,580** | **TBD** | **TBD** | **TBD** | **TBD** |
 
 Times are in minutes and seconds, for one file at a time on one fast multi-core computer, and
-include reading and writing the files. Every file comes back byte for byte. The release archives were
-the same on ARM and x86 processors. The time depends on the number of cores, their speed and, for
-`webster` above all, the speed of the memory.
+include reading and writing the files. They were measured with the `silpack_small` program and
+the optional SME code. Every file comes back byte for byte. The time depends on the number of
+cores, their speed and, for `webster` above all, the speed of the memory.
 
 Each corpus file has code of its own. Any other file goes through the shared core alone, or
 through the code for the corpus file that it resembles.
@@ -70,7 +60,7 @@ build/silpack -v c ../xml xml.xpk   # show progress, speed and the time left
 
 On x86, the program is built for the computer that compiles it and uses AVX2 or AVX-512
 where available. Configure with `-DSILPACK_NATIVE=OFF` for a program that has to run on
-other computers. The experimental models have only been checked on Apple silicon.
+other computers. The archive sizes above were verified on Apple silicon only.
 
 On Apple silicon, configure with `-DSILPACK_SME=ON` to enable the optional Arm SME
 code for batches of dense predictions and recurrent training. It requires Apple
@@ -120,9 +110,7 @@ Models and parallel workers use additional memory. Checks on headers,
 lengths and stream endings catch many malformed archives. The format has
 no checksum, so these checks cannot detect every change to the data.
 
-The CLI and benchmark report time spent in the codec. The experimental table
-times the whole command, including reading and writing files. Some of the later
-measurements used SME. To measure both directions in memory and check the result
+The CLI and benchmark report time spent in the codec. To measure both directions in memory and check the result
 without creating archives, pass one or more inputs to the test binary.
 
 ```
@@ -157,11 +145,8 @@ CMake looks for corpus files in the parent directory by default. Set
 
 Most files keep four or more cores busy. `osdb` and `sao` need only one. The number of cores
 changes how long a file takes, but not the archive. The larger models use several gigabytes
-of memory per file. The release used up to 35.2 GB for `webster` with nine workers.
-The current model codes six sections in parallel on this input. Each worker can
-also use helper threads. During the timed Webster run, samples roughly five seconds
-apart showed up to 45.02 GiB resident during compression and 44.95 GiB during decompression.
-The true peaks could be higher.
+of memory per file. `webster` needs the most, about 45 GiB in each direction. It codes six
+sections in parallel, and each worker can also use helper threads.
 Run the corpus tests one at a time on a machine with enough memory.
 
 With one archive per input in the corpus directory, this Bash or Zsh command
@@ -240,13 +225,21 @@ Several models train the first layer on a mix of its own errors and those of the
 second layer. They can also reduce the learning rate when many inputs are strong.
 Both encoder and decoder update their weights after seeing the same bit.
 
+Names in the code follow the context mixing and SSE sections of Matt Mahoney's
+[Data Compression Explained](https://mattmahoney.net/dc/dce.html). In this README, SSE means
+secondary symbol estimation, not the x86 instructions, and SME means Arm's matrix instructions.
+`stretch(p)` is the natural log-odds, ln(p / (1 − p)), and `squash` is its inverse. The inputs to a
+softmax are called logits.
+
 File models can also give a probability for every possible next byte. The mixer sees how
 much probability each side of a bit has among the bytes still possible. `GruPredictor`
 learns these forecasts with gated recurrent units. For Reymont, `TextForecast` gives the
 network the current word, the previous word and information about the surrounding text.
 Both directions start with the same parameters and train on the symbols as they go. At the
 end of each training window, the network goes back through its steps to find out how the
-weights should change. The recurrent gradients accumulate in reverse step order.
+weights should change. The reset gate acts on the previous hidden state before the candidate
+projection, as in [Cho et al.](https://arxiv.org/pdf/1406.1078#page=3). Output heads learn
+immediately. Recurrent weights use delayed Adam updates. The recurrent gradients accumulate in reverse step order.
 The regular code groups up to eight steps at a time to reduce memory traffic. The
 optional SME code can group up to 128 steps when the hidden width is a multiple of
 32 and at least 16 steps are ready. The change takes effect one window later,
@@ -674,11 +667,10 @@ streams can run in parallel for text, character tables and GIFs.
   pages. If a large sorted run complements another set, encode membership
   and recover the characters from the resulting partitions.
 - **Pictures** are GIF files. Of the 102, 89 illustrate a book with diagrams
-  and screenshots. The original search estimated the sharp pixels behind
-  57 downscaled screenshots.
-  A second search allows three source cells per group of four samples.
-  It uses character masks from the current image for console text and
-  finds three more matches on this input, one dialog and two consoles.
+  and screenshots. For 60 downscaled screenshots, the encoder estimates the sharp
+  pixels behind them. It first assumes that each group of four samples touches at most
+  two source cells. If that fails, it allows three cells and uses character masks from
+  the current image for console text.
   `screenshot_finder` locates the samples and identifies the shades.
   `ScreenshotSolver` uses beam search to estimate the original pixels two rows at
   a time. `ScreenshotCoder` stores the estimate. `render()` scales it down again.
@@ -821,6 +813,4 @@ of the 12 files is compressed, with examples from the files themselves. Add a fi
 to its section, such as [`#sao`](https://eppie.github.io/silpack/#sao). The source is
 `docs/index.html`, a single file that also works offline.
 
-Its archive sizes and times are those of commit 572885e, the same as in the release table above. The costs
-of the parts within each file were measured at commit 53c0007, unless the page says otherwise, so
-they don't add up exactly to the archive sizes.
+Its sizes, times and component costs are those of v0.2.0.
