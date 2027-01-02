@@ -35,9 +35,9 @@ calculates the hash in each record from the molecule.
 | **Total** | **211,938,580** | **18,972,095** | **8.95%** | **39:46** | **38:48** |
 
 Times are in minutes and seconds, for one file at a time on one fast multi-core computer, and
-include reading and writing the files. They were measured with the `silpack_small` program and
-the optional SME code. Every file comes back byte for byte. The time depends on the number of
-cores, their speed and, for `webster` above all, the speed of the memory.
+include reading and writing the files. They were measured with the default build, which uses the
+small program and the SME code. Every file comes back byte for byte. The time depends on the
+number of cores, their speed and, for `webster` above all, the speed of the memory.
 
 Each corpus file has code of its own. Any other file goes through the shared core alone, or
 through the code for the corpus file that it resembles.
@@ -66,36 +66,36 @@ where available. Configure with `-DSILPACK_NATIVE=OFF` for a program that has to
 other computers. All 12 archives are identical on Apple silicon and on x86-64 with AVX-512,
 and each was decompressed to the exact original on both.
 
-On Apple silicon, configure with `-DSILPACK_SME=ON` to enable the optional Arm SME
-code for batches of dense predictions and recurrent training. It requires Apple
-Clang 17 or newer with the SME header and compatible hardware. It falls back to
-the regular code when the required features are unavailable. The default is off.
+By default, `build/silpack` is a small program on Apple silicon with Apple Clang and on Linux
+with Clang and LLD. On Linux, choose Clang with `-DCMAKE_CXX_COMPILER=clang++`. Other compilers
+build the regular program. CMake reports which one it builds.
 
-On Apple silicon, `cmake --build build --target silpack_compact` also produces
-`build/compact/silpack` for local use. This optional target uses Python 3 and
-the Mac developer tools. The normal static build keeps the executable's C++
-symbols local. The compact target strips and signs a copy, then checks its
-code, data, addresses and loader fixups against the original. Keep
-`build/silpack` for debugging. Both files have the same UUID.
-
-For a smaller standalone CLI, build the optional `silpack_small` target. It is
-available on Apple silicon with Apple Clang and on Linux with Clang and LLD. The
-following commands use a Release build. On Linux, pass `-DCMAKE_CXX_COMPILER=clang++`
-in place of the SME option.
-
-```
-cmake -S . -B build -DSILPACK_SME=ON
-cmake --build build --target silpack_small -j
-python3 tests/check_cli.py build/small/silpack
-```
-
-Use **`build/small/silpack` only on trusted inputs**. It trades debugging and
+Use the **small program only on trusted inputs**. It trades debugging and
 hardening features for size. It disables C++ exceptions, stack protectors and
 unwind tables. On a Mac it allows the linker to place constant pointers in
 writable data. On Linux the program loads at a fixed address. A fatal codec
 error reports a message and exits immediately, even on a worker thread. An
-ordinary format mismatch can still select the generic codec. The normal CLI,
-library and tests retain their usual error handling.
+ordinary format mismatch can still select the generic codec.
+
+For archives from other people, or for debugging, build the regular program. It has the usual
+error handling and hardening, as the library and tests always do. Both programs produce the
+same archives.
+
+```
+cmake -S . -B build-regular -DSILPACK_SMALL=OFF && cmake --build build-regular -j
+```
+
+On Apple silicon, both programs use Arm SME for batches of dense predictions and recurrent
+training. This code requires Apple Clang 17 or newer with the SME header. On a processor
+without the required features, the program uses the regular code. Configure with
+`-DSILPACK_SME=OFF` to leave it out.
+
+With `-DSILPACK_SMALL=OFF` on Apple silicon, the target `silpack_compact` also produces
+`compact/silpack` in the build directory for local use. This optional target uses Python 3 and
+the Mac developer tools. The regular static build keeps the executable's C++
+symbols local. The compact target strips and signs a copy, then checks its
+code, data, addresses and loader fixups against the original. Keep the
+original `silpack` for debugging. Both files have the same UUID.
 
 The [small build](cmake/small/CMakeLists.txt) uses full link-time optimization.
 Most files use `-Oz`, with higher optimization levels on frequently executed
@@ -103,7 +103,7 @@ model and arithmetic code. The final executable is stripped. On a Mac it is also
 signed locally and checked with `codesign --verify --strict`. Its length depends
 on the compiler, SDK, build type and processor options. The CLI test checks
 error exits, output limits, format selection and round trips without requiring
-the corpus.
+the corpus: `python3 tests/check_cli.py build/silpack`.
 
 The decoder defaults to a 1 GiB limit on the declared output and individual
 decoded streams. Some formats also apply it to expanded contents or metadata.

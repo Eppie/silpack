@@ -71,7 +71,7 @@ add_library(silpack_core
   src/core/x86/instruction.cpp
 )
 target_include_directories(silpack_core PUBLIC src)
-option(SILPACK_SME "Use Arm SME for dense layers and recurrent gradients on Apple silicon" OFF)
+option(SILPACK_SME "Use Arm SME for dense layers and recurrent gradients on Apple silicon" ON)
 if(SILPACK_SME)
   target_compile_definitions(silpack_core PRIVATE SILPACK_SME=1)
 endif()
@@ -228,24 +228,39 @@ add_library(silpack_files
 target_link_libraries(silpack_files PUBLIC silpack_core)
 
 set(silpack_cli src/main.cpp src/progress_display.cpp)
-add_executable(silpack ${silpack_cli})
-target_link_libraries(silpack PRIVATE silpack_files)
-
+# The small program is for trusted inputs only, because it has no exception handling or stack
+# protection. Turn this off for a program that has both, or for debugging.
+option(SILPACK_SMALL "Build the small program, for trusted inputs, where the compiler supports it" ON)
+set(apple_silicon OFF)
 if(CMAKE_SYSTEM_NAME STREQUAL "Darwin" AND
    (CMAKE_OSX_ARCHITECTURES STREQUAL "arm64" OR
     (NOT CMAKE_OSX_ARCHITECTURES AND CMAKE_SYSTEM_PROCESSOR STREQUAL "arm64")))
-  include(cmake/Compact.cmake)
-  if(CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
-    add_subdirectory(cmake/small small EXCLUDE_FROM_ALL)
+  set(apple_silicon ON)
+endif()
+set(build_small OFF)
+if(SILPACK_SMALL)
+  if(apple_silicon AND CMAKE_CXX_COMPILER_ID STREQUAL "AppleClang")
+    set(build_small ON)
+  elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
+    # The small build passes options to LLVM through its own linker.
+    include(CheckCXXSourceCompiles)
+    set(CMAKE_REQUIRED_LINK_OPTIONS -fuse-ld=lld)
+    check_cxx_source_compiles("int main() {}" SILPACK_HAVE_LLD)
+    unset(CMAKE_REQUIRED_LINK_OPTIONS)
+    set(build_small ${SILPACK_HAVE_LLD})
   endif()
-elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" AND CMAKE_CXX_COMPILER_ID STREQUAL "Clang")
-  # The small build passes options to LLVM through its own linker.
-  include(CheckCXXSourceCompiles)
-  set(CMAKE_REQUIRED_LINK_OPTIONS -fuse-ld=lld)
-  check_cxx_source_compiles("int main() {}" SILPACK_HAVE_LLD)
-  unset(CMAKE_REQUIRED_LINK_OPTIONS)
-  if(SILPACK_HAVE_LLD)
-    add_subdirectory(cmake/small small EXCLUDE_FROM_ALL)
+endif()
+
+# Either way the program is called silpack and is at the top of the build directory.
+if(build_small)
+  message(STATUS "silpack: small program, for trusted inputs only (SILPACK_SMALL=OFF for the regular one)")
+  add_subdirectory(cmake/small small)
+else()
+  message(STATUS "silpack: regular program")
+  add_executable(silpack ${silpack_cli})
+  target_link_libraries(silpack PRIVATE silpack_files)
+  if(apple_silicon)
+    include(cmake/Compact.cmake)
   endif()
 endif()
 

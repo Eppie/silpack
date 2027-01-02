@@ -1,6 +1,6 @@
-# An opt-in, standalone executable for trusted inputs on this computer. Recompile
-# the same sources in this directory so that the normal CLI, libraries and
-# tests retain their exception handling, stack checks and optimization flags.
+# The default executable, for trusted inputs on this computer. Recompile
+# the same sources in this directory so that the libraries and tests
+# retain their exception handling, stack checks and optimization flags.
 set(CMAKE_INTERPROCEDURAL_OPTIMIZATION OFF)
 foreach(part IN ITEMS core files)
   get_target_property(sources silpack_${part} SOURCES)
@@ -95,7 +95,7 @@ set_property(SOURCE
 set_property(SOURCE ${PROJECT_SOURCE_DIR}/src/files/mr/noise_network.cpp
   APPEND PROPERTY COMPILE_OPTIONS -fno-unroll-loops)
 
-set(out "${CMAKE_CURRENT_BINARY_DIR}")
+set(out "${PROJECT_BINARY_DIR}")
 if(CMAKE_CONFIGURATION_TYPES)
   string(APPEND out "/$<CONFIG>")
 endif()
@@ -114,4 +114,4 @@ add_custom_command(
   COMMAND "${CMAKE_COMMAND}" -E rename "${out}/silpack.tmp" "${out}/silpack"
   DEPENDS silpack_small_link "${CMAKE_CURRENT_LIST_FILE}"
   VERBATIM)
-add_custom_target(silpack_small DEPENDS "${out}/silpack")
+add_custom_target(silpack_small ALL DEPENDS "${out}/silpack")
